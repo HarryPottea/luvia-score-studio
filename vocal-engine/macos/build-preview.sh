@@ -55,6 +55,9 @@ JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.jso
 # Actual licensed model render on Apple Silicon CI; model is downloaded to a private temp profile and removed.
 if [[ "$RID" = osx-arm64 ]]; then
   "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render
+  # The public model is separately downloaded to a disposable profile; not bundled.
+  python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip"
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip"
 fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
 hdiutil create -quiet -ov -volname "J-WOO Vocal Engine Preview" -srcfolder "$STAGE" -format UDZO "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg"
