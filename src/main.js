@@ -338,7 +338,11 @@ async function renderScore() {
   const viewAtStart=viewSignature();
   let stage=null;
   try {
-    const renderedDoc=filteredDocument(state.visible,displayed);
+    let renderedDoc=filteredDocument(state.visible,displayed);
+    renderedDoc=normalizeRedundantTimeSignatures(normalizeRedundantClefs(renderedDoc).doc).doc;
+    if(!readLayoutCadence(renderedDoc)&&![...renderedDoc.getElementsByTagName('print')].some(p=>p.getAttribute('new-page')==='yes'||p.getAttribute('new-system')==='yes')){
+      try{renderedDoc=applyLayoutCadence(renderedDoc,{barsPerSystem:4,replaceExisting:false}).doc;}catch{/* unsupported preview layout: preserve source */}
+    }
     const a4=fixedA4Profile(renderedDoc,format);
     // Keep the previous page visible while OSMD creates a new SVG off-screen.
     // Staging is attached to the document for correct A4 width measurement.
@@ -393,7 +397,7 @@ previewUpdater=createCoalescedPreviewUpdate({
 
 // A failed import must not replace unsaved work or erase undo/redo history.
 let openSequence=0;
-async function openScore(raw, filename, {selectedIds=null}={}) {
+async function openScore(raw, filename, {selectedIds=null,initializeLayout=false}={}) {
   const ticket=++openSequence;
   const prior={
     doc:state.doc,originalDoc:state.originalDoc,filename:state.filename,
@@ -405,22 +409,10 @@ async function openScore(raw, filename, {selectedIds=null}={}) {
   try {
     const source=typeof raw==='string'?parseXml(raw):raw;
     parsed=selectedIds?selectScoreParts(source,selectedIds):source.cloneNode(true);
-    const normalized=normalizeRedundantTimeSignatures(normalizeRedundantClefs(parsed).doc).doc;
-    // A freshly opened score starts with four planned bars per system. Files
-    // saved here retain their own selected-line exceptions in MusicXML.
-    const savedCadence=readLayoutCadence(normalized);
-    // An explicitly authored external page/system break is not a default.
-    // Do not replace it with the new-score cadence on import.
-    const explicitBreak=[...normalized.getElementsByTagName('print')].some(p=>p.getAttribute('new-page')==='yes'||p.getAttribute('new-system')==='yes');
-    try{
-      active=!savedCadence&&explicitBreak?normalized:applyLayoutCadence(normalized,{barsPerSystem:savedCadence?.barsPerSystem??4,
-        lineOverrides:savedCadence?.lineOverrides??{},replaceExisting:true}).doc;
-    }catch(error){
-      if(savedCadence)throw error;
-      // Complex imports remain accessible even when uniform line planning is
-      // unsupported (for example, parts with different measure counts).
-      active=normalized;
-    }
+    // Keep imported/checkpoint XML intact. Default four-bar cadence belongs
+    // to generated scores; the preview may normalize a disposable clone.
+    const savedCadence=readLayoutCadence(parsed);
+    active=initializeLayout&&!savedCadence?applyLayoutCadence(parsed,{barsPerSystem:4,replaceExisting:false}).doc:parsed.cloneNode(true);
     v4?.beforeOpen?.();
     if(ticket!==openSequence)return false;
     state.doc=active;

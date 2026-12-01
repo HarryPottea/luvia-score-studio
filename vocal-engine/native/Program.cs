@@ -72,7 +72,7 @@ static class Program {
             var project=Ustx.Load(args[1]);
             if(project.tracks.Count!=1 || project.parts.Count!=1 || project.parts[0] is not UVoicePart part) throw new Exception("Only one vocal track is allowed.");
             var track=project.tracks[0];
-            if(track.Singer==null || track.Singer.SingerType!=USingerType.DiffSinger || !track.Singer.Found || track.Phonemizer is not DiffSingerKoreanPhonemizer || track.RendererSettings.Renderer?.ToString()!="DIFFSINGER") throw new Exception("Real Korean DiffSinger renderer unavailable.");
+            if(track.Singer==null || track.Singer.SingerType!=USingerType.DiffSinger || !track.Singer.Found || (track.Phonemizer is not DiffSingerKoreanPhonemizer && track.Phonemizer is not DiffSingerKoreanG2PPhonemizer) || track.RendererSettings.Renderer?.ToString()!="DIFFSINGER") throw new Exception("Real Korean DiffSinger renderer unavailable.");
             doc.ExecuteCmd(new LoadProjectNotification(project));
             project.ValidateFull();
             var watch=Stopwatch.StartNew();
@@ -121,6 +121,13 @@ static class Program {
             Console.Error.WriteLine($"RENDER_PHRASES={phrases.Length};PCM_FRAMES={mix.Length};RATE={rate}");
             if(!File.Exists(args[2]) || new FileInfo(args[2]).Length<44) throw new Exception("Render did not produce WAV.");
             return 0;
-        } catch(Exception ex) { Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);return 1; }
+        } catch(Exception ex) { Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);
+            // Method names only, not filesystem paths or scores.
+            var frames=new StackTrace(ex,true).GetFrames()??Array.Empty<StackFrame>();
+            foreach(var frame in frames.Take(12)) {
+                var method=frame.GetMethod();
+                if(method!=null)Console.Error.WriteLine("NATIVE_FRAME="+method.DeclaringType?.FullName+"."+method.Name);
+            }
+            return 1; }
     }
 }

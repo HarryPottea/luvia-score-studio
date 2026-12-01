@@ -178,7 +178,9 @@ export function buildUstx(plan,model,style){
   const curves=[['tenc',style.power,0],['brec',style.breath,0],['pexp',style.expression,100]].filter(([a,v,d])=>supported.has(a)&&v!==d).map(([abbr,y])=>({abbr,xs:[0,plan.duration],ys:[y,y]}));
   const expressions={pexp:{name:'pitch expressiveness (curve)',abbr:'pexp',type:'Curve',min:0,max:100,default_value:100,is_flag:false}};
   const notes=plan.notes.map(n=>({position:n.position,duration:n.duration,tone:n.tone,lyric:n.lyric,pitch:{data:[{x:-40,y:0,shape:'io'},{x:40,y:0,shape:'io'}],snap_first:true},vibrato:{length:style.vibrato,period:175,depth:25,in:10,out:10,shift:0,drift:0,vol_link:0},phoneme_expressions:[],phoneme_overrides:[]}));
-  const track={singer:model.id,phonemizer:'OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer',renderer_settings:{renderer:'DIFFSINGER'},track_name:'J-WOO Vocal',volume:0,pan:0,mute:false,solo:false};
+  const phonemizer=model.phonemizer??'korean-legacy';
+  if(!['korean-legacy','korean-g2p'].includes(phonemizer))fail('지원하지 않는 한국어 음소 변환기');
+  const track={singer:model.id,phonemizer:phonemizer==='korean-g2p'?'OpenUtau.Core.DiffSinger.DiffSingerKoreanG2PPhonemizer':'OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer',renderer_settings:{renderer:'DIFFSINGER'},track_name:'J-WOO Vocal',volume:0,pan:0,mute:false,solo:false};
   // YAML block header, JSON flow values (valid YAML). No wave parts or external paths.
   const obj={ustx_version:'0.6',name:'J-WOO Vocal Guide',expressions,time_signatures:[{bar_position:0,beat_per_bar:4,beat_unit:4}],tempos:plan.tempos.map(({position,bpm})=>({position,bpm})),tracks:[track],voice_parts:[{name:'Vocal',track_no:0,position:0,duration:plan.duration,notes,curves}],wave_parts:[]};
   return Object.entries(obj).map(([key,value])=>key+': '+JSON.stringify(value)).join('\n')+'\n';

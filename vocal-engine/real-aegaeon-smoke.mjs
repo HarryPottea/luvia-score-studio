@@ -29,12 +29,12 @@ try{
  const voices=JSON.parse((await run(renderer,['list'],opts)).stdout);
  const m=voices.find(v=>v.singerType==='DiffSinger'&&/aegaeon/i.test(v.name));if(!m)throw Error('Actual model discovery failed');
  const plan=validatePlan({duration:3840,tempos:[{position:0,bpm:120},{position:1920,bpm:90}],notes:[{position:480,duration:480,tone:48,lyric:'오'},{position:960,duration:480,tone:50,lyric:'늘'},{position:1920,duration:480,tone:52,lyric:'맑'},{position:2400,duration:480,tone:50,lyric:'다'}]});
- await writeFile(input,buildUstx(plan,{id:m.id,expressions:[]},STYLES.neutral),{flag:'wx',mode:0o600});
+ await writeFile(input,buildUstx(plan,{id:m.id,expressions:[],phonemizer:'korean-g2p'},STYLES.neutral),{flag:'wx',mode:0o600});
  await run(renderer,['render',input,output],{...opts,timeout:550000});
  if((await stat(output)).size>160*1024*1024)throw Error('WAV size limit');
  const raw=await readFile(output),wav=validateRenderedWav(raw,secondsAt(plan,2880),secondsAt(plan,3840));
  const registry=path.join(work,'models.local.json');
- await writeFile(registry,JSON.stringify({voices:[{id:m.id,label:m.name,gender:'남성',credit:'AEGAEON',termsUrl:'https://mage-p.weebly.com/aegaeon.html',korean:true,usageAccepted:true,expressions:[]}]}),{flag:'wx',mode:0o600});
+ await writeFile(registry,JSON.stringify({voices:[{id:m.id,label:m.name,gender:'남성',phonemizer:'korean-g2p',credit:'AEGAEON',termsUrl:'https://mage-p.weebly.com/aegaeon.html',korean:true,usageAccepted:true,expressions:[]}]}),{flag:'wx',mode:0o600});
  const origin='http://127.0.0.1:5173',key=randomBytes(32).toString('hex'),host='http://127.0.0.1:19470';
  bridge=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{env:{...opts.env,JWOO_PORT:'19470',JWOO_ORIGIN:origin,JWOO_VOCAL_KEY:key,JWOO_MODELS:registry,JWOO_RENDERER:renderer,JWOO_PAIRING:'0'},stdio:['ignore','pipe','pipe']});
  bridge.stdout.resume();

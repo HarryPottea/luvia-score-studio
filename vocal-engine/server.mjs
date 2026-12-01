@@ -19,8 +19,8 @@ if(key.length<24||(!renderer&&!backendKey)||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i
 async function registry(){const config=JSON.parse(await readFile(process.env.JWOO_MODELS||'vocal-engine/models.local.json','utf8'));
 const allowed=new Map();
 for(const m of config.voices||[]){
- if(typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
- allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions});
+ if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
+ allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,phonemizer:m.phonemizer??'korean-legacy'});
 }return allowed;}
 let rendering=false;
 const auth=(value)=>{const a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);return a.length===b.length&&timingSafeEqual(a,b);};
@@ -49,7 +49,7 @@ async function renderNative(ustx,plan){
   // Safe machine-readable failure metadata. The diagnostic is local, never returned to the website.
   const code=typeof error.code==='number'?error.code:typeof error.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:null;
   const signal=typeof error.signal==='string'&&/^SIG[A-Z0-9]+$/.test(error.signal)?error.signal:null;
-  const stderr=String(error.stderr||'').split(/\r?\n/).filter(s=>/^[A-Za-z]+Exception:|^RENDER_PHRASES=/.test(s)).slice(-4).map(s=>s.replaceAll(dir,'<render-temp>').slice(0,300));
+  const stderr=String(error.stderr||'').split(/\r?\n/).filter(s=>/^[A-Za-z]+Exception:|^RENDER_PHRASES=|^NATIVE_FRAME=/.test(s)) .slice(0,13).map(s=>s.replaceAll(dir,'<render-temp>').slice(0,300));
   console.error('NATIVE_RENDER_FAILURE '+JSON.stringify({code,signal,killed:!!error.killed,stderr}));
   throw Error('Native renderer process failed');
  }

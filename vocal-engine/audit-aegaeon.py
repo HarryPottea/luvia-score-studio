@@ -35,6 +35,19 @@ with tempfile.TemporaryDirectory(prefix="jwoo-license-audit-") as directory:
         infos=z.infolist()
         if len(infos)>20000 or sum(i.file_size for i in infos)>4*1024**3: raise ValueError("Archive limits")
         print(json.dumps({"status":"ARCHIVE_READ_ONLY","sha256":h.hexdigest(),"bytes":size,"entries":len(infos),"installed":False,"rendered":False},ensure_ascii=True))
+        # Inspect model configuration metadata without extracting or executing it.
+        for info in infos:
+            base=pathlib.PurePosixPath(info.filename).name.lower()
+            if info.file_size<=131072 and base in ("dsconfig.yaml","character.yaml","phonemes.txt","dsdict-ko.yaml"):
+                raw=z.read(info)
+                content=raw.decode("utf-8-sig",errors="replace")
+                if base=="phonemes.txt":
+                    tokens=content.split()
+                    print(json.dumps({"phoneme_file":info.filename,"count":len(tokens),"korean_prefixed":sum(t.startswith("ko/") for t in tokens),"sha256":hashlib.sha256(raw).hexdigest()}))
+                elif base=="dsdict-ko.yaml":
+                    print(json.dumps({"korean_dictionary":info.filename,"sha256":hashlib.sha256(raw).hexdigest()}))
+                else:
+                    print(json.dumps({"config":info.filename,"selected":[line.strip()[:160] for line in content.splitlines() if re.match(r"^\s*(languages|language|phonemizer|phonemes|use_lang_id|use_language_id|acoustic|vocoder):",line,re.I)][:12]}))
         found=0
         for i in infos:
             base=pathlib.PurePosixPath(i.filename).name
