@@ -2645,6 +2645,11 @@ try {
   assert.notEqual(stage4Manual,combinedParts);
   await page.locator('#file-input').setInputFiles({name:'stage4-manual-page.musicxml',
     mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(stage4Manual)});
+  await page.locator('#part-import-dialog[open]').waitFor();
+  assert.equal(await page.locator('#part-import-list input:checked').count(),2);
+  await page.click('#part-import-confirm');
+  await page.locator('#part-import-dialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'),null,{timeout:30000});
   await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===12,
     null,{timeout:30000});
   await page.uncheck('#v4-cadence-replace');
@@ -2675,6 +2680,11 @@ try {
     '$1<print new-page="yes"/>');
   await page.locator('#file-input').setInputFiles({name:'stage4-part-page.musicxml',
     mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(stage4Individual)});
+  await page.locator('#part-import-dialog[open]').waitFor();
+  assert.equal(await page.locator('#part-import-list input:checked').count(),2);
+  await page.click('#part-import-confirm');
+  await page.locator('#part-import-dialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'),null,{timeout:30000});
   await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===12,
     null,{timeout:30000});
   await page.uncheck('#v4-cadence-replace');
@@ -2721,6 +2731,11 @@ try {
     name:'stage5-english-duo.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',
     buffer:Buffer.from(stage5English)
   });
+  await page.locator('#part-import-dialog[open]').waitFor();
+  assert.equal(await page.locator('#part-import-list input:checked').count(),2);
+  await page.click('#part-import-confirm');
+  await page.locator('#part-import-dialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'),null,{timeout:30000});
   await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===12,
     null,{timeout:30000});
   await page.locator('#v4-pdf-local-font').setInputFiles([]);
@@ -2891,6 +2906,11 @@ try {
     name:'stage7-integrated.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',
     buffer:Buffer.from(stage5English)
   });
+  await page.locator('#part-import-dialog[open]').waitFor();
+  assert.equal(await page.locator('#part-import-list input:checked').count(),2);
+  await page.click('#part-import-confirm');
+  await page.locator('#part-import-dialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'),null,{timeout:30000});
   await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===12,
     null,{timeout:30000});
   await page.locator('#v3-events .v3-event').first().click();

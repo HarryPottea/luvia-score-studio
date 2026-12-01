@@ -54,10 +54,17 @@ JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.jso
 "$STAGE/runtime/node" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(a)||a.length)process.exit(1)' "$WORK/list.json"
 # Actual licensed model render on Apple Silicon CI; model is downloaded to a private temp profile and removed.
 if [[ "$RID" = osx-arm64 ]]; then
-  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render
+  # Both independent real-model checks must run even when the other fails.
+  female=0; male=0
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render || female=$?
   # The public model is separately downloaded to a disposable profile; not bundled.
-  python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip"
-  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip"
+  if python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip"; then
+    "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip" || male=$?
+  else
+    male=1
+  fi
+  echo "REAL_MODEL_GATES female=$female male=$male"
+  [[ "$female" = 0 && "$male" = 0 ]] || exit 1
 fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
 hdiutil create -quiet -ov -volname "J-WOO Vocal Engine Preview" -srcfolder "$STAGE" -format UDZO "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg"

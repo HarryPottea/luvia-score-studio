@@ -409,8 +409,11 @@ async function openScore(raw, filename, {selectedIds=null}={}) {
     // A freshly opened score starts with four planned bars per system. Files
     // saved here retain their own selected-line exceptions in MusicXML.
     const savedCadence=readLayoutCadence(normalized);
+    // An explicitly authored external page/system break is not a default.
+    // Do not replace it with the new-score cadence on import.
+    const explicitBreak=[...normalized.getElementsByTagName('print')].some(p=>p.getAttribute('new-page')==='yes'||p.getAttribute('new-system')==='yes');
     try{
-      active=applyLayoutCadence(normalized,{barsPerSystem:savedCadence?.barsPerSystem??4,
+      active=!savedCadence&&explicitBreak?normalized:applyLayoutCadence(normalized,{barsPerSystem:savedCadence?.barsPerSystem??4,
         lineOverrides:savedCadence?.lineOverrides??{},replaceExisting:true}).doc;
     }catch(error){
       if(savedCadence)throw error;
