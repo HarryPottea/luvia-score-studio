@@ -48,6 +48,14 @@ try{
  await mkdir(agentDir,{recursive:true});await writeFile(agent,plist,{flag:'wx',mode:0o600});agentCreated=true;
  execFileSync('/usr/bin/plutil',['-lint',agent],{stdio:'inherit'});
  execFileSync('/bin/launchctl',['bootstrap','gui/'+process.getuid(),agent],{stdio:'inherit'});agentLoaded=true;
+ let verified=false;
+ for(let i=0;i<3;i++){
+  await new Promise(r=>setTimeout(r,500));
+  try{const r=await fetch('http://127.0.0.1:19470/voices',{headers:{Origin:origin,Authorization:'Bearer '+key},signal:AbortSignal.timeout(125000)});
+   if(r.ok&&(await r.json()).voices.some(v=>v.id===m.id)){verified=true;break;}
+  }catch{}
+ }
+ if(!verified)throw Error('설치 엔진 인증 및 보컬 확인 실패');
  await writeFile(path.join(root,'installed.json'),JSON.stringify({version:1,arch:arch(),agent,label,site}),{flag:'wx',mode:0o600});markerCreated=true;
  try{execFileSync('/usr/bin/open',[site]);}catch{console.log('브라우저에서 '+site+' 를 열어 주세요.');}
  console.log('설치 및 로그인 항목 등록 완료. 웹사이트에서 연결 승인을 진행하세요.');

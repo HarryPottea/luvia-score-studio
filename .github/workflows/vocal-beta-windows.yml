@@ -9,7 +9,7 @@ permissions:
 jobs:
   package-beta:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,17 +19,16 @@ jobs:
       - run: npm ci
       - run: node --test tests/vocal-core.test.mjs tests/vocal-wav-gate.test.mjs
       - run: npm run build
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          name: jwoo-vocal-preview-win-x64
-          run-id: '45377169607'
-          github-token: ${{ github.token }}
-          path: engine-artifact
+          dotnet-version: '10.0.x'
+      - run: ./vocal-engine/windows/build-preview.ps1
+        shell: pwsh
       - name: Package isolated local Beta
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = 'engine-artifact/J-WOO-Vocal-Engine-win-x64-preview.zip'
+          $zip = 'artifacts/vocal-windows/J-WOO-Vocal-Engine-win-x64-preview.zip'
           $expected = (Get-Content "$zip.sha256" -Raw).Trim()
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Engine checksum mismatch' }
           Expand-Archive $zip -DestinationPath beta-engine

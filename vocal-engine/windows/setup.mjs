@@ -34,8 +34,8 @@ try{
  await writeFile(startup,Buffer.concat([Buffer.from([255,254]),Buffer.from(vbs,'utf16le')]),{flag:'wx'});
  registered=true;
  child=spawn(node,[script],{windowsHide:true,detached:true,stdio:'ignore'});child.unref();
- // Authenticated origin-bound health check verifies that the service is live.
- let ok=false;for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,500));try{const x=await fetch('http://127.0.0.1:19470/health',{headers:{Origin:origin},signal:AbortSignal.timeout(1000)});const j=await x.json();if(x.ok&&j.engine==='jwoo-vocal'){ok=true;break;}}catch{}}
+ // Authenticated origin-bound voice discovery check verifies that the service is live.
+ let ok=false;for(let i=0;i<3;i++){await new Promise(r=>setTimeout(r,500));try{const x=await fetch('http://127.0.0.1:19470/voices',{headers:{Origin:origin,Authorization:'Bearer '+settings.JWOO_VOCAL_KEY},signal:AbortSignal.timeout(125000)});const j=await x.json();if(x.ok&&Array.isArray(j.voices)&&j.voices.some(v=>v.id===m.id)){ok=true;break;}}catch{}}
  if(!ok)throw Error('로컬 엔진 기동 실패');
  await writeFile(marker,JSON.stringify({version:1,arch:arch(),site,startup}),{flag:'wx'});marked=true;
  console.log('설치 완료. 사이트에서 최초 연결 승인 및 남성 모델 등록을 진행하세요.');
