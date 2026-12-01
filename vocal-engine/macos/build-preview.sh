@@ -5,7 +5,8 @@ OUT="$ROOT/artifacts/vocal-mac"
 WORK="$(mktemp -d)"
 WORK="$(cd "$WORK" && pwd -P)"
 ROOT="$(cd "$ROOT" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rc=$?; echo "MAC_BUILD_EXIT=$rc"; rm -rf "$WORK"' EXIT
+trap 'echo "MAC_BUILD_FAILED line=$LINENO status=$?" >&2' ERR
 [[ "$(uname -s)" = Darwin ]] || { echo "macOS build host required"; exit 1; }
 case "$(uname -m)" in arm64) RID=osx-arm64;; x86_64) RID=osx-x64;; *) exit 1;; esac
 UPSTREAM=08222cb7c48c4ab47faa34a6efc34e2c00898a1e
@@ -28,6 +29,7 @@ PROJECT="$ROOT/vocal-engine/native/JwooRender.csproj"
  dotnet restore "$PROJECT" -r "$RID" -p:OpenUtauRoot="$WORK/OpenUtau" --disable-parallel -m:1
  dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true --no-restore -p:OpenUtauRoot="$WORK/OpenUtau" -m:1 -o "$STAGE/engine"
 )
+echo 'MAC_NATIVE_PUBLISH_PASS'
 # Vendor the exact runtime supplied by the CI toolchain; keep distribution notices.
 NODE="$(command -v node)"
 cp "$NODE" "$STAGE/runtime/node"
@@ -49,9 +51,11 @@ cp "$ROOT/vocal-engine/macos/Add-Voice.command" "$STAGE/"
 chmod +x "$STAGE/Add-Voice.command"
 cp "$ROOT/vocal-engine/macos/Install.command" "$STAGE/"
 chmod +x "$STAGE/Install.command" "$STAGE/runtime/node" "$STAGE/engine/JwooRender"
+echo 'MAC_STAGE_FILES_READY'
 # Native discovery must run against a clean temporary isolated profile, never a real user's data.
 JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.json"
 "$STAGE/runtime/node" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(a)||a.length)process.exit(1)' "$WORK/list.json"
+echo 'MAC_NATIVE_DISCOVERY_PASS'
 # Actual licensed model render on Apple Silicon CI; model is downloaded to a private temp profile and removed.
 if [[ "$RID" = osx-arm64 ]]; then
   # Both independent real-model checks must run even when the other fails.
@@ -72,5 +76,38 @@ if [[ "$RID" = osx-arm64 ]]; then
   unset JWOO_ENSEMBLE_TEST_DIR
 fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
-hdiutil create -quiet -ov -volname "J-WOO Vocal Engine Preview" -srcfolder "$STAGE" -format UDZO "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg"
-shasum -a 256 "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg" > "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg.sha256"
+# Do not publish an incomplete image. Retry only transient image creation
+# failures, with a fresh output file, and retain the exact diagnostics.
+IMAGE="$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg"
+TEMP="$WORK/package.dmg"
+echo "MAC_DMG_CREATE_START rid=$RID"
+du -sh "$STAGE"
+df -h "$WORK"
+created=0
+for attempt in 1 2 3; do
+  rm -f "$TEMP"
+  echo "MAC_DMG_CREATE attempt=$attempt"
+  if hdiutil create -ov -volname "J-WOO Vocal Engine Preview" -srcfolder "$STAGE" -format UDZO "$TEMP"; then
+    if hdiutil verify "$TEMP"; then
+      created=1
+      break
+    fi
+  fi
+  echo "MAC_DMG_CREATE_OR_VERIFY_FAILED attempt=$attempt" >&2
+  if [[ "$attempt" != 3 ]]; then sleep 3; fi
+done
+[[ "$created" = 1 ]] || { echo "DMG creation/verification failed" >&2; exit 1; }
+# Confirm that the image can be mounted and its required payload matches
+# the built stage, without executing anything from the mounted image.
+MOUNT="$WORK/verify-mount"
+mkdir "$MOUNT"
+hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT" "$TEMP"
+verified=0
+if diff -qr "$STAGE" "$MOUNT" -x .DS_Store -x .Trashes -x .fseventsd -x .Spotlight-V100; then
+  verified=1
+fi
+hdiutil detach "$MOUNT"
+[[ "$verified" = 1 ]] || { echo 'DMG payload mismatch' >&2; exit 1; }
+mv "$TEMP" "$IMAGE"
+shasum -a 256 "$IMAGE" > "$IMAGE.sha256"
+echo "MAC_DMG_VERIFIED rid=$RID"
