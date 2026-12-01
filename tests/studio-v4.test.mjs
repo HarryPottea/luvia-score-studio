@@ -431,3 +431,23 @@ test('song form editing refuses invalid or complex existing directions',()=>{
   assert.equal(readRehearsalMark(next,0).editable,false);
   assert.throws(()=>setRehearsalMark(next,{measureIndex:0,label:''}));
 });
+
+test('tail reduction accepts only bare system breaks matching the stored cadence',()=>{
+ const d=setScoreMeasureCount(fixture({parts:2}),{total:9}).doc;
+ const meta=el('identification',[el('miscellaneous',[el('miscellaneous-field',[],{name:'jwoo-system-cadence-v1'},JSON.stringify({version:1,barsPerSystem:4,lineOverrides:{}}))])]);
+ d.documentElement.insertBefore(meta,d.documentElement.firstChild);
+ for(const part of many(d.documentElement,'part')){
+  const m=many(part,'measure')[8];m.insertBefore(el('print',[],{'new-system':'yes'}),m.firstChild);
+ }
+ const shrunk=setScoreMeasureCount(d,{total:5}).doc;
+ assert.equal(many(firstPart(shrunk),'measure').length,5);
+ assert.equal(many(firstPart(d),'measure').length,9);
+ const last=many(firstPart(d),'measure')[8],print=first(last,'print');
+ print.setAttribute('new-page','yes');
+ assert.throws(()=>setScoreMeasureCount(d,{total:5}),/삭제를 차단/);
+ print.removeAttribute('new-page');print.appendChild(el('system-layout'));
+ assert.throws(()=>setScoreMeasureCount(d,{total:5}),/삭제를 차단/);
+ print.removeChild(print.firstChild);
+ const other=many(firstPart(d),'measure')[7];other.insertBefore(el('print',[],{'new-system':'yes'}),other.firstChild);
+ assert.throws(()=>setScoreMeasureCount(d,{total:5}),/삭제를 차단/);
+});
