@@ -52,6 +52,10 @@ chmod +x "$STAGE/Install.command" "$STAGE/runtime/node" "$STAGE/engine/JwooRende
 # Native discovery must run against a clean temporary isolated profile, never a real user's data.
 JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.json"
 "$STAGE/runtime/node" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(a)||a.length)process.exit(1)' "$WORK/list.json"
+# Actual licensed model render on Apple Silicon CI; model is downloaded to a private temp profile and removed.
+if [[ "$RID" = osx-arm64 ]]; then
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render
+fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
 hdiutil create -quiet -ov -volname "J-WOO Vocal Engine Preview" -srcfolder "$STAGE" -format UDZO "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg"
 shasum -a 256 "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg" > "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg.sha256"
