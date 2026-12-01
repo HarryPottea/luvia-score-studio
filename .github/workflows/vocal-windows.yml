@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
-      - run: node --check vocal-engine/server.mjs; node --check vocal-engine/windows/setup.mjs; node --check vocal-engine/voice-import.mjs; node --test tests/vocal-core.test.mjs
+      - run: node --check vocal-engine/server.mjs; node --check vocal-engine/windows/setup.mjs; node --check vocal-engine/voice-import.mjs; node --test tests/vocal-core.test.mjs tests/vocal-wav-gate.test.mjs
       - run: ./vocal-engine/windows/build-preview.ps1
         shell: pwsh
       - uses: actions/upload-artifact@v4

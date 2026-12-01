@@ -30,7 +30,8 @@ try {
   Copy-Item $license "$stage\licenses\Node-LICENSE.txt"
   Copy-Item "$work\OpenUtau\LICENSE.txt" "$stage\licenses\OpenUtau-LICENSE.txt"
   Copy-Item "$root\src\vocal-core.js" "$stage\src\"
-  Copy-Item "$root\vocal-engine\server.mjs" "$stage\vocal-engine\"
+  Copy-Item "$root\vocal-engine\server.mjs","$root\vocal-engine\wav-gate.mjs" "$stage\vocal-engine\"
+  & "$stage\runtime\node.exe" --check "$stage\vocal-engine\wav-gate.mjs"; Check
   Copy-Item "$root\vocal-engine\windows\setup.mjs","$root\vocal-engine\windows\Install.ps1","$root\vocal-engine\windows\Install.cmd","$root\vocal-engine\windows\Add-Voice.ps1","$root\vocal-engine\windows\Add-Voice.cmd","$root\vocal-engine\voice-import.mjs" "$stage\"
   '{"type":"module"}' | Set-Content "$stage\package.json" -Encoding ascii
   $env:JWOO_ENGINE_DATA = "$work\smoke"

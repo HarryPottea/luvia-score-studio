@@ -38,9 +38,11 @@ cp "$WORK/OpenUtau/LICENSE.txt" "$STAGE/licenses/OpenUtau-LICENSE.txt"
 # Preserve native dependency license/notice files available from restored packages.
 find "$HOME/.nuget/packages" -type f \( -iname 'license*' -o -iname 'notice*' \) -size -2M -print0 | while IFS= read -r -d '' f; do rel="${f#"$HOME/.nuget/packages/"}"; mkdir -p "$STAGE/licenses/nuget/$(dirname "$rel")"; cp "$f" "$STAGE/licenses/nuget/$rel"; done
 cp "$ROOT/src/vocal-core.js" "$STAGE/src/"
-cp "$ROOT/vocal-engine/server.mjs" "$STAGE/vocal-engine/"
+cp "$ROOT/vocal-engine/server.mjs" "$ROOT/vocal-engine/wav-gate.mjs" "$STAGE/vocal-engine/"
 printf '{"type":"module"}\n' > "$STAGE/package.json"
 "$STAGE/runtime/node" --check "$STAGE/vocal-engine/server.mjs"
+"$STAGE/runtime/node" --check "$STAGE/vocal-engine/wav-gate.mjs"
+"$STAGE/runtime/node" --input-type=module -e 'import {pathToFileURL} from "node:url"; await import(pathToFileURL(process.argv[1]).href)' "$STAGE/vocal-engine/wav-gate.mjs"
 cp "$ROOT/vocal-engine/macos/setup.mjs" "$STAGE/"
 cp "$ROOT/vocal-engine/voice-import.mjs" "$STAGE/"
 cp "$ROOT/vocal-engine/macos/Add-Voice.command" "$STAGE/"

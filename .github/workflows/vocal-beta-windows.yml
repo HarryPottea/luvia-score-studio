@@ -2,7 +2,7 @@ name: J-WOO Windows local Beta
 on:
   pull_request:
     branches: [main]
-    paths: ['vocal-engine/beta/**','.github/workflows/vocal-beta-windows.yml','src/vocal-studio.js']
+    paths: ['vocal-engine/**','.github/workflows/vocal-beta-windows.yml','src/vocal-studio.js']
 permissions:
   contents: read
   actions: read
@@ -17,7 +17,7 @@ jobs:
           node-version: '22.16.0'
           cache: npm
       - run: npm ci
-      - run: node --test tests/vocal-core.test.mjs
+      - run: node --test tests/vocal-core.test.mjs tests/vocal-wav-gate.test.mjs
       - run: npm run build
       - uses: actions/download-artifact@v4
         with:
@@ -37,7 +37,7 @@ jobs:
           foreach ($p in 'engine','runtime','licenses','package.json') { Copy-Item "beta-engine/$p" beta-stage -Recurse }
           New-Item -ItemType Directory beta-stage/src,beta-stage/vocal-engine | Out-Null
           Copy-Item src/vocal-core.js beta-stage/src/
-          Copy-Item vocal-engine/server.mjs beta-stage/vocal-engine/
+          Copy-Item vocal-engine/server.mjs,vocal-engine/wav-gate.mjs beta-stage/vocal-engine/
           Copy-Item vocal-engine/voice-import.mjs beta-stage/
           Copy-Item vocal-engine/beta/* beta-stage/
           Copy-Item dist beta-stage/site -Recurse
