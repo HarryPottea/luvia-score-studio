@@ -1,3 +1,4 @@
+import {readLayoutCadence,planLayoutCadence} from './studio-v4-layout-cadence.js';
 // J-WOO 4.0: conservative MusicXML authoring primitives.
 // Each edit clones the source and either returns a complete valid candidate or throws.
 // No file, storage, network, playback or UI effects occur in this module.
@@ -351,9 +352,17 @@ export function setScoreMeasureCount(source,{total}={}){
     return [...note.children].every(n=>allowed.has(n.localName))&&
       children(note,'rest')[0].attributes.length===0;
   };
-  const isEmptyTailBar=measure=>{
+  // Only a bare system-break directive matching the stored cadence is disposable.
+  // Explicit page breaks, attributes, layout children, and musical content remain protected.
+  const cadence=readLayoutCadence(source);
+  const cadenceStarts=new Set(cadence?planLayoutCadence(source,{...cadence,replaceExisting:true}).lineRanges.slice(1).map(r=>r.startMeasureIndex):[]);
+  const isEmptyTailBar=(measure,index)=>{
     if(measure?.localName!=='measure')return false;
-    const nodes=[...measure.children];
+    const prints=children(measure,'print');
+    const disposable=prints.length===1&&cadenceStarts.has(index)&&
+      prints[0].attributes.length===1&&prints[0].getAttribute('new-system')==='yes'&&
+      prints[0].children.length===0&&!prints[0].textContent.trim();
+    const nodes=[...measure.children].filter(n=>!(disposable&&n===prints[0]));
     if(nodes.length===1)return isPlainRest(nodes[0]);
     if(nodes.length===3&&nodes[1].localName==='backup'&&
        isPlainRest(nodes[0])&&isPlainRest(nodes[2])){
@@ -369,7 +378,7 @@ export function setScoreMeasureCount(source,{total}={}){
   };
   for(let index=total;index<current;index++){
     for(const partBars of bars){
-      if(!isEmptyTailBar(partBars[index]))
+      if(!isEmptyTailBar(partBars[index],index))
         fail((index+1)+'마디 이후에 음표·가사·악상기호 또는 조판 정보가 있어 삭제를 차단했습니다. 현재 악보는 변경되지 않았습니다.');
     }
   }

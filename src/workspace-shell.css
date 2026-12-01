@@ -167,3 +167,6 @@
 .controls .editor-controls .v4-editor>.control-heading>span:first-child{
   font-size:12px;white-space:nowrap;letter-spacing:-.045em;
 }
+
+/* Optional full inspector retains compact category menus as the default. */
+.workspace[data-studio-menu="all"] .controls .jwoo-fold-all,.workspace[data-studio-menu="all"] .controls .jwoo-quick-links{display:flex!important}
