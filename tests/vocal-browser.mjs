@@ -23,14 +23,15 @@ try{
  browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true});
  const errors=[],requests=[];page.on('pageerror',e=>errors.push(String(e)));
- let discovery=true;
+ let discovery=true,available=[voice],failMale=false,delayFemale=false;
+ const maleVoice={id:'fixture-male',label:'Synthetic male',gender:'남성',credit:'Male fixture',termsUrl:'https://example.invalid/male',expressions:[]};
  const cors={'access-control-allow-origin':'http://127.0.0.1:4173','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
  await page.route(local+'/**',async route=>{
   const req=route.request(),p=new URL(req.url()).pathname;
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
   if(p==='/health')return route.fulfill({json:{engine:'jwoo-vocal',version:1,pairing:true},headers:cors});
-  if(p==='/voices'){assert.equal(req.headers().authorization,'Bearer '+ 'x'.repeat(32));return route.fulfill({status:discovery?200:503,json:{voices:[voice]},headers:cors});}
-  if(p==='/render'){const data=req.postDataJSON();requests.push(data);const frames=Math.round(secondsAt(data.plan,data.plan.duration)*8000);const wav=encodePcm16({rate:8000,channels:1,frames,sample:f=>f>=4000&&f<8000?.25:0});return route.fulfill({status:200,contentType:'audio/wav',body:Buffer.from(wav),headers:cors});}
+  if(p==='/voices'){assert.equal(req.headers().authorization,'Bearer '+ 'x'.repeat(32));return route.fulfill({status:discovery?200:503,json:{voices:available},headers:cors});}
+  if(p==='/render'){const data=req.postDataJSON();requests.push(data);if(data.modelId===maleVoice.id&&failMale){failMale=false;return route.fulfill({status:422,json:{error:'fixture failure'},headers:cors});}if(data.modelId===voice.id&&delayFemale)await sleep(500);const frames=Math.round(secondsAt(data.plan,data.plan.duration)*8000);const wav=encodePcm16({rate:8000,channels:1,frames,sample:f=>f>=4000&&f<8000?(data.modelId===maleVoice.id?.125:.25):0});return route.fulfill({status:200,contentType:'audio/wav',body:Buffer.from(wav),headers:cors});}
   return route.fulfill({status:404,headers:cors});
  });
  await page.goto(url,{waitUntil:'domcontentloaded'});
@@ -82,9 +83,64 @@ try{
  assert.equal((await z.file('02-Tempo-map.mid').async('uint8array'))[0],77);
  await dialog.locator('[data-tempo-scale]').fill('150');assert.equal(await dialog.locator('[data-logic]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);assert.equal(await dialog.locator('[data-backing-confirm]').isChecked(),false);
  console.log('PASS_STAGE2_SYNTHETIC_BROWSER: score range, actual WAV preview mix, Logic ZIP contents/offset, stale export blocked');
+ // Stage 3: independent score parts, intentional failure and cache retry,
+ // mixer-only changes, cancellation and stale result protection.
+ await dialog.locator('[data-close]').click();
+ const secondPart=xml2.slice(xml2.indexOf('<part id="P1">'),xml2.indexOf('</part>')+7).replace('id="P1"','id="P2"').replaceAll('<octave>4</octave>','<octave>3</octave>').replaceAll('<text>빛</text>','<text>다</text>');
+ const duo=xml2.replace('</part-list>','<score-part id="P2"><part-name>Second vocal</part-name></score-part></part-list>').replace('</score-partwise>',secondPart+'</score-partwise>');
+ await page.locator('#file-input').setInputFiles({name:'vocal-stage3.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(duo)});
+ await page.locator('#part-import-dialog[open]').waitFor();
+ assert.equal(await page.locator('#part-import-list input:checked').count(),2);
+ await page.click('#part-import-confirm');
+ await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ const duoRevision=await page.locator('#score-container').getAttribute('data-render-revision');
+ await page.locator('.jwoo-vocal-launch').click();
+ await dialog.locator('[data-tempo-scale]').fill('100');
+ await dialog.locator('[data-from]').fill('2');await dialog.locator('[data-to]').fill('2');
+ available=[voice,maleVoice];await dialog.locator('[data-connect]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 2종'));
+ const panel=dialog.locator('.vocal-ensemble');
+ await panel.locator('[data-ens-add]').click();await panel.locator('[data-ens-add]').click();
+ const first=panel.locator('[data-ens-track]').nth(0),second=panel.locator('[data-ens-track]').nth(1);
+ assert.equal(await first.locator('[data-ens-field=modelId]').inputValue(),voice.id);
+ assert.equal(await second.locator('[data-ens-field=modelId]').inputValue(),maleVoice.id);
+ assert.notEqual(await first.locator('[data-ens-field=lane]').inputValue(),await second.locator('[data-ens-field=lane]').inputValue());
+ await first.locator('[data-ens-field=name]').fill('Lead');await second.locator('[data-ens-field=name]').fill('Harmony');
+ const startCalls=requests.length;failMale=true;
+ await panel.locator('[data-ens-render]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-ens-status]')?.textContent.includes('렌더 실패'));
+ assert.equal(await panel.locator('[data-ens-export]').isDisabled(),true);
+ assert.deepEqual(requests.slice(startCalls).map(r=>r.modelId),[voice.id,maleVoice.id]);
+ await panel.locator('[data-ens-render]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-ens-status]')?.textContent.includes('전체 2트랙 생성 완료'));
+ assert.deepEqual(requests.slice(startCalls).map(r=>r.modelId),[voice.id,maleVoice.id,maleVoice.id]);
+ assert.equal(requests[startCalls].plan.notes[0].tone,60);assert.equal(requests[startCalls+1].plan.notes[0].tone,48);
+ assert.equal(requests[startCalls].plan.notes[0].lyric,'빛');assert.equal(requests[startCalls+1].plan.notes[0].lyric,'다');
+ await first.locator('[data-ens-field=gain]').fill('100');await first.locator('[data-ens-field=pan]').fill('-100');
+ await second.locator('[data-ens-field=gain]').fill('100');await second.locator('[data-ens-field=pan]').fill('100');
+ await second.locator('[data-ens-field=mute]').check();
+ await panel.locator('[data-ens-preview]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-ens-status]')?.textContent.includes('1개 활성 트랙'));
+ const epkg=page.waitForEvent('download');await panel.locator('[data-ens-export]').click();const ef=await epkg;
+ assert.equal(ef.suggestedFilename(),'J-WOO-Ensemble-Logic.zip');
+ const ez=await JSZip.loadAsync(await readFile(await ef.path()));
+ const em=JSON.parse(await ez.file('03-Ensemble.json').async('string'));
+ assert.deepEqual(em.tracks.map(t=>t.name),['Lead','Harmony']);assert.equal(em.audio.offsetFrames,88200);
+ const stem1=readPcmWav(await ez.file(em.tracks[0].stem).async('uint8array')),stem2=readPcmWav(await ez.file(em.tracks[1].stem).async('uint8array')),mix3=readPcmWav(await ez.file('00-Ensemble-mix.wav').async('uint8array'));
+ assert.equal(stem1.frames,264600);assert.equal(stem2.frames,stem1.frames);assert.equal(mix3.frames,stem1.frames);
+ assert.equal(stem1.sample(100000),0);assert.ok(Math.abs(stem1.sample(120000)-.25)<.0001);assert.ok(Math.abs(stem2.sample(120000)-.125)<.0001);
+ assert.ok(Math.abs(mix3.sample(120000,0)-.25*Math.SQRT2)<.0001);assert.equal(mix3.sample(120000,1),0);
+ assert.equal(requests.length,startCalls+3);
+ await dialog.locator('[data-tempo-scale]').fill('125');assert.equal(await panel.locator('[data-ens-export]').isDisabled(),true);
+ const cancelCalls=requests.length;delayFemale=true;await panel.locator('[data-ens-render]').click();await page.waitForFunction(()=>document.querySelector('[data-ens-state]')?.textContent==='생성 중');
+ await panel.locator('[data-ens-cancel]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-ens-status]')?.textContent.includes('대기열을 중단'));
+ assert.equal(requests.length,cancelCalls+1);assert.equal(await panel.locator('[data-ens-export]').isDisabled(),true);
+ delayFemale=false;
+ console.log('PASS_STAGE3_SYNTHETIC_BROWSER: per-part male/female assignment, failed lane retry, cache, mute/pan, equal aligned stems, cooperative cancellation, stale export');
  discovery=false;await dialog.locator('[data-connect]').click();await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('연결 실패'));
  assert.equal(await dialog.locator('[data-render]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);
- await dialog.locator('[data-close]').click();assert.equal(await page.locator('#score-container').getAttribute('data-render-revision'),secondRevision);
+ await dialog.locator('[data-close]').click();assert.equal(await page.locator('#score-container').getAttribute('data-render-revision'),duoRevision);
  assert.deepEqual(errors,[]);
  console.log('PASS_VOCAL_BROWSER_SYNTHETIC_TRANSPORT: menu launch, missing-male block, score snapshot, WAV download, stale output invalidation; real singing NOT verified');
 }finally{await browser?.close();server.kill('SIGTERM');}
