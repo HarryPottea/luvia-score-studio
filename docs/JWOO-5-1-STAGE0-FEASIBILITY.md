@@ -14,3 +14,8 @@ Baseline: e8d3ef548e308838a7aee17b1d0713f500b94c3f. Isolated candidate only. No 
 5. Failure injection: bad hash, interruption, disk full, cancellation, failed probe, restart; preserve prior registry and models. Resume only when server supports validated range/validator, otherwise automatic restart with transparent status.
 6. Signed update reject invalid signatures and version mismatch; rollback tested. No secrets in repo.
 State: BLOCKED / INCOMPLETE. Only local HTTP boundary evidence and official source metadata verified. No claim that installation or OS packaging has passed. Stage 1 implementation not released.
+
+## CI evidence at 4b1171785a1278753e0081556a68c2e0fac2b4b9
+- Windows x64 job 142600132162: pinned download 451343533 bytes, 81 installed files, wrong hash rejected, duplicate preserved; real validated WAV 185052 bytes, SHA256 f017bf68930f3b8c3d8f787e608d08afc995f53ad9afa9a4332634b6cc4773cf.
+- Apple Silicon job 142600132772: same archive and install gates, real validated WAV 185052 bytes, SHA256 833be34ff475e81d7c5e1d8301f4a6660446ed6ad27484409362252a70c94370; prior real male/female gates also passed. DMG verified after transient retry.
+- Intel macOS job 142600132089: identical download/hash and installation passed; native Korean phoneme/phrase validation failed after about 120 seconds, exact cause unknown. No claim of Intel render compatibility. Add opt-in bounded upstream exception type/stack and phoneme state telemetry; keep exact fixture, native guard, and both architectures. No replacement audio, no increased timeout or weakened acceptance. Release still blocked.

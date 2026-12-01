@@ -55,7 +55,13 @@ try{
  const plan=validatePlan({duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone:60,lyric:'빛'},{position:960,duration:480,tone:62,lyric:'이'},{position:1440,duration:480,tone:64,lyric:'나'}]});
  const input=path.join(root,'test.ustx'),output=path.join(root,'test.wav');
  await writeFile(input,buildUstx(plan,{id:model.id,expressions:[]},STYLES.neutral),{flag:'wx'});
- await run(renderer,['render',input,output],{...opts,timeout:550000});
+ try{
+  const result=await run(renderer,['render',input,output],{...opts,env:{...opts.env,JWOO_STAGE0_DIAGNOSTICS:'1'},timeout:550000});
+  for(const line of result.stderr.split(/\r?\n/))if(/^STAGE0_(UPSTREAM|PHONEME_STATE|UNOBSERVED_TASK) /.test(line))console.log(line.slice(0,2500));
+ }catch(error){
+  for(const line of String(error.stderr||'').split(/\r?\n/))if(/^STAGE0_(UPSTREAM|PHONEME_STATE|UNOBSERVED_TASK) /.test(line))console.log(line.slice(0,2500));
+  throw Error('Native v1.7 render failed; diagnostic state above; exit='+String(error.code));
+ }
  assert.ok((await stat(output)).size<=160*1024*1024);
  const wav=validateRenderedWav(await readFile(output),secondsAt(plan,1920),secondsAt(plan,1920));
  console.log(JSON.stringify({status:'PASS_V17_REAL_NATIVE_WAV',platform:process.platform,arch:process.arch,model:model.name,bytes:wav.length,sha256:createHash('sha256').update(wav).digest('hex'),audition:'NOT_VERIFIED',credit:'Vocal: Chiaki',releaseAuthorized:false}));

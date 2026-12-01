@@ -19,6 +19,22 @@ sealed class MainPump : SynchronizationContext {
     public override void Post(SendOrPostCallback d, object? state) => queue.Add((d,state));
     public void Step() { if(queue.TryTake(out var item, 20)) item.Item1(item.Item2); }
 }
+// CI-only bounded upstream failure telemetry; no lyrics, paths, environment or keys.
+sealed class Stage0DiagnosticSink : Serilog.Core.ILogEventSink {
+    int count;
+    public void Emit(Serilog.Events.LogEvent e) {
+        if(e.Level < Serilog.Events.LogEventLevel.Warning || Interlocked.Increment(ref count)>40)return;
+        var ex=e.Exception;
+        var types=new List<string>();
+        var methods=new List<string>();
+        for(int i=0; ex!=null && i<5; i++,ex=ex.InnerException){
+            types.Add(ex.GetType().FullName??"Unknown");
+            var stack=new StackTrace(ex,false).GetFrames()??Array.Empty<StackFrame>();
+            methods.AddRange(stack.Take(5).Select(f=>f.GetMethod()).Where(m=>m!=null).Select(m=>(m!.DeclaringType?.FullName??"")+"."+m.Name));
+        }
+        Console.Error.WriteLine("STAGE0_UPSTREAM "+JsonSerializer.Serialize(new{level=e.Level.ToString(),exceptionTypes=types,methods}));
+    }
+}
 static class Program {
     const string ChiakiHash = "20bdc0c4a70580be3697013be54ad895c2e115cc8dea0e924d441d2fa97a8424";
     const string VocoderId = "pc_nsf_hifigan_44.1k_hop512_128bin_2025.02";
@@ -97,6 +113,10 @@ static class Program {
                 } catch { if(Directory.Exists(target))Directory.Delete(target,true);throw; }
                 return 0;
             }
+            if(Environment.GetEnvironmentVariable("JWOO_STAGE0_DIAGNOSTICS")=="1") {
+                Serilog.Log.Logger=new Serilog.LoggerConfiguration().MinimumLevel.Warning().WriteTo.Sink(new Stage0DiagnosticSink()).CreateLogger();
+                TaskScheduler.UnobservedTaskException += (_,e)=>Console.Error.WriteLine("STAGE0_UNOBSERVED_TASK "+e.Exception.GetType().FullName);
+            }
             var pump=new MainPump(); SynchronizationContext.SetSynchronizationContext(pump);
             var doc=DocManager.Inst; doc.PostOnUIThread = a=>pump.Post(_=>a(),null);
             // Construct the desktop playback singleton synchronously before any
@@ -125,6 +145,7 @@ static class Program {
                 pump.Step();
                 if(part.PhonemesUpToDate && part.phonemes.Count>0 && part.renderPhrases.Count>0) break;
             }
+            if(Environment.GetEnvironmentVariable("JWOO_STAGE0_DIAGNOSTICS")=="1")Console.Error.WriteLine("STAGE0_PHONEME_STATE "+JsonSerializer.Serialize(new{architecture=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),elapsedMs=watch.ElapsedMilliseconds,upToDate=part.PhonemesUpToDate,phonemes=part.phonemes.Count,phrases=part.renderPhrases.Count,phonemeErrors=part.phonemes.Count(p=>p.Error),noteErrors=part.notes.Count(n=>n.Error),phonemizer=track.Phonemizer.GetType().FullName}));
             if(!part.PhonemesUpToDate || part.phonemes.Count==0 || part.renderPhrases.Count==0 || part.phonemes.Any(p=>p.Error) || part.notes.Any(n=>n.Error)) throw new Exception("Korean phoneme or phrase validation failed.");
             // Single dry vocal guide: render all native DiffSinger phrases directly.
             // Desktop RenderMixdown catches exceptions internally and can export a silent mix.
