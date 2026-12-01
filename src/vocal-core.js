@@ -207,7 +207,7 @@ export function buildUstx(plan,model,style){
     if(!supported.has(exp)&&style[key]!==({power:0,breath:0,expression:100,vibrato:0})[key])fail('선택한 보컬은 '+exp+' 표현을 지원하지 않습니다.');
   }
   for(const n of plan.notes)if(n.edit!==undefined)validateNoteEdit(n.edit,n,model);
-  // OpenUtau curves use ticks. Generate step boundaries with a five-tick
+  // OpenUtau curves use ticks. Generate step boundaries with a one-tick
   // transition, retaining the global preset outside edited notes.
   const curves=[];
   for(const [key,abbr,base,def] of [['power','tenc',style.power,0],['breath','brec',style.breath,0],['expression','pexp',style.expression,100]]){

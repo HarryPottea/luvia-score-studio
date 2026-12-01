@@ -51,7 +51,7 @@ export function mountNoteEditor({host,context,onChange,isLocked}){
   try{rows=context();const previous=track.value;track.replaceChildren();for(const r of rows)track.add(new Option(r.name,r.id));if(rows.some(r=>r.id===previous))track.value=previous;selectTrack();}
   catch(e){rows=[];selected=null;track.replaceChildren();index.replaceChildren();say(e.message);controls();}
  }
- function selectTrack(){const r=current(),prev=index.value;index.replaceChildren();if(r){for(const [i,n] of r.plan.notes.entries())index.add(new Option((i+1)+' · '+n.lyric+' · MIDI '+n.tone,String(i)));if(index.options[Number(prev)])index.value=prev;}load();}
+ function selectTrack(){const r=current(),prev=index.value;index.replaceChildren();if(r){for(const [i,n] of r.plan.notes.entries())index.add(new Option((i+1)+' · '+n.lyric+' · MIDI '+n.tone,String(i)));if(prev!==''&&index.options[Number(prev)])index.value=prev;}load();}
  function checkedRow(){const r=current(),fresh=context().find(x=>x.id===selected?.id);if(!r||!fresh||fresh.model.noteEditVersion!==1||isLocked()||sig(fresh.plan,fresh.model)!==selected?.key)throw Error('악보·구간·모델이 변경되었습니다. 음표를 다시 불러오세요.');return fresh;}
  q('[data-note-refresh]').onclick=refresh;track.onchange=selectTrack;index.onchange=load;
  q('[data-note-add-point]').onclick=()=>{if(points.length>=16)return;let i=0;for(let j=1;j<points.length-1;j++)if(points[j+1].at-points[j].at>points[i+1].at-points[i].at)i=j;const a=points[i],b=points[i+1];if(b.at-a.at<2)return;points.splice(i+1,0,{at:Math.round((a.at+b.at)/2),cents:Math.round((a.cents+b.cents)/2),shape:'io'});drawPoints();};
