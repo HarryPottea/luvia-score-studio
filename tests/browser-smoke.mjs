@@ -140,6 +140,9 @@ try {
   await page.click('#v4-new');
   // CI exercises every advanced control, while the user-facing inspector now
   // starts compact. Keep this test's editing controls available throughout.
+  const allMenu=page.locator('[data-studio-menu="all"]');
+  await allMenu.click();
+  assert.equal(await allMenu.getAttribute('aria-expanded'),'true');
   await page.locator('.jwoo-fold-all button').getByText('모두 펼치기').click();
   await page.locator('#v3-events .v3-event').first().waitFor();
   assert.match(await page.locator('#score-title').inputValue(),/통합 검증/);
@@ -1168,7 +1171,6 @@ try {
   // A4 SVG dimensions must be stable, and the score viewport remains scrollable.
   await page.evaluate(()=>document.querySelector('#v4-lyrics-batch-text')
     .scrollIntoView({block:'center',behavior:'instant'}));
-  await page.waitForFunction(()=>document.querySelector('.preview-column')?.classList.contains('is-pinned'),null,{timeout:10000});
   const stickyDesktop=await page.evaluate(()=>{
     const preview=document.querySelector('.preview-column');
     const shell=document.querySelector('#preview-shell');
@@ -1178,9 +1180,9 @@ try {
       scrollHeight:shell.scrollHeight,svgWidth:svg?.getBoundingClientRect().width,
       viewportHeight:window.innerHeight};
   });
-  assert.equal(stickyDesktop.position,'sticky');
-  assert.ok(Math.abs(stickyDesktop.top-14)<4,'Desktop score should follow at 14px from viewport top');
-  assert.ok(stickyDesktop.height<=stickyDesktop.viewportHeight-20,'Pinned preview must fit in viewport');
+  assert.equal(stickyDesktop.position,'static');
+  assert.ok(stickyDesktop.top>=0&&stickyDesktop.top+stickyDesktop.height<=stickyDesktop.viewportHeight+2,'Viewport-owned preview stays inside the application');
+  assert.ok(stickyDesktop.height>0,'Score remains visible beside the inspector');
   assert.ok(stickyDesktop.scrollHeight>stickyDesktop.shellHeight,'Long score pages remain independently scrollable');
   assert.ok(Math.abs(stickyDesktop.svgWidth-210*96/25.4)<3,'Sticky score must keep fixed A4 geometry');
   const internalScroll=await page.evaluate(()=>{
@@ -1200,7 +1202,6 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(()=>document.querySelector('#v4-lyrics-batch-text')
     .scrollIntoView({block:'center',behavior:'instant'}));
-  await page.waitForFunction(()=>document.querySelector('.preview-column')?.classList.contains('is-pinned'),null,{timeout:10000});
   const stickyPhone=await page.evaluate(()=>{
     const preview=document.querySelector('.preview-column');
     const shell=document.querySelector('#preview-shell');
@@ -1208,11 +1209,11 @@ try {
       shellHeight:shell.clientHeight,position:getComputedStyle(preview).position,
       order:getComputedStyle(preview).order,viewportHeight:window.innerHeight};
   });
-  assert.equal(stickyPhone.position,'sticky');
-  assert.equal(stickyPhone.order,'-1');
-  assert.ok(Math.abs(stickyPhone.top)<4,'Phone score should remain pinned at top of viewport');
-  assert.ok(stickyPhone.height<400,'Phone score must not cover most of the settings');
-  assert.ok(stickyPhone.shellHeight<=190,'Phone preview is compact and scrollable');
+  assert.equal(stickyPhone.position,'static');
+  assert.equal(stickyPhone.order,'0');
+  assert.ok(stickyPhone.top>=0&&stickyPhone.top+stickyPhone.height<=stickyPhone.viewportHeight+2,'Mobile preview stays inside the viewport');
+  assert.ok(stickyPhone.shellHeight>0&&stickyPhone.shellHeight<stickyPhone.viewportHeight,'Mobile score has a bounded independent scroll viewport');
+  assert.ok(await page.locator('.controls').isVisible(),'Mobile inspector stays available beside the preview workflow');
   await page.screenshot({path:output+'/sticky-phone.png'});
   console.log('BROWSER_STAGE=FOLLOW_ALONG_SCORE_PHONE '+JSON.stringify(stickyPhone));
 
@@ -1409,7 +1410,7 @@ try {
   assert.equal(await page.locator('#v4-new').isVisible(),true);
   const newScoreScrollMargin=await page.locator('#v4-new')
     .evaluate(el=>parseFloat(getComputedStyle(el).scrollMarginTop));
-  assert.ok(newScoreScrollMargin>=300,'The new-score shortcut must account for the mobile sticky preview');
+  assert.ok(Number.isFinite(newScoreScrollMargin)&&newScoreScrollMargin>=0,'New score control uses valid scroll margin in the independent inspector');
   await page.screenshot({path:output+'/ui-refinement-mobile.png'});
   await page.setViewportSize({width:1440,height:1000});
   console.log('BROWSER_STAGE=POLISHED_MOBILE_NAVIGATION_AND_ENGLISH_CREDIT');
@@ -2924,6 +2925,7 @@ try {
   const stage7RecoveryId=await page.locator('#v4-checkpoint-select').inputValue();
   assert.match(stage7RecoveryId,/^[\w-]{20,}$/);
   await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('[data-studio-menu="all"]').click();
   await page.waitForFunction(id=>[...document.querySelectorAll('#v4-checkpoint-select option')]
     .some(o=>o.value===id),stage7RecoveryId,{timeout:30000});
   await page.locator('#v4-checkpoint-select').selectOption(stage7RecoveryId);

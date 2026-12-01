@@ -7,6 +7,7 @@ const menus=[
   ['lyrics','가사·코드','가사 · 코드 기호'],
   ['layout','조판','마디 · 용지 · 줄바꿈'],
   ['export','출력','파트 · PDF · 저장'],
+  ['all','전체 설정','모든 고급 편집 도구'],
 ];
 const groupMenus={
   0:['score'],1:['score'],2:['score','layout'],3:['export'],
@@ -185,15 +186,15 @@ export function mountWorkspaceShell(){
       button.setAttribute('aria-expanded',String(selected));
     }
     inspector.setAttribute('aria-label',(menus.find(row=>row[0]===active)?.[1]||'')+' 설정');
-    const file=active==='file';
-    inspector.querySelector('.v4-create')?.classList.toggle('studio-filter-hidden',!file);
-    inspector.querySelector('.drop-zone')?.classList.toggle('studio-filter-hidden',!file);
+    const file=active==='file',all=active==='all';
+    inspector.querySelector('.v4-create')?.classList.toggle('studio-filter-hidden',!file&&!all);
+    inspector.querySelector('.drop-zone')?.classList.toggle('studio-filter-hidden',!file&&!all);
     inspector.querySelector('.settings-action')?.classList.toggle('studio-filter-hidden',file);
     for(const group of groups){
-      group.classList.toggle('studio-filter-hidden',!group.dataset.studioGroups.split(' ').includes(active));
+      group.classList.toggle('studio-filter-hidden',!all&&!group.dataset.studioGroups.split(' ').includes(active));
     }
-    sections.forEach((section,index)=>section.classList.toggle('studio-filter-hidden',!(v4Sections[active]||[]).includes(index)));
-    if(!file){
+    sections.forEach((section,index)=>section.classList.toggle('studio-filter-hidden',!all&&!(v4Sections[active]||[]).includes(index)));
+    if(!file&&!all){
       const preferred={score:0,notes:8,lyrics:10,layout:10,export:7}[active];
       const candidate=groups[preferred];
       unfold(candidate);
@@ -228,7 +229,7 @@ export function mountWorkspaceShell(){
   // Existing shortcut buttons must reveal their inspector category first.
   editor.addEventListener('click',event=>{
     const button=event.target.closest('.jwoo-quick-link');
-    if(!button)return;
+    if(!button||active==='all')return;
     const label=button.textContent.trim();
     const key=({새악보:'file',파트:'score',음표:'notes',마디:'layout',가사:'lyrics',코드:'lyrics',출력:'export'})[label.replace(/\s/g,'')];
     if(key){active=key;workspace.classList.add('studio-panel-open');render();}
@@ -236,7 +237,7 @@ export function mountWorkspaceShell(){
   const firstLoad=new MutationObserver(()=>{
     if(document.querySelector('.site-shell.has-active-score')&&workspace.dataset.studioInitial==='false'){
       workspace.dataset.studioInitial='true';
-      if(window.matchMedia('(min-width:1060px)').matches){active='score';workspace.classList.add('studio-panel-open');}
+      if(window.matchMedia('(min-width:1060px)').matches){if(active!=='all')active='score';workspace.classList.add('studio-panel-open');}
       else workspace.classList.remove('studio-panel-open');
       render();
     }
