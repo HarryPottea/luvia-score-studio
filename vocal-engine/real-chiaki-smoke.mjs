@@ -69,6 +69,11 @@ try{
  for(let f=0;f<aligned.offsetFrames;f++)for(let c=0;c<stem.channels;c++)if(stem.sample(f,c)!==0)throw Error('Stage 2 leading silence mismatch');
  for(let f=0;f<original.frames;f++)for(let c=0;c<stem.channels;c++)if(Math.abs(stem.sample(f+aligned.offsetFrames,c)-original.sample(f,c))>1/32768)throw Error('Stage 2 shifted PCM mismatch');
  const midi=tempoMidi(plan);if(String.fromCharCode(...midi.slice(0,4))!=='MThd')throw Error('Stage 2 MIDI header');
+ if(attempt==='FIRST_BRIDGE'&&process.env.JWOO_ENSEMBLE_TEST_DIR){
+  const out=process.env.JWOO_ENSEMBLE_TEST_DIR;if(!path.isAbsolute(out)||path.dirname(work)!==path.dirname(out))throw Error('Invalid disposable ensemble output');
+  await writeFile(path.join(out,'female.wav'),returned,{flag:'wx',mode:0o600});
+  await writeFile(path.join(out,'female.json'),JSON.stringify({plan,model:{id:m.id,credit:'Chiaki',termsUrl:'https://chiaki.ch/en/character/chiaki'},style:STYLES.neutral}),{flag:'wx',mode:0o600});
+ }
  console.log(JSON.stringify({status:'PASS_STAGE2_REAL_ALIGNED_GUIDE',model:m.name,attempt,offsetSeconds:t.offsetSeconds,offsetFrames:aligned.offsetFrames,frames:stem.frames,sampleRate:stem.rate,midiBytes:midi.length,logic:'NOT_VERIFIED'}));
  console.log(JSON.stringify({status:'PASS_REAL_FEMALE_BRIDGE_RENDER',attempt,credit:'Vocal: Chiaki',modelId:m.id,bytes:returned.length,wavSha256:createHash('sha256').update(returned).digest('hex'),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
  }

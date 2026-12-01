@@ -56,6 +56,8 @@ JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.jso
 if [[ "$RID" = osx-arm64 ]]; then
   # Both independent real-model checks must run even when the other fails.
   female=0; male=0
+  mkdir -m 700 "$WORK/ensemble-real"
+  export JWOO_ENSEMBLE_TEST_DIR="$WORK/ensemble-real"
   "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render || female=$?
   # The public model is separately downloaded to a disposable profile; not bundled.
   if python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip" && python3 "$ROOT/vocal-engine/fetch-test-vocoder.py" "$WORK/vocoder"; then
@@ -65,6 +67,9 @@ if [[ "$RID" = osx-arm64 ]]; then
   fi
   echo "REAL_MODEL_GATES female=$female male=$male"
   [[ "$female" = 0 && "$male" = 0 ]] || exit 1
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-ensemble-smoke.mjs" "$WORK/ensemble-real"
+  rm -rf "$WORK/ensemble-real"
+  unset JWOO_ENSEMBLE_TEST_DIR
 fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
 hdiutil create -quiet -ov -volname "J-WOO Vocal Engine Preview" -srcfolder "$STAGE" -format UDZO "$OUT/J-WOO-Vocal-Engine-$RID-preview.dmg"

@@ -60,7 +60,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
  }
  function sync(){
   const c=context(),sources=JSON.stringify([c.lanes,c.models.map(m=>[m.id,m.label,m.gender,m.credit,m.termsUrl,m.phonemizer,m.expressions])]),models=JSON.stringify(c.models.map(m=>[m.id,m.phonemizer,m.credit,m.termsUrl,m.expressions]));
-  if(c.doc!==seenDoc||c.filename!==seenName){const different=c.filename!==seenName&&seenName!==null;if(different){tracks=[];}invalidate('악보가 변경되었습니다. 성부를 확인하세요.',true);seenDoc=c.doc;seenName=c.filename;}
+  if(c.doc!==seenDoc||c.filename!==seenName){const different=c.filename!==seenName&&seenName!==null;if(different){tracks=[];sourceSignature='';}invalidate('악보가 변경되었습니다. 성부를 확인하세요.',true);seenDoc=c.doc;seenName=c.filename;}
   if(models!==modelSignature){if(modelSignature)invalidate('설치 보컬 목록이 변경되었습니다.',true);modelSignature=models;}
   if(sources!==sourceSignature){sourceSignature=sources;draw();}
   if(result&&result.identity!==currentAudio())invalidate('악보 또는 가창 설정 변경 · 다시 생성하세요.');
@@ -72,7 +72,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
   tracks.push({id:'track-'+(++serial),name:'Vocal '+(tracks.length+1),lane:JSON.parse(lane.value),modelId:c.models[tracks.length%c.models.length].id,preset:'neutral',verse:'1',chordMode:'lyric-high',missingLyric:'silence',gain:.8,pan:0,mute:false,solo:false});invalidate();draw();
  };
  function setActive(value){active=value;lock(value);controls();}
- function worker(rows,options){return new Promise((resolve,reject)=>{const w=new Worker(new URL('./vocal-ensemble-worker.js',import.meta.url),{type:'module'});let done=false;const finish=(fn,v)=>{if(done)return;done=true;clearTimeout(timer);w.terminate();fn(v);};const timer=setTimeout(()=>finish(reject,Error('오디오 처리 시간 한도')),120000);w.onmessage=e=>e.data.ok?finish(resolve,e.data.result):finish(reject,Error(e.data.error));w.onerror=()=>finish(reject,Error('앙상블 오디오 처리 실패'));w.postMessage({rows,options});});}
+ function worker(rows,options){return new Promise((resolve,reject)=>{const w=new Worker(new URL('./vocal-ensemble-worker.js',import.meta.url),{type:'module'});let done=false;const finish=(fn,v)=>{if(done)return;done=true;clearTimeout(timer);w.terminate();fn(v);};const timer=setTimeout(()=>finish(reject,Error('오디오 처리 시간 한도')),120000);w.onmessage=e=>e.data.ok?finish(resolve,e.data.result):finish(reject,Error(e.data.error));w.onerror=()=>finish(reject,Error('앙상블 오디오 처리 실패'));w.onmessageerror=()=>finish(reject,Error('앙상블 오디오 데이터 오류'));w.postMessage({rows,options});});}
  q('[data-ens-render]').onclick=async()=>{
   if(active||isLocked())return;let rows;try{rows=inputs();}catch(e){msg(e.message);return;}
   const id=audioIdentity(rows),doc=context().doc;stop=false;invalidate();setActive(true);
