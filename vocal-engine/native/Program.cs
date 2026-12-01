@@ -99,6 +99,11 @@ static class Program {
             }
             var pump=new MainPump(); SynchronizationContext.SetSynchronizationContext(pump);
             var doc=DocManager.Inst; doc.PostOnUIThread = a=>pump.Post(_=>a(),null);
+            // Construct the desktop playback singleton synchronously before any
+            // worker can observe its constructor's early event subscription.
+            // This CLI only writes files, so desktop transport commands are irrelevant.
+            var playback=PlaybackManager.Inst;
+            doc.RemoveSubscriber(playback);
             doc.Initialize(Thread.CurrentThread,TaskScheduler.FromCurrentSynchronizationContext());
             Preferences.Default.PreRender=false;
             // CPU is the compatibility baseline. No unsupported GPU promise.

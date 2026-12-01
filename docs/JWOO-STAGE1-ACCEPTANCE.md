@@ -15,3 +15,6 @@ Official author distribution https://mage-p.weebly.com/aegaeon.html links to the
 
 ## Official optional vocoder
 Pinned OpenVPI release: https://github.com/openvpi/vocoders/releases/tag/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02 . SHA256 ba7d43142d41f6900c8264b5662ca7125a50feb8760bb8b9615c61a8f5e6902e, 52,760,610 bytes. Publisher conditions at https://openvpi.github.io/vocoders/ distinguish the CC BY-NC-SA 4.0 weights from permitted commercial musical output; commercial product integration has separate disclosure and attribution conditions. No weights bundled, optional separate consent and local download only. Existing dependencies are not overwritten. Native installer is exercised by isolated male CI. AEGAEON voicebank usage rights remain separate. No production release authorized.
+
+## Verified recovery evidence
+At commit 3a11bcbf171755174c9a2ff902d0cfeb01fc4409, the complete browser rendering smoke passed (run 46590639376). Windows native and Beta builds passed. Official vocoder download and hash verified in macOS job 142447343870. Both real-model renders failed in PlaybackManager.StopPlayback; the new headless candidate initializes and removes the desktop transport subscriber before any workers start. Native results are still pending for the new candidate.

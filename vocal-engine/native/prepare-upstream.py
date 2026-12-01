@@ -41,4 +41,10 @@ s=p.read_text(encoding="utf-8-sig")
 needle="public void StopPlayback() {\n            AudioOutput.Stop();"
 assert s.count(needle)==1
 s=s.replace(needle,"public void StopPlayback() {\n            AudioOutput?.Stop();")
+# Guard constructor-time metronome access as well, only in the vendored headless build.
+start=s.index("public void StopPlayback() {")
+end=s.index("public void PausePlayback()",start)
+block=s[start:end]
+assert block.count("metronomeEngine.Stop();")==1
+s=s[:start]+block.replace("metronomeEngine.Stop();","metronomeEngine?.Stop();")+s[end:]
 p.write_text(s,encoding="utf-8")
