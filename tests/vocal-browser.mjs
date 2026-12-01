@@ -59,6 +59,7 @@ try{
  const secondRevision=await page.locator('#score-container').getAttribute('data-render-revision');
  await page.locator('button[data-studio-menu="all"]').click();
  assert.equal(await page.locator('button[data-studio-menu="all"]').getAttribute('aria-expanded'),'true');
+ await page.locator('.jwoo-fold-all button').getByText('모두 펼치기').click();
  await page.locator('#jwoo-bar-strip .jwoo-bar-chip').nth(1).click();
  await page.locator('.jwoo-vocal-launch').click();await dialog.locator('[data-selected-range]').click();
  assert.equal(await dialog.locator('[data-from]').inputValue(),'2');assert.equal(await dialog.locator('[data-to]').inputValue(),'2');
