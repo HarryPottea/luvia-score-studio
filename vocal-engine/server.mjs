@@ -19,14 +19,14 @@ if(key.length<24||(!renderer&&!backendKey)||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i
 async function registry(){const config=JSON.parse(await readFile(process.env.JWOO_MODELS||'vocal-engine/models.local.json','utf8'));
 const allowed=new Map();
 for(const m of config.voices||[]){
- if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
+ if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['pitch','tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
  allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,phonemizer:m.phonemizer??'korean-legacy'});
 }return allowed;}
 let rendering=false;
 const auth=(value)=>{const a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);return a.length===b.length&&timingSafeEqual(a,b);};
 const upstream=(path,options={})=>fetch(new URL(path,backend),{...options,headers:{'X-Api-Key':backendKey,...options.headers},redirect:'error',signal:AbortSignal.timeout(path.includes('render')?570000:8000)});
 let voiceDiscovery=null;
-async function voices(refresh=false){const allowed=await registry();if(refresh)voiceDiscovery=null;if(renderer){if(!voiceDiscovery)voiceDiscovery=run(renderer,['list'],{timeout:120000,maxBuffer:1024*1024}).then(r=>{const singers=JSON.parse(r.stdout);return singers.filter(s=>s.singerType==='DiffSinger');}).catch(e=>{voiceDiscovery=null;throw e;});return (await voiceDiscovery).filter(s=>allowed.has(s.id)).map(s=>allowed.get(s.id));}const [s,p]=await Promise.all([upstream('/api/singers'),upstream('/api/phonemizers')]);if(!s.ok||!p.ok)throw Error('Engine discovery failed');
+async function voices(refresh=false){const allowed=await registry();if(refresh)voiceDiscovery=null;if(renderer){if(!voiceDiscovery)voiceDiscovery=run(renderer,['list'],{timeout:120000,maxBuffer:1024*1024}).then(r=>{const singers=JSON.parse(r.stdout);return singers.filter(s=>s.singerType==='DiffSinger');}).catch(e=>{voiceDiscovery=null;throw e;});return (await voiceDiscovery).filter(s=>allowed.has(s.id)).map(s=>({...allowed.get(s.id),expressions:Array.isArray(s.expressions)?s.expressions.filter(x=>['pitch','vibrato','pexp','brec','tenc'].includes(x)):[]}));}const [s,p]=await Promise.all([upstream('/api/singers'),upstream('/api/phonemizers')]);if(!s.ok||!p.ok)throw Error('Engine discovery failed');
  const singers=await s.json(),phonemizers=await p.json();if(!Array.isArray(singers)||!Array.isArray(phonemizers)||!phonemizers.some(x=>x.type==='OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer'))throw Error('Korean phonemizer unavailable');
  return singers.filter(s=>String(s.singerType).toLowerCase()==='diffsinger'&&allowed.has(s.id)).map(s=>allowed.get(s.id));}
 async function body(req){let n=0;const chunks=[];for await(const c of req){n+=c.length;if(n>2*1024*1024)throw Error('Request too large');chunks.push(c);}return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
@@ -63,7 +63,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!==('127.0.0.1:'+port)||req.headers.origin!==origin){json(403,{error:'Origin denied'});return;}
  res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;}
- if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:1,pairing});return;}
+ if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing});return;}
  if(req.method==='POST'&&req.url==='/pair'&&pairing){
   if(pairBusy||Date.now()-lastPair<15000){json(429,{error:'Pairing busy'});return;}
   pairBusy=true;lastPair=Date.now();

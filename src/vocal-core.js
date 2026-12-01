@@ -171,6 +171,33 @@ export function validatePlan(p){
   if(secondsAt(p,p.duration)>600)fail('최대 10분까지 생성할 수 있습니다.');
   return p;
 }
+// Expression edits are part of the render plan, never the score source.
+export const NOTE_CAPS=['pitch','vibrato','brec','tenc','pexp'];
+const neutralVibrato={length:0,period:175,depth:25,in:10,out:10};
+const bounded=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
+export function validateNoteEdit(edit,n,model){
+ if(!edit||typeof edit!=='object'||Array.isArray(edit)||Object.keys(edit).some(k=>!['lyric','pitch','vibrato','breath','power','expression'].includes(k)))fail('잘못된 음표 표현 편집');
+ const caps=new Set(model?.expressions||[]);
+ if(edit.lyric!==undefined&&(n.lyric==='+'||typeof edit.lyric!=='string'||!/^[가-힣]{1,80}$/.test(edit.lyric)))fail('발음은 한글 가창 음절만 수정할 수 있습니다.');
+ if(edit.pitch!==undefined){
+  if(!caps.has('pitch')||!Array.isArray(edit.pitch)||edit.pitch.length<2||edit.pitch.length>16)fail('피치 곡선 미지원 또는 점 개수 오류');
+  let last=-1;for(const p of edit.pitch){if(!p||!bounded(p.at,0,100)||p.at<=last||!bounded(p.cents,-200,200)||!['l','io'].includes(p.shape))fail('피치 곡선 위치 또는 음정 오류');last=p.at;}
+  if(edit.pitch[0].at!==0||last!==100)fail('피치 곡선의 시작과 끝을 지정하세요.');
+ }
+ if(edit.vibrato!==undefined){
+  const v=edit.vibrato;if(!caps.has('vibrato')||!v||Object.keys(v).some(k=>!Object.hasOwn(neutralVibrato,k))||!bounded(v.length,0,100)||!bounded(v.period,5,500)||!bounded(v.depth,5,200)||!bounded(v.in,0,100)||!bounded(v.out,0,100)||v.in+v.out>100)fail('비브라토 미지원 또는 값 오류');
+ }
+ for(const [k,c,min,max] of [['breath','brec',-100,100],['power','tenc',-100,100],['expression','pexp',0,100]])if(edit[k]!==undefined&&(!caps.has(c)||!int(edit[k],min,max)))fail('지원하지 않는 음표 표현: '+k);
+ return edit;
+}
+export function applyNoteEdits(plan,edits,model){
+ validatePlan(plan);
+ if(!Array.isArray(edits)||edits.length>6000)fail('음표 편집 수 오류');
+ const map=new Map();
+ for(const row of edits){if(!row||!int(row.index,0,plan.notes.length-1)||map.has(row.index))fail('중복 또는 잘못된 음표 편집');validateNoteEdit(row.edit,plan.notes[row.index],model);map.set(row.index,row.edit);}
+ const out={...plan,notes:plan.notes.map((n,i)=>map.has(i)?{...n,edit:map.get(i)}:{...n})};
+ return out;
+}
 export function buildUstx(plan,model,style){
   validatePlan(plan);
   if(!model||typeof model.id!=='string'||!model.id||model.id.length>300)fail('설치된 보컬을 선택하세요.');
@@ -179,9 +206,25 @@ export function buildUstx(plan,model,style){
     if(!int(style?.[key],min,max))fail('잘못된 표현 값');
     if(!supported.has(exp)&&style[key]!==({power:0,breath:0,expression:100,vibrato:0})[key])fail('선택한 보컬은 '+exp+' 표현을 지원하지 않습니다.');
   }
-  const curves=[['tenc',style.power,0],['brec',style.breath,0],['pexp',style.expression,100]].filter(([a,v,d])=>supported.has(a)&&v!==d).map(([abbr,y])=>({abbr,xs:[0,plan.duration],ys:[y,y]}));
+  for(const n of plan.notes)if(n.edit!==undefined)validateNoteEdit(n.edit,n,model);
+  // OpenUtau curves use ticks. Generate step boundaries with a five-tick
+  // transition, retaining the global preset outside edited notes.
+  const curves=[];
+  for(const [key,abbr,base,def] of [['power','tenc',style.power,0],['breath','brec',style.breath,0],['expression','pexp',style.expression,100]]){
+   if(!supported.has(abbr))continue;
+   const points=new Map([[0,base],[plan.duration,base]]);
+   let used=base!==def;
+   for(const n of plan.notes){const y=n.edit?.[key];if(y===undefined)continue;used=true;const end=n.position+n.duration;
+    if(n.position>0&&!points.has(n.position-1))points.set(n.position-1,base);
+    points.set(n.position,y);points.set(Math.max(n.position,end-1),y);points.set(end,base);
+   }
+   if(used){const pairs=[...points].sort((a,b)=>a[0]-b[0]);curves.push({abbr,xs:pairs.map(p=>p[0]),ys:pairs.map(p=>p[1])});}
+  }
   const expressions={pexp:{name:'pitch expressiveness (curve)',abbr:'pexp',type:'Curve',min:0,max:100,default_value:100,is_flag:false}};
-  const notes=plan.notes.map(n=>({position:n.position,duration:n.duration,tone:n.tone,lyric:n.lyric,pitch:{data:[{x:-40,y:0,shape:'io'},{x:40,y:0,shape:'io'}],snap_first:true},vibrato:{length:style.vibrato,period:175,depth:25,in:10,out:10,shift:0,drift:0,vol_link:0},phoneme_expressions:[],phoneme_overrides:[]}));
+  const notes=plan.notes.map(n=>{
+    const e=n.edit||{},pitch=e.pitch?{data:e.pitch.map(p=>({x:(secondsAt(plan,n.position+n.duration*p.at/100)-secondsAt(plan,n.position))*1000,y:p.cents/10,shape:p.shape})),snap_first:false}:{data:[{x:-40,y:0,shape:'io'},{x:40,y:0,shape:'io'}],snap_first:true};
+    return {position:n.position,duration:n.duration,tone:n.tone,lyric:e.lyric??n.lyric,pitch,vibrato:{length:style.vibrato,period:175,depth:25,in:10,out:10,...e.vibrato,shift:0,drift:0,vol_link:0},phoneme_expressions:[],phoneme_overrides:[]};
+  });
   const phonemizer=model.phonemizer??'korean-legacy';
   if(!['korean-legacy','korean-g2p'].includes(phonemizer))fail('지원하지 않는 한국어 음소 변환기');
   const track={singer:model.id,phonemizer:phonemizer==='korean-g2p'?'OpenUtau.Core.DiffSinger.DiffSingerKoreanG2PPhonemizer':'OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer',renderer_settings:{renderer:'DIFFSINGER'},track_name:'J-WOO Vocal',volume:0,pan:0,mute:false,solo:false};

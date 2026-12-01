@@ -60,6 +60,14 @@ static class Program {
             Directory.Move(staging,target);
         } finally { if(Directory.Exists(staging))Directory.Delete(staging,true); }
     }
+    static string[] ExpressionCapabilities(USinger singer) {
+        if(singer is not DiffSingerSinger ds || ds.dsConfig==null)return Array.Empty<string>();
+        var caps=new List<string>{"pitch","vibrato"};
+        if(ds.HasPitchPredictor)caps.Add("pexp");
+        if(ds.HasVariancePredictor && ds.dsConfig.useBreathinessEmbed)caps.Add("brec");
+        if(ds.HasVariancePredictor && ds.dsConfig.useTensionEmbed)caps.Add("tenc");
+        return caps.ToArray();
+    }
     static int Main(string[] args) {
         try {
             if (args.Length < 1) throw new Exception("Specify list, install-chiaki or render.");
@@ -110,7 +118,7 @@ static class Program {
             Preferences.Default.OnnxRunner="CPU";
             SingerManager.Inst.Initialize();
             if(args[0]=="list" && args.Length==1) {
-                var singers = SingerManager.Inst.Singers.Values.Where(s=>s.SingerType==USingerType.DiffSinger && s.Found).Select(s=>new {id=s.Id,name=s.Name,singerType="DiffSinger"}).ToArray();
+                var singers = SingerManager.Inst.Singers.Values.Where(s=>s.SingerType==USingerType.DiffSinger && s.Found).Select(s=>new {id=s.Id,name=s.Name,singerType="DiffSinger",expressions=ExpressionCapabilities(s)}).ToArray();
                 Console.WriteLine(JsonSerializer.Serialize(singers));return 0;
             }
             if(args[0]!="render" || args.Length!=3) throw new Exception("Invalid command.");
