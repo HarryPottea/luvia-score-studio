@@ -24,6 +24,8 @@ jobs:
         run: node tests/score-scroll-browser.mjs
       - name: Check song-form rehearsal marks in Chromium
         run: node tests/rehearsal-browser.mjs
+      - name: Check Vocal Studio browser transport (synthetic, not AI)
+        run: node tests/vocal-browser.mjs
       - name: Check music editor UI and PDF download in Chromium
         run: node tests/browser-smoke.mjs
       - uses: actions/upload-artifact@v4
