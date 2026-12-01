@@ -57,6 +57,8 @@ try{
  await page.locator('#file-input').setInputFiles({name:'vocal-stage2.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(xml2)});
  await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===2&&document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
  const secondRevision=await page.locator('#score-container').getAttribute('data-render-revision');
+ await page.locator('button[data-studio-menu="all"]').click();
+ assert.equal(await page.locator('button[data-studio-menu="all"]').getAttribute('aria-expanded'),'true');
  await page.locator('#jwoo-bar-strip .jwoo-bar-chip').nth(1).click();
  await page.locator('.jwoo-vocal-launch').click();await dialog.locator('[data-selected-range]').click();
  assert.equal(await dialog.locator('[data-from]').inputValue(),'2');assert.equal(await dialog.locator('[data-to]').inputValue(),'2');

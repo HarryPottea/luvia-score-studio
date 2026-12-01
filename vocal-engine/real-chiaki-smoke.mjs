@@ -13,6 +13,7 @@ import {Readable,Transform} from 'node:stream';
 import path from 'node:path';
 import {buildUstx,validatePlan,secondsAt,STYLES} from '../src/vocal-core.js';
 import {validateRenderedWav} from './wav-gate.mjs';
+import {alignedVocal,readPcmWav,tempoMidi,timelineFor} from '../src/vocal-workflow.js';
 const [renderer,work,flag]=process.argv.slice(2);
 if(flag!=='--ci-licensed-chiaki-render'||!path.isAbsolute(renderer||'')||!path.isAbsolute(work||''))throw Error('Explicit isolated CI render only');
 let bridge=null;
@@ -30,6 +31,9 @@ try{
  const voices=JSON.parse((await run(renderer,['list'],opts)).stdout);
  const m=voices.find(v=>v.singerType==='DiffSinger'&&/chiaki/i.test(v.name));if(!m)throw Error('Actual model discovery failed');
  const plan=validatePlan({duration:3840,tempos:[{position:0,bpm:120},{position:1920,bpm:90}],notes:[{position:480,duration:480,tone:60,lyric:'빛'},{position:960,duration:480,tone:62,lyric:'이'},{position:1920,duration:480,tone:64,lyric:'온'},{position:2400,duration:480,tone:62,lyric:'다'}]});
+ // The requested range begins after an earlier bar at 100 BPM.
+ plan.startMeasure=2;plan.measures=[{start:0,end:1920},{start:1920,end:3840}];
+ plan.timeline={startTick:1920,endTick:5760,totalTicks:7680,tempos:[{position:0,bpm:100},{position:1920,bpm:120},{position:3840,bpm:90}]};
  await writeFile(input,buildUstx(plan,{id:m.id,expressions:[]},STYLES.neutral),{flag:'wx',mode:0o600});
  await run(renderer,['render',input,output],{...opts,timeout:550000});
  if((await stat(output)).size>160*1024*1024)throw Error('WAV size limit');
@@ -60,6 +64,12 @@ try{
  }
  const chunks=[];let received=0;for await(const chunk of response.body){received+=chunk.length;if(received>160*1024*1024)throw Error('WAV exceeds limit');chunks.push(chunk);}
  const returned=validateRenderedWav(Buffer.concat(chunks),secondsAt(plan,2880),secondsAt(plan,3840));
+ const t=timelineFor(plan),aligned=alignedVocal(returned,plan),original=readPcmWav(returned),stem=readPcmWav(aligned.wav);
+ if(t.offsetSeconds!==2.4||aligned.offsetFrames!==Math.round(2.4*original.rate)||stem.frames!==Math.max(Math.round(t.totalSeconds*original.rate),aligned.offsetFrames+original.frames))throw Error('Stage 2 alignment frame count');
+ for(let f=0;f<aligned.offsetFrames;f++)for(let c=0;c<stem.channels;c++)if(stem.sample(f,c)!==0)throw Error('Stage 2 leading silence mismatch');
+ for(let f=0;f<original.frames;f++)for(let c=0;c<stem.channels;c++)if(Math.abs(stem.sample(f+aligned.offsetFrames,c)-original.sample(f,c))>1/32768)throw Error('Stage 2 shifted PCM mismatch');
+ const midi=tempoMidi(plan);if(String.fromCharCode(...midi.slice(0,4))!=='MThd')throw Error('Stage 2 MIDI header');
+ console.log(JSON.stringify({status:'PASS_STAGE2_REAL_ALIGNED_GUIDE',model:m.name,attempt,offsetSeconds:t.offsetSeconds,offsetFrames:aligned.offsetFrames,frames:stem.frames,sampleRate:stem.rate,midiBytes:midi.length,logic:'NOT_VERIFIED'}));
  console.log(JSON.stringify({status:'PASS_REAL_FEMALE_BRIDGE_RENDER',attempt,credit:'Vocal: Chiaki',modelId:m.id,bytes:returned.length,wavSha256:createHash('sha256').update(returned).digest('hex'),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
  }
  console.log(JSON.stringify({status:'PASS_REAL_FEMALE_WAV_GATE',credit:'Vocal: Chiaki',modelArchiveSha256:hash,modelId:m.id,wavSha256:createHash('sha256').update(wav).digest('hex'),bytes:wav.length,expectedSeconds:secondsAt(plan,3840),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
