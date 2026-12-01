@@ -68,5 +68,5 @@ export function mountNoteEditor({host,context,onChange,isLocked}){
  function sync(){if(!root.open)return;let next;try{next=context();}catch{next=[];}
   const nextSig=JSON.stringify(next.map(r=>[r.id,sig(r.plan,r.model)]));if(nextSig!==lastSource){lastSource=nextSig;refresh();}else controls();
  }
- return {apply,sync,clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
+ return {apply,sync,snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)]))});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
 }

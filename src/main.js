@@ -727,4 +727,4 @@ mountScoreToolstrip();
 mountWorkspaceShell();
 updateSelectionBadge();
 
-mountVocalStudio({state,scoreParts});
+mountVocalStudio({state,scoreParts,openScore});
