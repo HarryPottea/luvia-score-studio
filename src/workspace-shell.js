@@ -222,7 +222,7 @@ export function mountWorkspaceShell(){
   });
   close.addEventListener('click',()=>{workspace.classList.remove('studio-panel-open');render();});
   document.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&workspace.classList.contains('studio-panel-open')){
+    if(event.key==='Escape'&&!event.defaultPrevented&&!event.target?.closest?.('dialog[open], [role="dialog"]')&&workspace.classList.contains('studio-panel-open')){
       workspace.classList.remove('studio-panel-open');render();
     }
   });

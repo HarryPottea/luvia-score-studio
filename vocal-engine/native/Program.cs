@@ -8,6 +8,7 @@ using OpenUtau.Core;
 using OpenUtau.Classic;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Format;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
@@ -80,10 +81,44 @@ static class Program {
                 if(part.PhonemesUpToDate && part.phonemes.Count>0 && part.renderPhrases.Count>0) break;
             }
             if(!part.PhonemesUpToDate || part.phonemes.Count==0 || part.renderPhrases.Count==0 || part.phonemes.Any(p=>p.Error) || part.notes.Any(n=>n.Error)) throw new Exception("Korean phoneme or phrase validation failed.");
-            var render=PlaybackManager.Inst.RenderMixdown(project,args[2]);
-            while(!render.IsCompleted && watch.Elapsed<TimeSpan.FromSeconds(540)) pump.Step();
-            if(!render.IsCompleted) throw new TimeoutException("Render exceeded limit.");
-            render.GetAwaiter().GetResult();
+            // Single dry vocal guide: render all native DiffSinger phrases directly.
+            // Desktop RenderMixdown catches exceptions internally and can export a silent mix.
+            // Preserve OpenUtau's phrase sample rate and exact position-minus-leading placement.
+            RenderPhrase[] phrases;
+            lock(part) { phrases=part.renderPhrases.ToArray(); }
+            if(phrases.Length==0) throw new Exception("No phrases ready.");
+            const int rate=44100, limit=610*rate;
+            using var cancel=new CancellationTokenSource();
+            var progress=new OpenUtau.Core.Render.Progress(phrases.Sum(p=>p.phones.Length));
+            var segments=new List<(int start,float[] pcm)>();
+            int end=0;
+            foreach(var phrase in phrases) {
+                var task=phrase.renderer.Render(phrase,progress,0,cancel,false);
+                while(!task.IsCompleted && watch.Elapsed<TimeSpan.FromSeconds(540)) pump.Step();
+                if(!task.IsCompleted){cancel.Cancel();throw new TimeoutException("Render exceeded limit.");}
+                var result=task.GetAwaiter().GetResult();
+                var pcm=result.samples;
+                if(pcm==null||pcm.Length==0||pcm.Length>limit||pcm.Any(x=>!float.IsFinite(x))||!pcm.Any(x=>Math.Abs(x)>0.0001f))
+                    throw new Exception("Native phrase returned invalid or silent PCM.");
+                double offset=(result.positionMs-result.leadingMs)*rate/1000.0;
+                if(!double.IsFinite(offset)||offset< -10*rate||offset>limit)throw new Exception("Invalid phrase placement.");
+                int start=(int)Math.Round(offset,MidpointRounding.AwayFromZero);
+                int stop=checked(start+pcm.Length);
+                if(stop>limit||stop<=0)throw new Exception("Phrase outside render timeline.");
+                segments.Add((start,pcm));end=Math.Max(end,stop);
+            }
+            if(end<=0||end>limit)throw new Exception("Invalid mix length.");
+            var mix=new float[end];
+            foreach(var segment in segments) {
+                for(int i=Math.Max(0,-segment.start);i<segment.pcm.Length;i++)
+                    mix[segment.start+i]+=segment.pcm[i];
+            }
+            if(mix.Any(x=>!float.IsFinite(x)))throw new Exception("Nonfinite mixed PCM.");
+            if(!mix.Any(x=>Math.Abs(x)>0.0001f))throw new Exception("Silent mixed PCM.");
+            float peak=mix.Max(x=>Math.Abs(x));
+            if(peak>1f)for(int i=0;i<mix.Length;i++)mix[i]/=peak;
+            Wave.WriteMono16Wav(args[2],mix);
+            Console.Error.WriteLine($"RENDER_PHRASES={phrases.Length};PCM_FRAMES={mix.Length};RATE={rate}");
             if(!File.Exists(args[2]) || new FileInfo(args[2]).Length<44) throw new Exception("Render did not produce WAV.");
             return 0;
         } catch(Exception ex) { Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);return 1; }

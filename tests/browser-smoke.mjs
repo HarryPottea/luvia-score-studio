@@ -1143,6 +1143,7 @@ try {
   // keyboard interaction before exporting, never bypass pointer hit testing.
   await page.locator('#v4-inline-input').press('Escape');
   assert.equal(await page.locator('#v4-inline-lyric-editor').isVisible(),false);
+  assert.equal(await allMenu.getAttribute('aria-expanded'),'true','Escape in lyric editor must not close inspector');
   const [continuousDownload]=await Promise.all([page.waitForEvent('download'),page.click('#download-xml')]);
   const continuousXml=await fs.readFile(await continuousDownload.path(),'utf8');
   assert.match(continuousXml,/<lyric number="4"><syllabic>single<\/syllabic><text>별<\/text><\/lyric>/);

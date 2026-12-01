@@ -49,6 +49,7 @@ try{
  if((await fetch(host+'/voices',{headers:{...headers,Origin:'https://untrusted.invalid'}})).status!==403)throw Error('Origin gate failed');
  const discovered=await fetch(host+'/voices',{headers,signal:AbortSignal.timeout(135000)});
  if(!discovered.ok||!(await discovered.json()).voices.some(v=>v.id===m.id))throw Error('Authenticated model discovery failed');
+ for(const attempt of ['FIRST_BRIDGE','WARM_BRIDGE']){
  const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan,modelId:m.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
  if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav')){
   const category=/Korean phoneme|phrase validation/i.test(engineError)?'PHONEME_VALIDATION':/timeout|timed out/i.test(engineError)?'TIMEOUT':/WAV|RIFF|audio duration/i.test(engineError)?'WAV_GATE':/Command failed/i.test(engineError)?'NATIVE_PROCESS':'UNKNOWN';
@@ -56,6 +57,7 @@ try{
  }
  const chunks=[];let received=0;for await(const chunk of response.body){received+=chunk.length;if(received>160*1024*1024)throw Error('WAV exceeds limit');chunks.push(chunk);}
  const returned=validateRenderedWav(Buffer.concat(chunks),secondsAt(plan,2880),secondsAt(plan,3840));
- console.log(JSON.stringify({status:'PASS_REAL_FEMALE_BRIDGE_RENDER',credit:'Vocal: Chiaki',modelId:m.id,bytes:returned.length,wavSha256:createHash('sha256').update(returned).digest('hex'),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
+ console.log(JSON.stringify({status:'PASS_REAL_FEMALE_BRIDGE_RENDER',attempt,credit:'Vocal: Chiaki',modelId:m.id,bytes:returned.length,wavSha256:createHash('sha256').update(returned).digest('hex'),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
+ }
  console.log(JSON.stringify({status:'PASS_REAL_FEMALE_WAV_GATE',credit:'Vocal: Chiaki',modelArchiveSha256:hash,modelId:m.id,wavSha256:createHash('sha256').update(wav).digest('hex'),bytes:wav.length,expectedSeconds:secondsAt(plan,3840),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
 }finally{if(bridge&&bridge.exitCode===null){const exited=once(bridge,'exit');bridge.kill('SIGTERM');await exited;}await rm(work,{recursive:true,force:true});}

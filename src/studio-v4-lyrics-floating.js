@@ -295,7 +295,7 @@ export function mountInlineLyricEditor({state,v3,commit,setMessage,
     void change(event.ctrlKey||event.metaKey?'auto':'next');
   });
   editor.addEventListener('keydown',event=>{
-    if(event.key==='Escape'){event.preventDefault();close();}
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
   });
   $('v4-inline-next').addEventListener('click',()=>void change('next'));
   $('v4-inline-save').addEventListener('click',()=>void change('save'));
