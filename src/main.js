@@ -340,7 +340,9 @@ async function renderScore() {
   try {
     let renderedDoc=filteredDocument(state.visible,displayed);
     renderedDoc=normalizeRedundantTimeSignatures(normalizeRedundantClefs(renderedDoc).doc).doc;
-    if(!readLayoutCadence(renderedDoc)&&![...renderedDoc.getElementsByTagName('print')].some(p=>p.getAttribute('new-page')==='yes'||p.getAttribute('new-system')==='yes')){
+    const previewCadence=readLayoutCadence(renderedDoc);
+    if(previewCadence){renderedDoc=applyLayoutCadence(renderedDoc,{...previewCadence,replaceExisting:true}).doc;}
+    else if(![...renderedDoc.getElementsByTagName('print')].some(p=>p.getAttribute('new-page')==='yes'||p.getAttribute('new-system')==='yes')){
       try{renderedDoc=applyLayoutCadence(renderedDoc,{barsPerSystem:4,replaceExisting:false}).doc;}catch{/* unsupported preview layout: preserve source */}
     }
     const a4=fixedA4Profile(renderedDoc,format);

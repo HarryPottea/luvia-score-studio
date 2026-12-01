@@ -33,3 +33,12 @@ for project in ("OpenUtau.Core","OpenUtau.Plugin.Builtin"):
     s=s.replace("</Project>","<PropertyGroup><EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems><EmbeddedResourceUseDependentUponConvention>false</EmbeddedResourceUseDependentUponConvention></PropertyGroup><ItemGroup>"+"".join(items)+"</ItemGroup></Project>")
     print(project, "explicit resources:", sorted(names))
     p.write_text(s,encoding="utf-8")
+
+# A standalone renderer never initializes a hardware playback device. Upstream
+# LoadProject notifications can still reach the subscribed playback manager.
+p=root/"OpenUtau.Core/PlaybackManager.cs"
+s=p.read_text(encoding="utf-8-sig")
+needle="public void StopPlayback() {\n            AudioOutput.Stop();"
+assert s.count(needle)==1
+s=s.replace(needle,"public void StopPlayback() {\n            AudioOutput?.Stop();")
+p.write_text(s,encoding="utf-8")
