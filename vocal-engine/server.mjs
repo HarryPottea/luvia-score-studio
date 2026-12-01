@@ -43,7 +43,16 @@ async function renderNative(ustx,plan){
  const input=path.join(dir,'guide.ustx'),output=path.join(dir,'guide.wav');
  await writeFile(input,ustx,{mode:0o600,flag:'wx'});
  // A fresh per-render cache prevents sharing stale or partially generated PCM/tensors.
- await run(renderer,['render',input,output],{env:{...process.env,JWOO_ENGINE_CACHE:path.join(dir,'cache')},timeout:550000,maxBuffer:1024*1024});
+ try{
+  await run(renderer,['render',input,output],{env:{...process.env,JWOO_ENGINE_CACHE:path.join(dir,'cache')},timeout:550000,maxBuffer:1024*1024});
+ }catch(error){
+  // Safe machine-readable failure metadata. The diagnostic is local, never returned to the website.
+  const code=typeof error.code==='number'?error.code:typeof error.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:null;
+  const signal=typeof error.signal==='string'&&/^SIG[A-Z0-9]+$/.test(error.signal)?error.signal:null;
+  const stderr=String(error.stderr||'').split(/\r?\n/).filter(s=>/^[A-Za-z]+Exception:|^RENDER_PHRASES=/.test(s)).slice(-4).map(s=>s.replaceAll(dir,'<render-temp>').slice(0,300));
+  console.error('NATIVE_RENDER_FAILURE '+JSON.stringify({code,signal,killed:!!error.killed,stderr}));
+  throw Error('Native renderer process failed');
+ }
  const size=(await stat(output)).size;if(size>160*1024*1024||size<44)throw Error('Invalid output length');
  const last=plan.notes.at(-1);
  return validateRenderedWav(await readFile(output),secondsAt(plan,last.position+last.duration),secondsAt(plan,plan.duration));

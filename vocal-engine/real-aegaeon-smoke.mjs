@@ -51,7 +51,9 @@ try{
  for(const attempt of ['FIRST_BRIDGE']){
  const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan,modelId:m.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
  if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav')){
-  const category=/Korean phoneme|phrase validation/i.test(engineError)?'PHONEME_VALIDATION':/timeout|timed out/i.test(engineError)?'TIMEOUT':/WAV|RIFF|audio duration/i.test(engineError)?'WAV_GATE':/Command failed/i.test(engineError)?'NATIVE_PROCESS':'UNKNOWN';
+  const category=/NATIVE_RENDER_FAILURE|Native renderer process failed/i.test(engineError)?'NATIVE_PROCESS':/Korean phoneme|phrase validation/i.test(engineError)?'PHONEME_VALIDATION':/timeout|timed out/i.test(engineError)?'TIMEOUT':/WAV|RIFF|audio duration/i.test(engineError)?'WAV_GATE':'UNKNOWN';
+ const nativeLine=engineError.split(/\r?\n/).find(x=>x.startsWith('NATIVE_RENDER_FAILURE '));
+ if(nativeLine)console.log(nativeLine.replaceAll(work,'<test-profile>').slice(0,1500));
   const exact=['Invalid WAV length','Invalid timeline','Invalid RIFF size or signature','Truncated WAV chunk','Invalid or duplicate fmt chunk','Duplicate data chunk','Missing WAV data','Unsupported WAV sample format','Non-finite WAV sample','Silent WAV','Unexpected audio duration','Audio too large','Invalid output length','Native phrase returned invalid or silent PCM.','No phrases ready.'].find(x=>engineError.includes(x))||'UNCLASSIFIED';
   throw Error('Actual bridge render failed: '+response.status+' category='+category+' reason='+exact);
  }
