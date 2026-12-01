@@ -1,0 +1,15 @@
+name: J-WOO male voice archive rights inspection
+on:
+  pull_request:
+    branches: [main]
+    paths: ['vocal-engine/audit-aegaeon.py','.github/workflows/vocal-male-audit.yml']
+permissions:
+  contents: read
+jobs:
+  inspect-public-archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect official public archive without installing or rendering
+        run: python3 vocal-engine/audit-aegaeon.py
