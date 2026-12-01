@@ -1,6 +1,7 @@
 // Loopback-only adapter to a separately installed OpenUtau HTTP API.
 // Never serves models, local files or arbitrary proxy paths.
 import http from 'node:http';
+import {validateRenderedWav} from './wav-gate.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {readFile,writeFile,mkdtemp,rm,stat} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
@@ -29,19 +30,13 @@ async function voices(refresh=false){const allowed=await registry();if(refresh)v
  const singers=await s.json(),phonemizers=await p.json();if(!Array.isArray(singers)||!Array.isArray(phonemizers)||!phonemizers.some(x=>x.type==='OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer'))throw Error('Korean phonemizer unavailable');
  return singers.filter(s=>String(s.singerType).toLowerCase()==='diffsinger'&&allowed.has(s.id)).map(s=>allowed.get(s.id));}
 async function body(req){let n=0;const chunks=[];for await(const c of req){n+=c.length;if(n>2*1024*1024)throw Error('Request too large');chunks.push(c);}return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
-async function boundedWav(response,plan){if(!response.ok)throw Error('OpenUtau render failed');const chunks=[];let size=0;for await(const chunk of response.body){size+=chunk.length;if(size>160*1024*1024)throw Error('WAV too large');chunks.push(Buffer.from(chunk));}const b=Buffer.concat(chunks);if(b.length<44||b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,12)!=='WAVE')throw Error('Invalid WAV');
- // Parse chunks, reject silent output and gross timeline mismatch.
- let fmt=null,data=null;for(let i=12;i+8<=b.length;){const id=b.toString('ascii',i,i+4),len=b.readUInt32LE(i+4),start=i+8;if(start+len>b.length)throw Error('Truncated WAV');if(id==='fmt '&&len>=16)fmt={format:b.readUInt16LE(start),channels:b.readUInt16LE(start+2),rate:b.readUInt32LE(start+4),align:b.readUInt16LE(start+12),bits:b.readUInt16LE(start+14)};if(id==='data')data=b.subarray(start,start+len);i=start+len+(len%2);}
- if(!fmt||!data||!fmt.align||!fmt.rate||!data.length||data.length%fmt.align)throw Error('Missing WAV data');
- if(!data.some(x=>x!==0))throw Error('Silent WAV');
- const duration=data.length/fmt.align/fmt.rate,last=plan.notes.at(-1),expected=secondsAt(plan,last.position+last.duration);
- if(duration<expected-0.5||duration>secondsAt(plan,plan.duration)+10)throw Error('Unexpected audio duration');
- // Preserve the original timeline through trailing silence if needed; PCM/float only, never trim audio.
- const full=secondsAt(plan,plan.duration);if(duration<full&&[1,3].includes(fmt.format)&&fmt.bits>=16){
-  const frames=Math.ceil(full*fmt.rate),target=frames*fmt.align;
-  if(target>160*1024*1024)throw Error('Audio too large');
-  const out=Buffer.alloc(44+target);out.write('RIFF');out.writeUInt32LE(out.length-8,4);out.write('WAVEfmt ',8);out.writeUInt32LE(16,16);out.writeUInt16LE(fmt.format,20);out.writeUInt16LE(fmt.channels,22);out.writeUInt32LE(fmt.rate,24);out.writeUInt32LE(fmt.rate*fmt.align,28);out.writeUInt16LE(fmt.align,32);out.writeUInt16LE(fmt.bits,34);out.write('data',36);out.writeUInt32LE(target,40);data.copy(out,44);return out;
- }return b;}
+async function boundedWav(response,plan){
+ if(!response.ok)throw Error('OpenUtau render failed');
+ const chunks=[];let size=0;
+ for await(const chunk of response.body){size+=chunk.length;if(size>160*1024*1024)throw Error('WAV too large');chunks.push(Buffer.from(chunk));}
+ const last=plan.notes.at(-1);
+ return validateRenderedWav(Buffer.concat(chunks),secondsAt(plan,last.position+last.duration),secondsAt(plan,plan.duration));
+}
 let pairBusy=false,lastPair=0;
 async function renderNative(ustx,plan){
  const dir=await mkdtemp(path.join(tmpdir(),'jwoo-vocal-'));try{
