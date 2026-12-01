@@ -41,14 +41,24 @@ try{
  const {validateRenderedWav}=await import(pathToFileURL(path.join(packageRoot,'vocal-engine','wav-gate.mjs')).href);
  const tone=gender==='남성'?48:60;
  const plan=validatePlan({duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone,lyric:'빛'},{position:960,duration:480,tone:tone+2,lyric:'이'},{position:1440,duration:480,tone:tone+4,lyric:'나'}]});
- const input=path.join(testDir,'probe.ustx'),output=path.join(testDir,'probe.wav');
- await writeFile(input,buildUstx(plan,{id:m.id,expressions:[]},STYLES.neutral),{flag:'wx',mode:0o600});
- execFileSync(renderer,['render',input,output],{env,timeout:550000,stdio:'inherit'});
- if((await stat(output)).size>160*1024*1024)throw Error('시험 WAV 크기 초과');
- const wav=validateRenderedWav(await readFile(output),secondsAt(plan,1920),secondsAt(plan,1920));
- const probeSha256=createHash('sha256').update(wav).digest('hex');
+ // Try only the two built-in Korean phonemizers, on separate clean caches.
+ // A model is not registered until a real probe returns validated audio.
+ let phonemizer=null,probeSha256=null;
+ const failed=[];
+ for(const candidate of ['korean-legacy','korean-g2p']){
+  const input=path.join(testDir,candidate+'.ustx'),output=path.join(testDir,candidate+'.wav');
+  try{
+   await writeFile(input,buildUstx(plan,{id:m.id,expressions:[],phonemizer:candidate},STYLES.neutral),{flag:'wx',mode:0o600});
+   execFileSync(renderer,['render',input,output],{env:{...env,JWOO_ENGINE_CACHE:path.join(testDir,candidate+'-cache')},timeout:550000,stdio:'inherit'});
+   if((await stat(output)).size>160*1024*1024)throw Error('시험 WAV 크기 초과');
+   const wav=validateRenderedWav(await readFile(output),secondsAt(plan,1920),secondsAt(plan,1920));
+   probeSha256=createHash('sha256').update(wav).digest('hex');
+   phonemizer=candidate;break;
+  }catch(error){failed.push(candidate);console.error('한국어 보컬 호환성 시험 실패: '+candidate);}
+ }
+ if(!phonemizer)throw Error('한국어 음소 변환기 실제 가창 시험 실패: '+failed.join(', '));
  // No unsupported expression advertising. Verified native/model expression capabilities required separately.
- config.voices.push({id:m.id,label:m.name,gender,credit:credit.trim(),termsUrl:terms,korean:true,usageAccepted:true,expressions:[],archiveSha256:hash,source:'USER_LICENSED_LOCAL',renderProbe:{status:'WAV_GATE_PASS',sha256:probeSha256,pronunciation:'NOT_VERIFIED',gender:'USER_DECLARED',timestamp:new Date().toISOString()}});
+ config.voices.push({id:m.id,label:m.name,gender,credit:credit.trim(),termsUrl:terms,korean:true,usageAccepted:true,phonemizer,expressions:[],archiveSha256:hash,source:'USER_LICENSED_LOCAL',renderProbe:{status:'WAV_GATE_PASS',sha256:probeSha256,pronunciation:'NOT_VERIFIED',gender:'USER_DECLARED',timestamp:new Date().toISOString()}});
  await writeFile(temp,JSON.stringify(config,null,2),{flag:'wx',mode:0o600});tempWritten=true;
  await rename(temp,configPath);registered=true;tempWritten=false;
  console.log('보컬 등록 완료: '+m.name+' ('+gender+'). 브라우저에서 엔진 재연결을 선택하세요.');
