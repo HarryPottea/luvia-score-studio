@@ -63,7 +63,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
  }
  function sync(){
   const c=context(),sources=JSON.stringify([c.lanes,c.models.map(m=>[m.id,m.label,m.gender,m.credit,m.termsUrl,m.phonemizer,m.expressions])]),models=JSON.stringify(c.models.map(m=>[m.id,m.phonemizer,m.credit,m.termsUrl,m.expressions]));
-  if(c.doc!==seenDoc||c.filename!==seenName){const different=c.filename!==seenName&&seenName!==null;if(different){tracks=[];sourceSignature='';}invalidate('악보가 변경되었습니다. 성부를 확인하세요.',true);seenDoc=c.doc;seenName=c.filename;}
+  if(c.doc!==seenDoc||c.filename!==seenName){const different=c.filename!==seenName&&seenName!==null;if(different){tracks=[];sourceSignature='';noteEditor?.clear();}invalidate('악보가 변경되었습니다. 성부를 확인하세요.',true);seenDoc=c.doc;seenName=c.filename;}
   if(models!==modelSignature){if(modelSignature)invalidate('설치 보컬 목록이 변경되었습니다.',true);modelSignature=models;}
   if(sources!==sourceSignature){sourceSignature=sources;draw();}
   if(result&&result.identity!==currentAudio())invalidate('악보 또는 가창 설정 변경 · 다시 생성하세요.');
@@ -107,5 +107,5 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
  }
  q('[data-ens-preview]').onclick=()=>process('preview');q('[data-ens-backing]').onclick=()=>process('backing');q('[data-ens-export]').onclick=()=>process('export');
  noteEditor=mountNoteEditor({host:root,context:baseInputs,onChange:()=>{invalidate('성부 표현 편집 변경 · 다시 생성하세요.');controls();},isLocked:()=>active||isLocked()});
- return {sync,clearCache:text=>{invalidate(text,true);controls();},rangeChanged:()=>{if(lastRange!==JSON.stringify(context().range)){invalidate('공통 마디 범위 또는 템포 변경 · 다시 생성하세요.');lastRange=JSON.stringify(context().range);}controls();},backingChanged:()=>{clearPreview();controls();},onClose:()=>{audio.pause();if(active){stop=true;controls();}}};
+ return {sync,clearCache:text=>{invalidate(text,true);noteEditor?.clear();controls();},rangeChanged:()=>{if(lastRange!==JSON.stringify(context().range)){invalidate('공통 마디 범위 또는 템포 변경 · 다시 생성하세요.');lastRange=JSON.stringify(context().range);}controls();},backingChanged:()=>{clearPreview();controls();},onClose:()=>{audio.pause();if(active){stop=true;controls();}}};
 }

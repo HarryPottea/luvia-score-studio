@@ -132,6 +132,14 @@ static class Program {
             RenderPhrase[] phrases;
             lock(part) { phrases=part.renderPhrases.ToArray(); }
             if(phrases.Length==0) throw new Exception("No phrases ready.");
+            // CI-only deterministic numeric evidence from the actual native render phrases.
+            if(Environment.GetEnvironmentVariable("JWOO_EXPRESSION_TEST")=="1"){
+                var pitches=phrases.SelectMany(p=>p.pitches??Array.Empty<float>()).Where(float.IsFinite).OrderBy(x=>x).ToArray();
+                var breath=phrases.SelectMany(p=>p.breathiness??Array.Empty<float>()).Where(float.IsFinite).ToArray();
+                var tension=phrases.SelectMany(p=>p.tension??Array.Empty<float>()).Where(float.IsFinite).ToArray();
+                if(pitches.Length==0)throw new Exception("Missing pitch evidence");
+                Console.Error.WriteLine("EXPRESSION_EVIDENCE "+JsonSerializer.Serialize(new{median=pitches[pitches.Length/2],min=pitches[0],max=pitches[^1],breathMax=breath.Length==0?0:breath.Max(),powerMax=tension.Length==0?0:tension.Max()}));
+            }
             const int rate=44100, limit=610*rate;
             using var cancel=new CancellationTokenSource();
             var progress=new OpenUtau.Core.Render.Progress(phrases.Sum(p=>p.phones.Length));

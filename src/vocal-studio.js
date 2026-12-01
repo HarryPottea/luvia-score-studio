@@ -61,7 +61,7 @@ export function mountVocalStudio({state,scoreParts}){
   document.addEventListener('jwoo:score-updated',()=>{
     noteEditor?.sync();ensemble?.sync();
     if(state.doc===seenDoc&&state.filename===seenFilename){if(result&&!validResult()){invalidate('악보가 변경되었습니다. 새 가창을 생성해 주세요.');buttons();}return;}
-    if(state.filename!==seenFilename){backingLoad++;backing=null;q('[data-backing]').value='';q('[data-backing-info]').textContent='반주 없음';}
+    if(state.filename!==seenFilename){noteEditor?.clear();backingLoad++;backing=null;q('[data-backing]').value='';q('[data-backing-info]').textContent='반주 없음';}
     seenDoc=state.doc;seenFilename=state.filename;refreshLanes();q('[data-backing-confirm]').checked=false;invalidate('악보가 변경되었습니다. 새 가창을 생성해 주세요.');buttons();
   });
   q('[data-backing]').onchange=async()=>{

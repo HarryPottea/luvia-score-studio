@@ -13,6 +13,7 @@ import {Readable,Transform} from 'node:stream';
 import path from 'node:path';
 import {buildUstx,validatePlan,secondsAt,STYLES} from '../src/vocal-core.js';
 import {validateRenderedWav} from './wav-gate.mjs';
+import {verifyActualExpression} from './real-expression-smoke.mjs';
 import {alignedVocal,readPcmWav,tempoMidi,timelineFor} from '../src/vocal-workflow.js';
 const [renderer,work,flag]=process.argv.slice(2);
 if(flag!=='--ci-licensed-chiaki-render'||!path.isAbsolute(renderer||'')||!path.isAbsolute(work||''))throw Error('Explicit isolated CI render only');
@@ -52,7 +53,9 @@ try{
  if((await fetch(host+'/voices',{headers:{Origin:origin}})).status!==401)throw Error('Authentication gate failed');
  if((await fetch(host+'/voices',{headers:{...headers,Origin:'https://untrusted.invalid'}})).status!==403)throw Error('Origin gate failed');
  const discovered=await fetch(host+'/voices',{headers,signal:AbortSignal.timeout(135000)});
- if(!discovered.ok||!(await discovered.json()).voices.some(v=>v.id===m.id))throw Error('Authenticated model discovery failed');
+ if(!discovered.ok)throw Error('Authenticated model discovery failed');
+ const actualModel=(await discovered.json()).voices.find(v=>v.id===m.id);if(!actualModel)throw Error('Authenticated model discovery failed');
+ await verifyActualExpression({renderer,work,opts,run,model:actualModel,host,headers});
  for(const attempt of ['FIRST_BRIDGE','WARM_BRIDGE']){
  const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan,modelId:m.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
  if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav')){

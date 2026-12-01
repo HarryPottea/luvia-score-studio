@@ -1,7 +1,7 @@
 // Session-only note editor; score and render-note identities are deliberately separate.
 import {applyNoteEdits,validateNoteEdit,secondsAt} from './vocal-core.js';
 const defaults={length:0,period:175,depth:25,in:10,out:10};
-const sig=(plan,model)=>JSON.stringify({plan,model:model.id,phonemizer:model.phonemizer??'korean-legacy',caps:model.expressions});
+const sig=(plan,model)=>JSON.stringify({plan,model:model.id,phonemizer:model.phonemizer??'korean-legacy',caps:model.expressions,editVersion:model.noteEditVersion??0});
 export function mountNoteEditor({host,context,onChange,isLocked}){
  const root=document.createElement('details');root.className='vocal-note-editor';
  root.innerHTML='<summary>Expression Studio · 음표별 가창 편집</summary><p>원본 악보를 수정하지 않습니다. 현재 선택한 구간과 모델에만 적용됩니다.</p><button type="button" data-note-refresh>음표 불러오기</button><label>편집할 트랙<select data-note-track></select></label><label>음표<select data-note-index></select></label><p data-note-info></p><label>가창 발음 (한글, 원문은 유지)<input data-note-lyric maxlength="80"></label><div data-note-pitch><p>피치 곡선 · 음표 길이 % / cents (100 cents = 반음)</p><svg data-note-graph viewBox="0 0 300 100" width="100%" height="100" aria-label="편집 피치 곡선"><path d="M0 50H300" stroke="#aaa"/><polyline points="0,50 300,50" fill="none" stroke="#765c45" stroke-width="2"/></svg><div data-note-points></div><button type="button" data-note-add-point>＋ 피치 점</button><label><input type="checkbox" data-note-use-pitch>피치 곡선 적용</label></div><div class="vocal-fields"><label>비브라토 적용<input type="checkbox" data-note-use-vib></label><label>길이 %<input data-note-vib="length" type="number" min="0" max="100" value="0"></label><label>주기 ms<input data-note-vib="period" type="number" min="5" max="500" value="175"></label><label>깊이 cents<input data-note-vib="depth" type="number" min="5" max="200" value="25"></label><label>Fade in %<input data-note-vib="in" type="number" min="0" max="100" value="10"></label><label>Fade out %<input data-note-vib="out" type="number" min="0" max="100" value="10"></label><label>호흡감 (−100~100)<input data-note-param="breath" type="number" min="-100" max="100" placeholder="기본"></label><label>발성 강도 (−100~100)<input data-note-param="power" type="number" min="-100" max="100" placeholder="기본"></label><label>피치 표현력 (0~100)<input data-note-param="expression" type="number" min="0" max="100" placeholder="기본"></label></div><div class="vocal-actions"><button type="button" data-note-apply>음표 적용</button><button type="button" data-note-reset>음표 초기화</button><button type="button" data-note-reset-all>트랙 편집 초기화</button></div><p data-note-status role="status" aria-live="polite"></p>';
@@ -26,6 +26,7 @@ export function mountNoteEditor({host,context,onChange,isLocked}){
   const r=current(),locked=isLocked(),caps=new Set(r?.model.expressions||[]),n=r?.plan.notes[Number(index.value)];
   for(const el of root.querySelectorAll('button,select,input'))el.disabled=locked||!n;
   q('[data-note-refresh]').disabled=locked;q('[data-note-track]').disabled=locked||!rows.length;
+  if(r&&r.model.noteEditVersion!==1){for(const el of root.querySelectorAll('button,select,input'))el.disabled=true;q('[data-note-refresh]').disabled=locked;q('[data-note-track]').disabled=locked||!rows.length;q('[data-note-index]').disabled=locked||!r;say('음표별 편집을 사용하려면 최신 로컬 엔진을 설치하고 다시 연결하세요.');return;}
   q('[data-note-index]').disabled=locked||!r;q('[data-note-lyric]').disabled=locked||!n||n.lyric==='+';
   q('[data-note-use-pitch]').disabled=locked||!n||!caps.has('pitch');
   q('[data-note-add-point]').disabled=locked||!n||!caps.has('pitch')||points.length>=16;
@@ -51,7 +52,7 @@ export function mountNoteEditor({host,context,onChange,isLocked}){
   catch(e){rows=[];selected=null;track.replaceChildren();index.replaceChildren();say(e.message);controls();}
  }
  function selectTrack(){const r=current(),prev=index.value;index.replaceChildren();if(r){for(const [i,n] of r.plan.notes.entries())index.add(new Option((i+1)+' · '+n.lyric+' · MIDI '+n.tone,String(i)));if(index.options[Number(prev)])index.value=prev;}load();}
- function checkedRow(){const r=current(),fresh=context().find(x=>x.id===selected?.id);if(!r||!fresh||isLocked()||sig(fresh.plan,fresh.model)!==selected?.key)throw Error('악보·구간·모델이 변경되었습니다. 음표를 다시 불러오세요.');return fresh;}
+ function checkedRow(){const r=current(),fresh=context().find(x=>x.id===selected?.id);if(!r||!fresh||fresh.model.noteEditVersion!==1||isLocked()||sig(fresh.plan,fresh.model)!==selected?.key)throw Error('악보·구간·모델이 변경되었습니다. 음표를 다시 불러오세요.');return fresh;}
  q('[data-note-refresh]').onclick=refresh;track.onchange=selectTrack;index.onchange=load;
  q('[data-note-add-point]').onclick=()=>{if(points.length>=16)return;let i=0;for(let j=1;j<points.length-1;j++)if(points[j+1].at-points[j].at>points[i+1].at-points[i].at)i=j;const a=points[i],b=points[i+1];if(b.at-a.at<2)return;points.splice(i+1,0,{at:Math.round((a.at+b.at)/2),cents:Math.round((a.cents+b.cents)/2),shape:'io'});drawPoints();};
  q('[data-note-apply]').onclick=()=>{try{const r=checkedRow(),n=r.plan.notes[selected.index],e={};const lyric=q('[data-note-lyric]').value.trim();if(lyric!==n.lyric)e.lyric=lyric;
