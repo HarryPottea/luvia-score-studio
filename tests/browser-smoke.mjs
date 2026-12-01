@@ -1833,6 +1833,11 @@ try {
     .replace('</score-partwise>',extraScorePart+'</score-partwise>');
   await page.locator('#file-input').setInputFiles({name:'independent-vocal-piano.musicxml',
     mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(combinedParts)});
+  await page.locator('#part-import-dialog[open]').waitFor();
+  assert.equal(await page.locator('#part-import-list input:checked').count(),2);
+  await page.click('#part-import-confirm');
+  await page.locator('#part-import-dialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'),null,{timeout:30000});
   await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===12,
     null,{timeout:30000});
   await page.click('#v4-part-layout');
