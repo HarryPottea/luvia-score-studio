@@ -43,4 +43,6 @@ try:
         if not (target/"vocoder.yaml").is_file() or not list(target.rglob("*.onnx")): raise ValueError("Incomplete vocoder")
     print("OFFICIAL_VOCODER_VERIFIED sha256="+HASH+" bytes="+str(n)+" credit=OpenVPI license=CC-BY-NC-SA-4.0")
 finally:
-    if archive.exists(): archive.unlink()
+    # The hash-verified archive is retained only in the disposable CI workspace
+    # for the same native dependency installer used on user devices.
+    if not (target/'vocoder.yaml').is_file() and archive.exists(): archive.unlink()

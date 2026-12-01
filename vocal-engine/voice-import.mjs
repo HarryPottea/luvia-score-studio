@@ -1,6 +1,8 @@
 // Local-only installer; cannot be triggered by a remote HTTP request.
 import {readFile,writeFile,rename,rm,stat,mkdtemp,open} from 'node:fs/promises';
-import {createReadStream} from 'node:fs';
+import {createReadStream,createWriteStream} from 'node:fs';
+import {pipeline} from 'node:stream/promises';
+import {Readable,Transform} from 'node:stream';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {homedir,platform,tmpdir} from 'node:os';
@@ -11,7 +13,8 @@ const beta=process.env.JWOO_BETA_PACKAGE;
 if(beta&&(!windows||!path.isAbsolute(beta)||!process.env.LOCALAPPDATA))throw Error('Invalid Beta package');
 const root=beta?path.join(process.env.LOCALAPPDATA,'J-WOO Vocal Beta'):windows?path.join(process.env.LOCALAPPDATA||'', 'J-WOO Vocal Engine'):path.join(homedir(),'Library/Application Support/J-WOO Vocal Engine');
 const final=path.join(root,'v1'),data=path.join(final,'Data'),configPath=path.join(final,'models.local.json');
-const [file,gender,credit,terms,consent]=process.argv.slice(2);
+const [file,gender,credit,terms,consent,vocoderConsent]=process.argv.slice(2);
+if(vocoderConsent&&vocoderConsent!=='I_ACCEPT_OPENVPI_VOCODER_TERMS')throw Error('Invalid vocoder consent');
 if(consent!=='I_HAVE_RIGHTS'||!['남성','여성'].includes(gender)||!file?.toLowerCase().endsWith('.zip')||!credit?.trim()||credit.length>150||!/^https:\/\/[^ ]+$/.test(terms||''))throw Error('공식 ZIP, 성별, 크레딧, 이용약관 URL 및 사용권 확인이 필요합니다.');
 const lockPath=configPath+'.import.lock';
 const lock=await open(lockPath,'wx',0o600);
@@ -30,6 +33,25 @@ const testDir=await mkdtemp(path.join(tmpdir(),'jwoo-voice-probe-'));
 let installed=false,registered=false,tempWritten=false;
 const temp=configPath+'.new';
 try{
+ if(vocoderConsent==='I_ACCEPT_OPENVPI_VOCODER_TERMS'){
+  const packageId='pc_nsf_hifigan_44.1k_hop512_128bin_2025.02',expected='ba7d43142d41f6900c8264b5662ca7125a50feb8760bb8b9615c61a8f5e6902e',size=52760610;
+  const dir=path.join(data,'Dependencies',packageId);
+  let existing=false;
+  try{await stat(dir);existing=true;}catch(e){if(e.code!=='ENOENT')throw e;}
+  if(existing){
+   const marker=JSON.parse(await readFile(path.join(dir,'J-WOO-source.json'),'utf8'));
+   if(marker.sha256!==expected)throw Error('기존 Vocoder는 변경하지 않습니다. 출처를 확인하세요.');
+  }else{
+   const archive=path.join(testDir,'official-vocoder.oudep');
+   const r=await fetch('https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.oudep',{redirect:'follow',signal:AbortSignal.timeout(300000)});
+   if(!r.ok||!r.body||!['github.com','release-assets.githubusercontent.com','objects.githubusercontent.com'].includes(new URL(r.url).hostname))throw Error('공식 Vocoder 다운로드 실패');
+   let count=0;const digest=createHash('sha256');
+   await pipeline(Readable.fromWeb(r.body),new Transform({transform(c,_,cb){count+=c.length;if(count>size)return cb(Error('Vocoder size'));digest.update(c);cb(null,c);}}),createWriteStream(archive,{flags:'wx',mode:0o600}));
+   if(count!==size||digest.digest('hex')!==expected)throw Error('Vocoder SHA-256 불일치');
+   execFileSync(renderer,['install-vocoder',archive],{env,timeout:120000,stdio:'inherit'});
+  }
+  console.log('OpenVPI Vocoder · CC BY-NC-SA 4.0 · https://openvpi.github.io/vocoders/');
+ }
  execFileSync(renderer,['install-voice',file,hash],{env,timeout:240000,stdio:'inherit'});installed=true;
  const added=list().filter(v=>!before.has(v.id));
  if(added.length!==1)throw Error('단일 DiffSinger 보컬만 등록할 수 있습니다.');

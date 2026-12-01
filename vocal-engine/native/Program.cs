@@ -21,6 +21,45 @@ sealed class MainPump : SynchronizationContext {
 }
 static class Program {
     const string ChiakiHash = "20bdc0c4a70580be3697013be54ad895c2e115cc8dea0e924d441d2fa97a8424";
+    const string VocoderId = "pc_nsf_hifigan_44.1k_hop512_128bin_2025.02";
+    const string VocoderHash = "ba7d43142d41f6900c8264b5662ca7125a50feb8760bb8b9615c61a8f5e6902e";
+    static void InstallVocoder(string archive, string dependencies) {
+        using(var stream=File.OpenRead(archive)) {
+            if(stream.Length!=52760610 || !Convert.ToHexString(SHA256.HashData(stream)).Equals(VocoderHash,StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Official vocoder package digest mismatch.");
+        }
+        Directory.CreateDirectory(dependencies);
+        var target=Path.Combine(dependencies,VocoderId);
+        if(Directory.Exists(target)||File.Exists(target))throw new Exception("Existing vocoder dependency preserved.");
+        var staging=Path.Combine(dependencies,".jwoo-vocoder-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try {
+            using var zip=ZipFile.OpenRead(archive);
+            if(zip.Entries.Count>100 || zip.Entries.Sum(e=>e.Length)>250L*1024*1024)throw new Exception("Vocoder package exceeds bounds.");
+            var configs=zip.Entries.Where(e=>e.Name=="vocoder.yaml").ToArray();
+            if(configs.Length!=1)throw new Exception("Expected exactly one vocoder config.");
+            var prefix=configs[0].FullName[..^"vocoder.yaml".Length];
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var entry in zip.Entries){
+                var raw=entry.FullName;
+                var name=raw.TrimEnd('/');
+                if(name.Length==0||name.StartsWith('/')||name.Contains('\\')||name.Contains(':')||name.Split('/').Any(x=>x==""||x=="."||x==".."||x.EndsWith(" ")||x.EndsWith("."))||!seen.Add(name)||((entry.ExternalAttributes>>16)&0xF000)==0xA000)
+                    throw new Exception("Unsafe vocoder package entry.");
+                if(!raw.StartsWith(prefix,StringComparison.Ordinal)||string.IsNullOrEmpty(entry.Name))continue;
+                var relative=raw[prefix.Length..];
+                var ext=Path.GetExtension(relative).ToLowerInvariant();
+                if(!new[]{".yaml",".yml",".onnx",".txt",".md",".json",".license",""}.Contains(ext))throw new Exception("Unsupported dependency file.");
+                var output=Path.Combine(staging,relative.Replace('/',Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                using var source=entry.Open();
+                using var dest=new FileStream(output,FileMode.CreateNew,FileAccess.Write);
+                source.CopyTo(dest);
+            }
+            if(!File.Exists(Path.Combine(staging,"vocoder.yaml"))||!Directory.EnumerateFiles(staging,"*.onnx",SearchOption.AllDirectories).Any())throw new Exception("Incomplete vocoder package.");
+            File.WriteAllText(Path.Combine(staging,"J-WOO-source.json"),JsonSerializer.Serialize(new{sha256=VocoderHash,credit="OpenVPI / DiffSinger Community",license="CC BY-NC-SA 4.0",terms="https://openvpi.github.io/vocoders/"}));
+            Directory.Move(staging,target);
+        } finally { if(Directory.Exists(staging))Directory.Delete(staging,true); }
+    }
     static int Main(string[] args) {
         try {
             if (args.Length < 1) throw new Exception("Specify list, install-chiaki or render.");
@@ -33,6 +72,7 @@ static class Program {
             if(Path.GetFullPath(paths.DataPath) != Path.GetFullPath(home)) throw new Exception("Unexpected OpenUtau data directory.");
             Directory.CreateDirectory(paths.SingersPath);
             Directory.CreateDirectory(paths.CachePath);
+            if(args[0]=="install-vocoder"&&args.Length==2){InstallVocoder(args[1],paths.DependencyPath);return 0;}
             if((args[0]=="install-chiaki" && args.Length==2)||(args[0]=="install-voice" && args.Length==3)) {
                 var expected=args[0]=="install-chiaki"?ChiakiHash:args[2];
                 if(expected.Length!=64||expected.Any(c=>!Uri.IsHexDigit(c)))throw new Exception("SHA256 required.");

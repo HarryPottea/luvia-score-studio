@@ -28,8 +28,7 @@ try{
  await run(renderer,['install-voice',archive,hash],opts);
  const packageId='pc_nsf_hifigan_44.1k_hop512_128bin_2025.02';
  const depRoot=path.join(data,'Dependencies');
- await mkdir(depRoot,{recursive:true});
- await (await import('node:fs/promises')).cp(dependencyDir,path.join(depRoot,packageId),{recursive:true,errorOnExist:true,force:false});
+ await run(renderer,['install-vocoder',dependencyDir+'.oudep'],opts);
  if(!(await stat(path.join(depRoot,packageId,'vocoder.yaml'))).isFile())throw Error('Vocoder configuration missing');
  const voices=JSON.parse((await run(renderer,['list'],opts)).stdout);
  const m=voices.find(v=>v.singerType==='DiffSinger'&&/aegaeon/i.test(v.name));if(!m)throw Error('Actual model discovery failed');
