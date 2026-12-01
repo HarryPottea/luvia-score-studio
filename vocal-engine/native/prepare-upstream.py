@@ -48,3 +48,24 @@ block=s[start:end]
 assert block.count("metronomeEngine.Stop();")==1
 s=s[:start]+block.replace("metronomeEngine.Stop();","metronomeEngine?.Stop();")+s[end:]
 p.write_text(s,encoding="utf-8")
+
+# Expose only configuration-derived capabilities through a narrow public bridge.
+# DiffSingerSinger is internal in upstream; do not change its accessibility.
+p=root/"OpenUtau.Core/DiffSinger/JwooExpressionCapabilities.cs"
+assert not p.exists()
+p.write_text("""using System;
+using System.Collections.Generic;
+using OpenUtau.Core.Ustx;
+namespace OpenUtau.Core.DiffSinger {
+    public static class JwooExpressionCapabilities {
+        public static string[] Get(USinger singer) {
+            if(singer is not DiffSingerSinger ds || ds.dsConfig==null || ds.Errors.Count>0)return Array.Empty<string>();
+            var caps=new List<string>{"pitch","vibrato"};
+            if(ds.HasPitchPredictor)caps.Add("pexp");
+            if(ds.HasVariancePredictor && ds.dsConfig.useBreathinessEmbed)caps.Add("brec");
+            if(ds.HasVariancePredictor && ds.dsConfig.useTensionEmbed)caps.Add("tenc");
+            return caps.ToArray();
+        }
+    }
+}
+""",encoding="utf-8")

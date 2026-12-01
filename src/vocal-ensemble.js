@@ -1,14 +1,17 @@
 import JSZip from 'jszip';
+import {mountNoteEditor} from './vocal-note-editor.js';
+import {renderIdentity} from './vocal-workflow.js';
 import {prepareEnsemble,ensembleIdentity,audioIdentity,renderEnsemble,ClipCache,ensembleManifest,MAX_TRACKS} from './vocal-ensemble-core.js';
 const presets=[['neutral','기본'],['musical','뮤지컬'],['soft','부드럽게'],['sad','슬프게'],['strong','힘 있게']];
 export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
  const root=document.createElement('section');root.className='vocal-ensemble';root.innerHTML='<h3>Ensemble / 멀티 보컬</h3><p>악보 성부별 캐릭터와 보컬 지정 · 최대 8트랙 · 위의 마디 범위와 템포를 공유합니다.</p><div data-ens-rows></div><div class="vocal-actions"><button type="button" data-ens-add>＋ 보컬 트랙</button><button type="button" data-ens-render>전체 가창 생성 / 재시도</button><button type="button" data-ens-cancel disabled>대기열 중단</button></div><p data-ens-status role="status" aria-live="polite">설치된 보컬과 악보 성부를 지정하세요.</p><div class="vocal-actions"><button type="button" data-ens-preview disabled>합창 믹스 듣기</button><button type="button" data-ens-backing disabled>반주 포함 미리 듣기</button><button type="button" data-ens-export disabled>Logic 멀티트랙 ZIP 저장</button></div><audio data-ens-audio controls hidden></audio><p>성부별 원음 스템과 믹스는 같은 시작 위치와 길이로 출력됩니다. 중단은 현재 엔진 요청 종료 후 다음 성부를 시작하지 않습니다.</p>';
  dialog.append(root);
  const q=s=>root.querySelector(s),list=q('[data-ens-rows]'),audio=q('[data-ens-audio]'),cache=new ClipCache();
- let tracks=[],serial=0,active=false,stop=false,result=null,url=null,sourceSignature='',seenDoc=null,seenName=null,modelSignature='',lastRange='',previewTicket=0;
+ let noteEditor=null,tracks=[],serial=0,active=false,stop=false,result=null,url=null,sourceSignature='',seenDoc=null,seenName=null,modelSignature='',lastRange='',previewTicket=0;
  const msg=s=>q('[data-ens-status]').textContent=s;
  const safe=(fn)=>{try{return fn();}catch{return null;}};
- const inputs=()=>{const c=context();return prepareEnsemble(c.doc,tracks,c.models,c.range);};
+ const baseInputs=()=>{const c=context();return prepareEnsemble(c.doc,tracks,c.models,c.range);};
+ const inputs=()=>baseInputs().map(r=>{const plan=noteEditor?.apply(r.plan,r.model,r.id)||r.plan;return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};});
  const currentAudio=()=>safe(()=>audioIdentity(inputs()));
  const currentFull=()=>safe(()=>ensembleIdentity(inputs()));
  function clearPreview(){previewTicket++;audio.pause();audio.hidden=true;audio.removeAttribute('src');audio.load();if(url)URL.revokeObjectURL(url);url=null;}
@@ -17,7 +20,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
   q('[data-ens-add]').disabled=locked||!usable||tracks.length>=MAX_TRACKS;q('[data-ens-render]').disabled=locked||!usable||!tracks.length;
   q('[data-ens-cancel]').disabled=!active||stop;
   q('[data-ens-preview]').disabled=locked||!ready;q('[data-ens-backing]').disabled=locked||!ready||!c.backing;q('[data-ens-export]').disabled=locked||!ready;
-  for(const e of list.querySelectorAll('input,select,button'))e.disabled=locked;
+  for(const e of list.querySelectorAll('input,select,button'))e.disabled=locked;noteEditor?.sync();
  }
  function field(row,label,el){const l=document.createElement('label');l.textContent=label;l.append(el);row.append(l);return el;}
  function select(row,label,key,value,options,onchange){
@@ -103,5 +106,6 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
   }catch(e){msg(e.message);}finally{setActive(false);}
  }
  q('[data-ens-preview]').onclick=()=>process('preview');q('[data-ens-backing]').onclick=()=>process('backing');q('[data-ens-export]').onclick=()=>process('export');
+ noteEditor=mountNoteEditor({host:root,context:baseInputs,onChange:()=>{invalidate('성부 표현 편집 변경 · 다시 생성하세요.');controls();},isLocked:()=>active||isLocked()});
  return {sync,clearCache:text=>{invalidate(text,true);controls();},rangeChanged:()=>{if(lastRange!==JSON.stringify(context().range)){invalidate('공통 마디 범위 또는 템포 변경 · 다시 생성하세요.');lastRange=JSON.stringify(context().range);}controls();},backingChanged:()=>{clearPreview();controls();},onClose:()=>{audio.pause();if(active){stop=true;controls();}}};
 }
