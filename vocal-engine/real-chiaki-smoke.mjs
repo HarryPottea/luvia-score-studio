@@ -2,8 +2,11 @@
 // No model binaries or raw weights are uploaded or included in a package.
 import {mkdir,writeFile,readFile,stat,rm} from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
-import {createHash} from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {createHash,randomBytes} from 'node:crypto';
+import {execFile,spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {pipeline} from 'node:stream/promises';
 import {Readable,Transform} from 'node:stream';
@@ -12,6 +15,7 @@ import {buildUstx,validatePlan,secondsAt,STYLES} from '../src/vocal-core.js';
 import {validateRenderedWav} from './wav-gate.mjs';
 const [renderer,work,flag]=process.argv.slice(2);
 if(flag!=='--ci-licensed-chiaki-render'||!path.isAbsolute(renderer||'')||!path.isAbsolute(work||''))throw Error('Explicit isolated CI render only');
+let bridge=null;
 const run=promisify(execFile),hash='20bdc0c4a70580be3697013be54ad895c2e115cc8dea0e924d441d2fa97a8424',size=451333586;
 await mkdir(work,{mode:0o700});
 const archive=path.join(work,'Chiaki.zip'),data=path.join(work,'Data'),input=path.join(work,'fixture.ustx'),output=path.join(work,'fixture.wav');
@@ -30,5 +34,23 @@ try{
  await run(renderer,['render',input,output],{...opts,timeout:550000});
  if((await stat(output)).size>160*1024*1024)throw Error('WAV size limit');
  const raw=await readFile(output),wav=validateRenderedWav(raw,secondsAt(plan,2880),secondsAt(plan,3840));
+ const registry=path.join(work,'models.local.json');
+ await writeFile(registry,JSON.stringify({voices:[{id:m.id,label:m.name,gender:'여성',credit:'Chiaki',termsUrl:'https://chiaki.ch/en/character/chiaki',korean:true,usageAccepted:true,expressions:[]}]}),{flag:'wx',mode:0o600});
+ const origin='http://127.0.0.1:5173',key=randomBytes(32).toString('hex'),host='http://127.0.0.1:19470';
+ bridge=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{env:{...opts.env,JWOO_PORT:'19470',JWOO_ORIGIN:origin,JWOO_VOCAL_KEY:key,JWOO_MODELS:registry,JWOO_RENDERER:renderer,JWOO_PAIRING:'0'},stdio:['ignore','pipe','pipe']});
+ bridge.stdout.resume();bridge.stderr.resume();
+ let ready=false;
+ for(let i=0;i<40;i++){if(bridge.exitCode!==null)throw Error('Bridge exited');try{const res=await fetch(host+'/health',{headers:{Origin:origin},signal:AbortSignal.timeout(1000)});if(res.ok&&(await res.json()).engine==='jwoo-vocal'){ready=true;break;}}catch{}await sleep(250);}
+ if(!ready)throw Error('Bridge unavailable');
+ const headers={Origin:origin,Authorization:'Bearer '+key};
+ if((await fetch(host+'/voices',{headers:{Origin:origin}})).status!==401)throw Error('Authentication gate failed');
+ if((await fetch(host+'/voices',{headers:{...headers,Origin:'https://untrusted.invalid'}})).status!==403)throw Error('Origin gate failed');
+ const discovered=await fetch(host+'/voices',{headers,signal:AbortSignal.timeout(135000)});
+ if(!discovered.ok||!(await discovered.json()).voices.some(v=>v.id===m.id))throw Error('Authenticated model discovery failed');
+ const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan,modelId:m.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
+ if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav'))throw Error('Actual bridge render failed: '+response.status);
+ const chunks=[];let received=0;for await(const chunk of response.body){received+=chunk.length;if(received>160*1024*1024)throw Error('WAV exceeds limit');chunks.push(chunk);}
+ const returned=validateRenderedWav(Buffer.concat(chunks),secondsAt(plan,2880),secondsAt(plan,3840));
+ console.log(JSON.stringify({status:'PASS_REAL_FEMALE_BRIDGE_RENDER',credit:'Vocal: Chiaki',modelId:m.id,bytes:returned.length,wavSha256:createHash('sha256').update(returned).digest('hex'),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
  console.log(JSON.stringify({status:'PASS_REAL_FEMALE_WAV_GATE',credit:'Vocal: Chiaki',modelArchiveSha256:hash,modelId:m.id,wavSha256:createHash('sha256').update(wav).digest('hex'),bytes:wav.length,expectedSeconds:secondsAt(plan,3840),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
-}finally{await rm(work,{recursive:true,force:true});}
+}finally{if(bridge&&bridge.exitCode===null){const exited=once(bridge,'exit');bridge.kill('SIGTERM');await exited;}await rm(work,{recursive:true,force:true});}

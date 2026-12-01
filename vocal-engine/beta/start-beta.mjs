@@ -72,7 +72,7 @@ try{
   const credit=await ask('Official voice credit: '),terms=await ask('Official HTTPS terms URL: ');
   if(!['M','F'].includes(gender)||!/^https:\/\/[^ ]+$/.test(terms))throw Error('Invalid model information.');
   if((await ask('Confirm independent voice, Korean support, and rights for intended commercial/religious use where applicable? [y/N] ')).toLowerCase()!=='y')throw Error('Not approved.');
-  execFileSync(process.execPath,[path.join(here,'voice-import.mjs'),file,gender==='M'?'남성':'여성',credit,terms,'I_HAVE_RIGHTS'],{env:{...process.env,JWOO_BETA_PACKAGE:here},timeout:500000,stdio:'inherit'});
+  execFileSync(process.execPath,[path.join(here,'voice-import.mjs'),file,gender==='M'?'남성':'여성',credit,terms,'I_HAVE_RIGHTS'],{env:{...process.env,JWOO_BETA_PACKAGE:here},timeout:1100000,stdio:'inherit'});
   site.close();process.exit(0);
  }
  if(!smoke)await installFemale();
