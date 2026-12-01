@@ -94,7 +94,7 @@ function parsePart(p,{lyricVerse,selected,voice,staff}){
   if(active.size)fail('끝까지 연결되지 않은 붙임줄입니다.');
   return {bars,notes,tempos,signatures};
 }
-export function buildVocalPlan(doc,{partId,voice='1',staff='1',lyricVerse='1',defaultBpm=120,startMeasure=1,endMeasure=null,chordMode='lyric-high',missingLyric='silence'}={}){
+export function buildVocalPlan(doc,{partId,voice='1',staff='1',lyricVerse='1',defaultBpm=120,startMeasure=1,endMeasure=null,chordMode='lyric-high',missingLyric='silence',tempoScale=100}={}){
   if(doc?.documentElement?.localName!=='score-partwise')fail('MusicXML 악보를 먼저 열어 주세요.');
   if(!Number.isFinite(defaultBpm)||defaultBpm<20||defaultBpm>400)fail('기본 BPM을 확인해 주세요.');
   const parts=all(doc.documentElement,'part'),p=parts.find(x=>x.getAttribute('id')===partId);
@@ -144,10 +144,14 @@ export function buildVocalPlan(doc,{partId,voice='1',staff='1',lyricVerse='1',de
   const tm=new Map();
   for(const a of parsed)for(const t of a.tempos){if(tm.has(t.position)&&tm.get(t.position)!==t.bpm)fail('파트별 템포가 충돌합니다.');tm.set(t.position,t.bpm);}
   if(!tm.has(0))tm.set(0,defaultBpm);
-  const tempos=[...tm].sort((a,b)=>a[0]-b[0]).map(([position,bpm])=>({position,bpm}));
+  if(!Number.isFinite(tempoScale)||tempoScale<50||tempoScale>200)fail('템포 배율은 50~200%입니다.');
+  const tempos=[...tm].sort((a,b)=>a[0]-b[0]).map(([position,bpm])=>({position,bpm:bpm*tempoScale/100}));
+  if(tempos.some(t=>t.bpm<20||t.bpm>400))fail('배율 적용 후 템포는 20~400 BPM이어야 합니다.');
   const activeBpm=tempos.filter(t=>t.position<=left).at(-1).bpm;
   const rangeTempos=[{position:0,bpm:activeBpm},...tempos.filter(t=>t.position>left&&t.position<right).map(t=>({position:t.position-left,bpm:t.bpm}))];
   const plan={notes:selected.map(n=>({...n,position:n.position-left})),tempos:rangeTempos,duration:right-left,measures:bars.slice(startMeasure-1,endMeasure).map(b=>({start:b.start-left,end:b.end-left})),startMeasure,selection:{chordMode,missingLyric,skipped,filled,chords,sharedLyrics}};
+  // Score-origin timeline remains independent of the render's range-local clock.
+  plan.timeline={startTick:left,endTick:right,totalTicks:bars.at(-1).end,tempos:tempos.filter(t=>t.position<bars.at(-1).end)};
   validatePlan(plan);return plan;
 }
 export function secondsAt(plan,position){
