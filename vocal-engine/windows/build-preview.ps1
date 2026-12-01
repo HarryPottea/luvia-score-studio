@@ -37,6 +37,9 @@ try {
   $env:JWOO_ENGINE_DATA = "$work\smoke"
   $result = & "$stage\engine\JwooRender.exe" list; Check
   if (($result | ConvertFrom-Json).Count -ne 0) { throw 'Unexpected singers in fresh profile' }
+  if ($env:JWOO_STAGE0_V17_POC -eq '1') {
+    & "$stage\runtime\node.exe" "$root\vocal-engine\stage0-chiaki-v17-poc.mjs" "$stage\engine\JwooRender.exe" --ci-stage0-official-chiaki; Check
+  }
   Compress-Archive -Path "$stage\*" -DestinationPath "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Force
   (Get-FileHash "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Algorithm SHA256).Hash | Set-Content "$out\J-WOO-Vocal-Engine-win-x64-preview.zip.sha256"
 } finally { Remove-Item $work -Recurse -Force }

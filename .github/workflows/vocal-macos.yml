@@ -13,7 +13,7 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -24,6 +24,8 @@ jobs:
           node-version: '22.16.0'
       - run: node --check vocal-engine/server.mjs && node --check vocal-engine/macos/setup.mjs && node --check vocal-engine/voice-import.mjs && node --test tests/vocal-core.test.mjs tests/vocal-wav-gate.test.mjs
       - run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE0_V17_POC: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: jwoo-vocal-preview-${{ matrix.os }}

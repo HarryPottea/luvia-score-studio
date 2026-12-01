@@ -56,6 +56,10 @@ echo 'MAC_STAGE_FILES_READY'
 JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.json"
 "$STAGE/runtime/node" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(a)||a.length)process.exit(1)' "$WORK/list.json"
 echo 'MAC_NATIVE_DISCOVERY_PASS'
+# Additional opt-in CI proof; no model remains in packaged engine.
+if [[ "${JWOO_STAGE0_V17_POC:-0}" = 1 ]]; then
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/stage0-chiaki-v17-poc.mjs" "$STAGE/engine/JwooRender" --ci-stage0-official-chiaki
+fi
 # Actual licensed model render on Apple Silicon CI; model is downloaded to a private temp profile and removed.
 if [[ "$RID" = osx-arm64 ]]; then
   # Both independent real-model checks must run even when the other fails.
