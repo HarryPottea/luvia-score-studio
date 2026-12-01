@@ -93,7 +93,7 @@ static class Program {
             var segments=new List<(int start,float[] pcm)>();
             int end=0;
             foreach(var phrase in phrases) {
-                var task=phrase.renderer.Render(phrase,progress,0,cancel,false);
+                var task=track.RendererSettings.Renderer.Render(phrase,progress,0,cancel,false);
                 while(!task.IsCompleted && watch.Elapsed<TimeSpan.FromSeconds(540)) pump.Step();
                 if(!task.IsCompleted){cancel.Cancel();throw new TimeoutException("Render exceeded limit.");}
                 var result=task.GetAwaiter().GetResult();
