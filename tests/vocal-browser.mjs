@@ -41,7 +41,7 @@ try{
  await page.locator('.jwoo-vocal-launch').click();
  const dialog=page.locator('.jwoo-vocal-dialog');await dialog.waitFor();
  assert.equal(await dialog.locator('[data-render]').isDisabled(),true);
- await dialog.locator('summary').click();await dialog.locator('[data-token]').fill('x'.repeat(32));await dialog.locator('[data-connect]').click();
+ await dialog.getByText('고급 · 수동 연결',{exact:true}).click();await dialog.locator('[data-token]').fill('x'.repeat(32));await dialog.locator('[data-connect]').click();
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
  await dialog.locator('[data-gender]').selectOption('남성');assert.equal(await dialog.locator('[data-render]').isDisabled(),true);
  await dialog.locator('[data-gender]').selectOption('여성');assert.equal(await dialog.locator('[data-render]').isEnabled(),true);
