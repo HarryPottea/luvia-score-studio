@@ -52,9 +52,11 @@ try{
  // Stage 2: open a real two-bar score, choose the second bar and render a
  // deterministic synthetic clip through the same authenticated transport.
  await dialog.locator('[data-close]').click();
+ assert.equal(await page.locator('#score-container').getAttribute('data-render-revision'),revision);
  const xml2=xml.replace('</part></score-partwise>','<measure number="2"><direction><sound tempo="60"/></direction><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type><lyric><text>빛</text></lyric></note></measure></part></score-partwise>');
  await page.locator('#file-input').setInputFiles({name:'vocal-stage2.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(xml2)});
  await page.waitForFunction(()=>document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip').length===2&&document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ const secondRevision=await page.locator('#score-container').getAttribute('data-render-revision');
  await page.locator('#jwoo-bar-strip .jwoo-bar-chip').nth(1).click();
  await page.locator('.jwoo-vocal-launch').click();await dialog.locator('[data-selected-range]').click();
  assert.equal(await dialog.locator('[data-from]').inputValue(),'2');assert.equal(await dialog.locator('[data-to]').inputValue(),'2');
@@ -79,7 +81,7 @@ try{
  console.log('PASS_STAGE2_SYNTHETIC_BROWSER: score range, actual WAV preview mix, Logic ZIP contents/offset, stale export blocked');
  discovery=false;await dialog.locator('[data-connect]').click();await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('연결 실패'));
  assert.equal(await dialog.locator('[data-render]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);
- await dialog.locator('[data-close]').click();assert.notEqual(await page.locator('#score-container').getAttribute('data-render-revision'),revision);
+ await dialog.locator('[data-close]').click();assert.equal(await page.locator('#score-container').getAttribute('data-render-revision'),secondRevision);
  assert.deepEqual(errors,[]);
  console.log('PASS_VOCAL_BROWSER_SYNTHETIC_TRANSPORT: menu launch, missing-male block, score snapshot, WAV download, stale output invalidation; real singing NOT verified');
 }finally{await browser?.close();server.kill('SIGTERM');}
