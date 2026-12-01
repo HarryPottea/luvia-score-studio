@@ -140,7 +140,7 @@ try {
   await page.click('#v4-new');
   // CI exercises every advanced control, while the user-facing inspector now
   // starts compact. Keep this test's editing controls available throughout.
-  const allMenu=page.locator('[data-studio-menu="all"]');
+  const allMenu=page.locator('button[data-studio-menu="all"]');
   await allMenu.click();
   assert.equal(await allMenu.getAttribute('aria-expanded'),'true');
   await page.locator('.jwoo-fold-all button').getByText('모두 펼치기').click();
@@ -2925,7 +2925,7 @@ try {
   const stage7RecoveryId=await page.locator('#v4-checkpoint-select').inputValue();
   assert.match(stage7RecoveryId,/^[\w-]{20,}$/);
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.locator('[data-studio-menu="all"]').click();
+  await page.locator('button[data-studio-menu="all"]').click();
   await page.waitForFunction(id=>[...document.querySelectorAll('#v4-checkpoint-select option')]
     .some(o=>o.value===id),stage7RecoveryId,{timeout:30000});
   await page.locator('#v4-checkpoint-select').selectOption(stage7RecoveryId);
