@@ -104,10 +104,15 @@ export function mountInlineLyricEditor({state,v3,commit,setMessage,
       rect.left-width-12:(rect.left||12);
     const left=Math.max(12,Math.min(window.innerWidth-width-12,preferred));
     editor.style.left=left+'px';
+    // Keep file/export controls accessible even when the advanced lyric panel is tall.
+    const toolbarBottom=document.querySelector('.preview-toolbar')?.getBoundingClientRect().bottom||0;
+    const topLimit=Math.min(window.innerHeight-80,Math.max(8,toolbarBottom+8));
+    editor.style.maxHeight=Math.max(72,window.innerHeight-topLimit-8)+'px';
+    editor.style.overflowY='auto';
     const height=editor.getBoundingClientRect().height;
     const below=(rect.bottom??window.innerHeight/2)+8;
     const above=(rect.top??window.innerHeight/2)-height-8;
-    editor.style.top=Math.max(8,Math.min(window.innerHeight-height-8,
+    editor.style.top=Math.max(topLimit,Math.min(window.innerHeight-height-8,
       below+height<window.innerHeight-12?below:above))+'px';
   }
   function showStatus(message,isError=false){

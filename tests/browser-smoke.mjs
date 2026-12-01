@@ -1139,16 +1139,18 @@ try {
   await page.fill('#v4-inline-input','빛');
   await page.locator('#v4-inline-input').press('Enter');
   await page.waitForFunction(()=>document.querySelector('#v4-inline-location')?.textContent?.includes('3번째 음표'),null,{timeout:30000});
-  const continuousFile=page.waitForEvent('download');
-  await page.click('#download-xml');
-  const continuousXml=await fs.readFile(await (await continuousFile).path(),'utf8');
+  // The anchored editor may cover the toolbar. Close it through its actual
+  // keyboard interaction before exporting, never bypass pointer hit testing.
+  await page.locator('#v4-inline-input').press('Escape');
+  assert.equal(await page.locator('#v4-inline-lyric-editor').isVisible(),false);
+  const [continuousDownload]=await Promise.all([page.waitForEvent('download'),page.click('#download-xml')]);
+  const continuousXml=await fs.readFile(await continuousDownload.path(),'utf8');
   assert.match(continuousXml,/<lyric number="4"><syllabic>single<\/syllabic><text>별<\/text><\/lyric>/);
   assert.match(continuousXml,/<lyric number="4"><syllabic>single<\/syllabic><text>빛<\/text><\/lyric>/);
   assert.equal((continuousXml.match(/<lyric number="4">/g)||[]).length,2);
   console.log('BROWSER_STAGE=V4_ENTER_TO_NEXT_NOTE_LYRIC_FLOW');
 
-  // Cancel popover and disable mode: the normal pitch-edit interaction returns.
-  await page.locator('#v4-inline-input').press('Escape');
+  // Escape was verified before export; disabling mode restores pitch editing.
   assert.equal(await page.locator('#v4-inline-lyric-editor').isVisible(),false);
   await page.locator('[data-tool="lyric"]').click();
   assert.equal(await page.locator('#v4-lyric-mode-button').getAttribute('aria-pressed'),'false');

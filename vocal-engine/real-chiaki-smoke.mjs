@@ -38,7 +38,9 @@ try{
  await writeFile(registry,JSON.stringify({voices:[{id:m.id,label:m.name,gender:'여성',credit:'Chiaki',termsUrl:'https://chiaki.ch/en/character/chiaki',korean:true,usageAccepted:true,expressions:[]}]}),{flag:'wx',mode:0o600});
  const origin='http://127.0.0.1:5173',key=randomBytes(32).toString('hex'),host='http://127.0.0.1:19470';
  bridge=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{env:{...opts.env,JWOO_PORT:'19470',JWOO_ORIGIN:origin,JWOO_VOCAL_KEY:key,JWOO_MODELS:registry,JWOO_RENDERER:renderer,JWOO_PAIRING:'0'},stdio:['ignore','pipe','pipe']});
- bridge.stdout.resume();bridge.stderr.resume();
+ bridge.stdout.resume();
+ // Test-only child diagnostics: record a bounded generic failure category, not keys or paths.
+ let engineError='';bridge.stderr.on('data',chunk=>{if(engineError.length<2000)engineError+=String(chunk).slice(0,2000-engineError.length);});
  let ready=false;
  for(let i=0;i<40;i++){if(bridge.exitCode!==null)throw Error('Bridge exited');try{const res=await fetch(host+'/health',{headers:{Origin:origin},signal:AbortSignal.timeout(1000)});if(res.ok&&(await res.json()).engine==='jwoo-vocal'){ready=true;break;}}catch{}await sleep(250);}
  if(!ready)throw Error('Bridge unavailable');
@@ -48,7 +50,10 @@ try{
  const discovered=await fetch(host+'/voices',{headers,signal:AbortSignal.timeout(135000)});
  if(!discovered.ok||!(await discovered.json()).voices.some(v=>v.id===m.id))throw Error('Authenticated model discovery failed');
  const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan,modelId:m.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
- if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav'))throw Error('Actual bridge render failed: '+response.status);
+ if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav')){
+  const category=/Korean phoneme|phrase validation/i.test(engineError)?'PHONEME_VALIDATION':/timeout|timed out/i.test(engineError)?'TIMEOUT':/WAV|RIFF|audio duration/i.test(engineError)?'WAV_GATE':/Command failed/i.test(engineError)?'NATIVE_PROCESS':'UNKNOWN';
+  throw Error('Actual bridge render failed: '+response.status+' category='+category);
+ }
  const chunks=[];let received=0;for await(const chunk of response.body){received+=chunk.length;if(received>160*1024*1024)throw Error('WAV exceeds limit');chunks.push(chunk);}
  const returned=validateRenderedWav(Buffer.concat(chunks),secondsAt(plan,2880),secondsAt(plan,3840));
  console.log(JSON.stringify({status:'PASS_REAL_FEMALE_BRIDGE_RENDER',credit:'Vocal: Chiaki',modelId:m.id,bytes:returned.length,wavSha256:createHash('sha256').update(returned).digest('hex'),audition:'NOT_VERIFIED',logic:'NOT_VERIFIED'}));
