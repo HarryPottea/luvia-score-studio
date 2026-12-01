@@ -6,7 +6,8 @@ s=p.read_text(encoding="utf-8-sig")
 needle="if (OS.IsMacOS()) {"
 replacement="""if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JWOO_ENGINE_DATA"))) {
                 DataPath = Path.GetFullPath(Environment.GetEnvironmentVariable("JWOO_ENGINE_DATA"));
-                CachePath = Path.Combine(DataPath, "Cache");
+                var cacheOverride = Environment.GetEnvironmentVariable("JWOO_ENGINE_CACHE");
+                CachePath = string.IsNullOrWhiteSpace(cacheOverride) ? Path.Combine(DataPath, "Cache") : Path.GetFullPath(cacheOverride);
                 HomePathIsAscii = true;
             } else if (OS.IsMacOS()) {"""
 assert s.count(needle)==1

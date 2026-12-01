@@ -42,9 +42,11 @@ async function renderNative(ustx,plan){
  const dir=await mkdtemp(path.join(tmpdir(),'jwoo-vocal-'));try{
  const input=path.join(dir,'guide.ustx'),output=path.join(dir,'guide.wav');
  await writeFile(input,ustx,{mode:0o600,flag:'wx'});
- await run(renderer,['render',input,output],{timeout:550000,maxBuffer:1024*1024});
+ // A fresh per-render cache prevents sharing stale or partially generated PCM/tensors.
+ await run(renderer,['render',input,output],{env:{...process.env,JWOO_ENGINE_CACHE:path.join(dir,'cache')},timeout:550000,maxBuffer:1024*1024});
  const size=(await stat(output)).size;if(size>160*1024*1024||size<44)throw Error('Invalid output length');
- return await boundedWav(new Response(await readFile(output)),plan);
+ const last=plan.notes.at(-1);
+ return validateRenderedWav(await readFile(output),secondsAt(plan,last.position+last.duration),secondsAt(plan,plan.duration));
  }finally{await rm(dir,{recursive:true,force:true});}
 }
 const server=http.createServer(async(req,res)=>{

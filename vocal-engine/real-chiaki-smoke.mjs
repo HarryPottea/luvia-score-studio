@@ -25,7 +25,7 @@ try{
  const h=createHash('sha256');let n=0;
  await pipeline(Readable.fromWeb(r.body),new Transform({transform(c,_,cb){n+=c.length;if(n>size)return cb(Error('Size limit'));h.update(c);cb(null,c);}}),createWriteStream(archive,{flags:'wx',mode:0o600}));
  if(n!==size||h.digest('hex')!==hash)throw Error('Model checksum mismatch');
- const opts={env:{...process.env,JWOO_ENGINE_DATA:data},timeout:240000,maxBuffer:1024*1024};
+ const opts={env:{...process.env,JWOO_ENGINE_DATA:data,JWOO_ENGINE_CACHE:path.join(work,'initial-cache')},timeout:240000,maxBuffer:1024*1024};
  await run(renderer,['install-chiaki',archive],opts);
  const voices=JSON.parse((await run(renderer,['list'],opts)).stdout);
  const m=voices.find(v=>v.singerType==='DiffSinger'&&/chiaki/i.test(v.name));if(!m)throw Error('Actual model discovery failed');
@@ -53,7 +53,8 @@ try{
  const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan,modelId:m.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
  if(!response.ok||!response.headers.get('content-type')?.startsWith('audio/wav')){
   const category=/Korean phoneme|phrase validation/i.test(engineError)?'PHONEME_VALIDATION':/timeout|timed out/i.test(engineError)?'TIMEOUT':/WAV|RIFF|audio duration/i.test(engineError)?'WAV_GATE':/Command failed/i.test(engineError)?'NATIVE_PROCESS':'UNKNOWN';
-  throw Error('Actual bridge render failed: '+response.status+' category='+category);
+  const exact=['Invalid WAV length','Invalid timeline','Invalid RIFF size or signature','Truncated WAV chunk','Invalid or duplicate fmt chunk','Duplicate data chunk','Missing WAV data','Unsupported WAV sample format','Non-finite WAV sample','Silent WAV','Unexpected audio duration','Audio too large','Invalid output length','Native phrase returned invalid or silent PCM.','No phrases ready.'].find(x=>engineError.includes(x))||'UNCLASSIFIED';
+  throw Error('Actual bridge render failed: '+response.status+' category='+category+' reason='+exact);
  }
  const chunks=[];let received=0;for await(const chunk of response.body){received+=chunk.length;if(received>160*1024*1024)throw Error('WAV exceeds limit');chunks.push(chunk);}
  const returned=validateRenderedWav(Buffer.concat(chunks),secondsAt(plan,2880),secondsAt(plan,3840));
