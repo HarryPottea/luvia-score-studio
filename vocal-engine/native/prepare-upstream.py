@@ -69,3 +69,26 @@ namespace OpenUtau.Core.DiffSinger {
     }
 }
 """,encoding="utf-8")
+
+# Explicit Intel macOS CPU runtime build profile; never substitute libraries at runtime.
+# ORT 1.24+ official Intel macOS artifacts were discontinued. 1.23.2 is
+# a candidate, and native file presence, managed/native version, and real singing
+# are independently enforced by CI. No WebGPU on this CPU-only profile.
+if len(sys.argv)>2:
+    if sys.argv[2] not in ("osx-x64","osx-arm64"):
+        raise RuntimeError("Unknown macOS RID")
+    if sys.argv[2]=="osx-x64":
+        p=root/"OpenUtau.Core/OpenUtau.Core.csproj"
+        s=p.read_text(encoding="utf-8-sig")
+        old='<PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />'
+        plugin='<PackageReference Include="Microsoft.ML.OnnxRuntime.EP.WebGpu" Version="0.4.0" />'
+        assert s.count(old)==1 and s.count(plugin)==1
+        s=s.replace(old,'<PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.23.2]" />').replace(plugin,'')
+        p.write_text(s,encoding="utf-8")
+        p=root/"OpenUtau.Core/Util/Onnx.cs"
+        s=p.read_text(encoding="utf-8-sig")
+        old='if (!OS.IsMacOS()) {'
+        assert s.count(old)==1
+        s=s.replace(old,'if (!OS.IsMacOS() || RuntimeInformation.ProcessArchitecture == Architecture.X64) {')
+        p.write_text(s,encoding="utf-8")
+        print("JWOO_INTEL_CPU_ORT_PIN=1.23.2")

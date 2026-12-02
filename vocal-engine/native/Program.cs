@@ -88,6 +88,13 @@ static class Program {
             if(Path.GetFullPath(paths.DataPath) != Path.GetFullPath(home)) throw new Exception("Unexpected OpenUtau data directory.");
             Directory.CreateDirectory(paths.SingersPath);
             Directory.CreateDirectory(paths.CachePath);
+            if(args[0]=="ort-probe"&&args.Length==2){
+                var version=Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetVersionString();
+                using var options=new Microsoft.ML.OnnxRuntime.SessionOptions();
+                if(version!=args[1])throw new Exception("Unexpected ONNX Runtime version.");
+                Console.WriteLine("PASS_ORT_NATIVE_LOAD "+JsonSerializer.Serialize(new{version,architecture=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString()}));
+                return 0;
+            }
             if(args[0]=="install-vocoder"&&args.Length==2){InstallVocoder(args[1],paths.DependencyPath);return 0;}
             if((args[0]=="install-chiaki" && args.Length==2)||(args[0]=="install-voice" && args.Length==3)) {
                 var expected=args[0]=="install-chiaki"?ChiakiHash:args[2];

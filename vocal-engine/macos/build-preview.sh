@@ -16,7 +16,7 @@ git -C "$WORK/OpenUtau" fetch --depth 1 origin "$UPSTREAM"
 git -C "$WORK/OpenUtau" checkout --detach FETCH_HEAD
 [[ "$(git -C "$WORK/OpenUtau" rev-parse HEAD)" = "$UPSTREAM" ]]
 # Patch ONLY the isolated build copy; do not use existing ~/Library/OpenUtau.
-python3 "$ROOT/vocal-engine/native/prepare-upstream.py" "$WORK/OpenUtau"
+python3 "$ROOT/vocal-engine/native/prepare-upstream.py" "$WORK/OpenUtau" "$RID"
 STAGE="$WORK/stage"
 mkdir -p "$STAGE/engine" "$STAGE/src" "$STAGE/runtime" "$STAGE/licenses" "$STAGE/vocal-engine" "$OUT"
 SDK="$(dotnet --list-sdks | awk '$1 ~ /^10\.0\.[0-9]+$/ {v=$1} END {print v}')"
@@ -30,6 +30,15 @@ PROJECT="$ROOT/vocal-engine/native/JwooRender.csproj"
  dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true --no-restore -p:OpenUtauRoot="$WORK/OpenUtau" -m:1 -o "$STAGE/engine"
 )
 echo 'MAC_NATIVE_PUBLISH_PASS'
+# Verify the installed library, not just the NuGet restore/build exit code.
+if [[ "$RID" = osx-x64 ]]; then
+  ORT="$STAGE/engine/libonnxruntime.dylib"
+  [[ -f "$ORT" ]] || { echo "INTEL_ORT_NATIVE_ASSET_MISSING" >&2; exit 1; }
+  file "$ORT"
+  lipo -verify_arch x86_64 "$ORT"
+  otool -L "$ORT"
+  JWOO_ENGINE_DATA="$WORK/ort-probe" "$STAGE/engine/JwooRender" ort-probe 1.23.2
+fi
 # Vendor the exact runtime supplied by the CI toolchain; keep distribution notices.
 NODE="$(command -v node)"
 cp "$NODE" "$STAGE/runtime/node"
