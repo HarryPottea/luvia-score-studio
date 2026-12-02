@@ -26,6 +26,7 @@ jobs:
       - run: bash vocal-engine/macos/build-preview.sh
         env:
           JWOO_STAGE0_V17_POC: '1'
+          JWOO_STAGE0_PACKAGE_POC: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: jwoo-vocal-preview-${{ matrix.os }}

@@ -19,10 +19,16 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --check vocal-engine/server.mjs; node --check vocal-engine/windows/setup.mjs; node --check vocal-engine/voice-import.mjs; node --test tests/vocal-core.test.mjs tests/vocal-wav-gate.test.mjs
+      - name: Install pinned NSIS compiler on disposable CI runner
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS toolchain install failed' }
       - run: ./vocal-engine/windows/build-preview.ps1
         shell: pwsh
         env:
           JWOO_STAGE0_V17_POC: '1'
+          JWOO_STAGE0_PACKAGE_POC: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: jwoo-vocal-preview-win-x64

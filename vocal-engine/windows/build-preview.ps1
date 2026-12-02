@@ -40,6 +40,9 @@ try {
   if ($env:JWOO_STAGE0_V17_POC -eq '1') {
     & "$stage\runtime\node.exe" "$root\vocal-engine\stage0-chiaki-v17-poc.mjs" "$stage\engine\JwooRender.exe" --ci-stage0-official-chiaki; Check
   }
+  if ($env:JWOO_STAGE0_PACKAGE_POC -eq '1') {
+    & "$root\vocal-engine\stage0-package-windows.ps1" -Stage $stage
+  }
   Compress-Archive -Path "$stage\*" -DestinationPath "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Force
   (Get-FileHash "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Algorithm SHA256).Hash | Set-Content "$out\J-WOO-Vocal-Engine-win-x64-preview.zip.sha256"
 } finally { Remove-Item $work -Recurse -Force }

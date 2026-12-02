@@ -124,3 +124,6 @@ hdiutil detach "$MOUNT"
 mv "$TEMP" "$IMAGE"
 shasum -a 256 "$IMAGE" > "$IMAGE.sha256"
 echo "MAC_DMG_VERIFIED rid=$RID"
+if [[ "${JWOO_STAGE0_PACKAGE_POC:-0}" = 1 ]]; then
+  bash "$ROOT/vocal-engine/stage0-package-mac.sh" "$STAGE"
+fi
