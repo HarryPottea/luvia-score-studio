@@ -35,7 +35,7 @@ if [[ "$RID" = osx-x64 ]]; then
   ORT="$STAGE/engine/libonnxruntime.dylib"
   [[ -f "$ORT" ]] || { echo "INTEL_ORT_NATIVE_ASSET_MISSING" >&2; exit 1; }
   file "$ORT"
-  lipo -verify_arch x86_64 "$ORT"
+  lipo "$ORT" -verify_arch x86_64
   otool -L "$ORT"
   JWOO_ENGINE_DATA="$WORK/ort-probe" "$STAGE/engine/JwooRender" ort-probe 1.23.2
 fi
