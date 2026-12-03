@@ -88,6 +88,14 @@ if [[ "$RID" = osx-arm64 ]]; then
   rm -rf "$WORK/ensemble-real"
   unset JWOO_ENSEMBLE_TEST_DIR
 fi
+# Extend the existing pinned compatibility test to Intel; ARM already tested above.
+if [[ "$RID" = osx-x64 && "${JWOO_STAGE0_MALE_COMPAT_POC:-0}" = 1 ]]; then
+  [[ "${CI:-}" = true ]] || exit 1
+  python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip"
+  python3 "$ROOT/vocal-engine/fetch-test-vocoder.py" "$WORK/vocoder"
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip" "$WORK/vocoder"
+  echo 'PASS_STAGE0_MALE_INTEL_COMPATIBILITY_ONLY'
+fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
 # Do not publish an incomplete image. Retry only transient image creation
 # failures, with a fresh output file, and retain the exact diagnostics.
