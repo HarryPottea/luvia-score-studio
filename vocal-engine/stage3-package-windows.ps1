@@ -58,7 +58,7 @@ try{
  if(!(Test-Path $link) -or !(Test-Path $reg)){throw 'Desktop registration missing'}
  $env:JWOO_STAGE3_TEST_ROOT=$work;$env:JWOO_STAGE5_E2E='1';$exe=Join-Path $target 'JwooLauncher.exe'
  $p=Start-Process -FilePath $exe -ArgumentList '--ci-package-probe' -Wait -PassThru
- if($p.ExitCode -ne 0){throw 'Installed launch failed '+$p.ExitCode}
+ if($p.ExitCode -ne 0){if(Test-Path (Join-Path $work 'probe-failure.json')){Write-Output ('JWOO_CI_DIAG '+(Get-Content (Join-Path $work 'probe-failure.json') -Raw))};throw 'Installed launch failed '+$p.ExitCode}
  $proof=Get-Content (Join-Path $work 'probe-result.json') -Raw|ConvertFrom-Json
  if($proof.status -ne 'PASS_STAGE3_INSTALLED_MANAGED_BRIDGE' -or !$proof.auth -or !$proof.native){throw 'Installed bridge proof failed'}
  $key=Get-FileHash (Join-Path $work 'profile\bridge.key')
@@ -67,7 +67,7 @@ try{
  if($LASTEXITCODE -ne 0){throw 'Stage 5 signed update fixture failed'}
  $env:JWOO_STAGE5_UPDATE_TEST='1'
  $p=Start-Process -FilePath $exe -ArgumentList '--ci-package-probe' -Wait -PassThru
- if($p.ExitCode -ne 0 -or (Get-FileHash $key.Path).Hash -ne $key.Hash){throw 'Relaunch credential not preserved'}
+ if($p.ExitCode -ne 0 -or (Get-FileHash $key.Path).Hash -ne $key.Hash){if(Test-Path (Join-Path $work 'probe-failure.json')){Write-Output ('JWOO_CI_DIAG '+(Get-Content (Join-Path $work 'probe-failure.json') -Raw))};throw 'Relaunch credential not preserved'}
  $e2e=Get-Content (Join-Path $work 'profile\e2e-final.json') -Raw|ConvertFrom-Json
  if($e2e.status -ne 'PASS_STAGE5_INSTALLED_NATIVE_E2E' -or !$e2e.revoked -or !$e2e.registryPreserved){throw 'Stage 5 installed integration failed'}
  $env:JWOO_STAGE5_UPDATE_TEST='0'

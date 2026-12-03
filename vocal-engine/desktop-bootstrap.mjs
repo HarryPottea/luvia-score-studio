@@ -64,7 +64,7 @@ async function launch(payload){
  child.stderr.pipe(process.stderr,{end:false});
  const startupDeadline=setTimeout(()=>{if(!ready)child.kill();},150000);startupDeadline.unref();
  activeChild=child;child.stdin.on('error',()=>{});if(stopRequested)child.stdin.write('STOP\n');if(inputEnded)child.stdin.end();
- try{const [code]=await once(child,'exit');return {code,ready};}catch{return {code:1,ready};}finally{clearTimeout(startupDeadline);forward=false;activeChild=null;}
+ try{const [code]=await once(child,'close');return {code,ready};}catch{return {code:1,ready};}finally{clearTimeout(startupDeadline);forward=false;activeChild=null;}
 }
 let result=await launch(selected?.payload||base);
 if(selected&&!result.ready&&manager&&!stopRequested&&(!inputEnded||ciProfile)){
