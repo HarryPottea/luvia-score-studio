@@ -22,8 +22,9 @@ try{
  child=spawn(process.execPath,[fileURLToPath(new URL('../vocal-engine/server.mjs',import.meta.url))],{env:{...process.env,JWOO_PORT:String(port),JWOO_ORIGIN:origin,JWOO_VOCAL_KEY:key,JWOO_MODELS:path.join(dir,'models.json'),JWOO_RENDERER:'',JWOO_PAIRING:'0',OPENUTAU_API_KEY:'fixture-backend',OPENUTAU_URL:'http://127.0.0.1:'+backend.address().port},stdio:['ignore','pipe','pipe']});
  await new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('bridge startup timeout')),5000);child.on('error',e=>{clearTimeout(t);reject(e);});child.once('exit',c=>{clearTimeout(t);reject(Error('bridge exited '+c));});let s='';child.stdout.on('data',b=>{s+=b;if(s.includes('loopback port '+port)){clearTimeout(t);resolve();}});});
  child.stderr.resume();
- browser=await chromium.launch({channel:'chrome',headless:true});
- assert.ok(Number(browser.version().split('.')[0])>=145,'Chrome 145+ required for split permission');
+ const channel=process.env.JWOO_TEST_BROWSER||'chrome';if(!['chrome','msedge'].includes(channel))throw Error('unsupported test browser');
+ browser=await chromium.launch({channel,headless:true});
+ assert.ok(Number(browser.version().split('.')[0])>=145,'Chromium 145+ required for split permission');
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage();
  const response=await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:30000});
@@ -42,7 +43,7 @@ try{
  await permission('denied');assert.equal((await request('/voices',key)).blocked,true);
  await permission('granted');assert.equal((await request('/voices',key)).status,200);
  await permission('prompt');
- console.log('PASS_STAGE0_PUBLIC_HTTPS_CHROME_LOOPBACK deny=true grant=true unauthenticatedBlocked=true revoke=true reconnect=true syntheticBackend=true OSDialogNotTested=true version='+browser.version());
+ console.log('PASS_STAGE0_PUBLIC_HTTPS_CHROME_LOOPBACK deny=true grant=true unauthenticatedBlocked=true revoke=true reconnect=true syntheticBackend=true OSDialogNotTested=true channel='+channel+' version='+browser.version());
 }finally{
  await browser?.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}

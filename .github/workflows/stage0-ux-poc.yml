@@ -21,7 +21,19 @@ jobs:
           node-version: '22.16.0'
       - run: node --test tests/stage0-transaction.test.mjs
   public-browser:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            channel: chrome
+          - os: windows-latest
+            channel: chrome
+          - os: windows-latest
+            channel: msedge
+          - os: macos-15
+            channel: chrome
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -30,5 +42,6 @@ jobs:
           node-version: '22.16.0'
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.56.0
-      - run: google-chrome --version
       - run: node tests/stage0-public-browser.mjs
+        env:
+          JWOO_TEST_BROWSER: ${{ matrix.channel }}
