@@ -5,7 +5,7 @@ let site=URL(string:"https://j-woo.production-cew.com/")!
 func task(_ probe:Bool)->Process {
  let p=Process(),root=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/JwooPayload")
  p.executableURL=root.appendingPathComponent("runtime/node")
- p.arguments=[root.appendingPathComponent("vocal-engine/desktop-entry.mjs").path]+(probe ? ["--ci-package-probe"] : [])
+ p.arguments=[root.appendingPathComponent("vocal-engine/desktop-bootstrap.mjs").path]+(probe ? ["--ci-package-probe"] : [])
  p.currentDirectoryURL=root
  var env=ProcessInfo.processInfo.environment;env.removeValue(forKey:"NODE_OPTIONS");env.removeValue(forKey:"NODE_PATH");p.environment=env
  return p

@@ -7,7 +7,7 @@ static class Program {
  const string WebsiteUrl="https://j-woo.production-cew.com/";
  static ProcessStartInfo StartInfo(bool probe){
   var root=AppContext.BaseDirectory;var p=new ProcessStartInfo(Path.Combine(root,"runtime","node.exe")){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
-  p.ArgumentList.Add(Path.Combine(root,"vocal-engine","desktop-entry.mjs"));if(probe)p.ArgumentList.Add("--ci-package-probe");
+  p.ArgumentList.Add(Path.Combine(root,"vocal-engine","desktop-bootstrap.mjs"));if(probe)p.ArgumentList.Add("--ci-package-probe");
   p.Environment.Remove("NODE_OPTIONS");p.Environment.Remove("NODE_PATH");return p;
  }
  [STAThread] static int Main(string[] args){
