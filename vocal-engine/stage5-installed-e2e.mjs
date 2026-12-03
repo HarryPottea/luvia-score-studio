@@ -39,7 +39,7 @@ export async function prepareIntegration(root){
    step='start-install';const started=await json('/install',{method:'POST',body:input},202);assert.ok(started.job.jobId);
    step='wait-install';let job;for(let i=0;i<1800;i++){job=(await json('/install/status')).job;if(['installed','failed','cancelled'].includes(job.state))break;await sleep(1000);}
    if(job?.state!=='installed'){const error=Error('Installation did not complete');error.jwooInstallError=typeof job?.error==='string'&&/^[A-Z0-9_]{1,80}$/.test(job.error)?job.error:null;throw error;}assert.equal(job.received,model.assets[0].bytes);
-   step='installed-discovery';const voices=(await json('/voices')).voices;assert.equal(voices.length,1);assert.equal(voices[0].catalogId,model.id);
+   step='installed-discovery';const voices=(await json('/voices')).voices;assert.equal(voices.length,1);step='catalog-identity';assert.equal(voices[0].catalogId,model.id);assert.equal(voices[0].gender,model.gender);const installed=(await json('/catalog')).models.find(m=>m.id===model.id);assert.equal(installed.installed,true);assert.equal(installed.id,voices[0].catalogId);
    step='first-render';const wav=await render(voices[0]),reg=await readFile(registry);
    step='first-receipt';
    await writeFile(receipt,JSON.stringify({instanceId:session.instanceId,voiceId:voices[0].id,registryHash:sha(reg),wavBytes:wav.length}),{flag:'wx',mode:0o600});

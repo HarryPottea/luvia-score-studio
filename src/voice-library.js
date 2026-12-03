@@ -5,7 +5,7 @@ const errors={DISK_FULL:'저장 공간이 부족합니다.',DIGEST_MISMATCH:'파
 const describe=code=>errors[code]||'로컬 엔진 연결 또는 설치 상태를 확인해 주세요.';
 const mb=n=>(n/1000000).toFixed(1)+' MB';
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
-function validModel(m){return m&&typeof m.id==='string'&&m.id.length<=120&&typeof m.label==='string'&&typeof m.credit==='string'&&['여성','남성','기타'].includes(m.gender)&&typeof m.termsRevision==='string'&&typeof m.termsUrl==='string'&&/^https:\/\/[^ ]+$/.test(m.termsUrl)&&Number.isSafeInteger(m.bytes)&&m.bytes>=0&&typeof m.installed==='boolean'&&['available','awaiting-source-authorization'].includes(m.availability);}
+function validModel(m){return m&&typeof m.id==='string'&&m.id.length<=120&&/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(m.id)&&typeof m.label==='string'&&typeof m.credit==='string'&&['여성','남성','기타'].includes(m.gender)&&typeof m.termsRevision==='string'&&typeof m.termsUrl==='string'&&/^https:\/\/[^ ]+$/.test(m.termsUrl)&&Number.isSafeInteger(m.bytes)&&m.bytes>=0&&typeof m.installed==='boolean'&&['available','awaiting-source-authorization'].includes(m.availability);}
 function validJob(j){return j===null||j&&typeof j.jobId==='string'&&typeof j.modelId==='string'&&Object.hasOwn(labels,j.state)&&Number.isSafeInteger(j.received)&&Number.isSafeInteger(j.total)&&j.received>=0&&j.total>=0&&j.received<=j.total;}
 export function mountVoiceLibrary({host,request,isLocked,onBusy,onInstalled,onSelect}){
  const root=el('section','vocal-voice-library');root.setAttribute('aria-label','Voice Library');
