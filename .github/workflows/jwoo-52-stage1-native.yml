@@ -1,0 +1,64 @@
+name: J-WOO 5.2 stage 1 native acceptance
+on:
+  push:
+    branches: [feature/jwoo-5-2-stage1-storage-20261203]
+    paths: ['vocal-engine/**', '.github/workflows/jwoo-52-stage1-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-52-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jwoo-52-stage1-native-${{ matrix.os }}
+          path: artifacts/vocal-mac/
+          if-no-files-found: error
+          retention-days: 7
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install pinned NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS toolchain install failed' }
+      - run: ./vocal-engine/windows/build-preview.ps1
+        shell: pwsh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jwoo-52-stage1-native-win-x64
+          path: artifacts/vocal-windows/
+          if-no-files-found: error
+          retention-days: 7
