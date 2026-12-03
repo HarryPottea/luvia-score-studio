@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -30,12 +30,12 @@ try{
  assert.equal((await req('/install',{method:'POST',body:{modelId:'aegaeon',accepted:true,termsRevision:'pending-authorized-source'}})).status,409);
  const begin=await req('/install',{method:'POST',body:input});assert.equal(begin.status,202);
  const initial=(await begin.json()).job;assert.equal(initial.total,451343533);
- const job=await finish();assert.equal(job.state,'installed',JSON.stringify(job));assert.equal(job.received,451343533);
+ const job=await finish();assert.equal(job.state,'installed',JSON.stringify(job));assert.equal(job.received,451343533);assert.equal(job.releasedArchiveBytes,model.assets[0].bytes);assert.deepEqual(await readdir(path.join(data,'.install-work')),[]);
  const found=await (await req('/voices')).json();assert.equal(found.voices.length,1);assert.match(found.voices[0].label,/chiaki/i);assert.equal(found.voices[0].catalogId,model.id,'Native discovery must retain exact versioned catalog identity');assert.equal(found.voices[0].gender,model.gender);
  const r=JSON.parse(await readFile(registry,'utf8'));assert.equal(r.voices[0].archiveSha256,model.assets[0].sha256);assert.equal(r.voices[0].termsRevision,model.termsRevision);
  const plan=validatePlan({duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone:60,lyric:'빛'},{position:960,duration:480,tone:62,lyric:'이'},{position:1440,duration:480,tone:64,lyric:'나'}]});
  const rendered=await req('/render',{method:'POST',body:{plan,modelId:found.voices[0].id,style:STYLES.neutral}});assert.equal(rendered.status,200);const wav=validateRenderedWav(Buffer.from(await rendered.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));
  const before=await readFile(registry);assert.equal((await req('/install',{method:'POST',body:input})).status,202);assert.equal((await finish()).alreadyInstalled,true);assert.deepEqual(await readFile(registry),before);
  await stop();await launch();const restored=await (await req('/voices')).json();assert.deepEqual(restored,found);assert.equal((await (await req('/catalog')).json()).models[0].installed,true);
- console.log(JSON.stringify({status:'PASS_STAGE1_REAL_MANAGED_INSTALL',platform:process.platform,arch:process.arch,bytes:job.received,wavBytes:wav.length,termsGate:true,authGate:true,duplicatePreserved:true,restartDiscovery:true,maleBlockedPendingSource:true,audition:'NOT_VERIFIED',releaseAuthorized:false}));
+ console.log(JSON.stringify({status:'PASS_STAGE1_REAL_MANAGED_INSTALL',platform:process.platform,arch:process.arch,bytes:job.received,releasedArchiveBytes:job.releasedArchiveBytes,wavBytes:wav.length,termsGate:true,authGate:true,duplicatePreserved:true,restartDiscovery:true,maleBlockedPendingSource:true,audition:'NOT_VERIFIED',releaseAuthorized:false}));
 }finally{await stop();await rm(root,{recursive:true,force:true});}

@@ -1,0 +1,3 @@
+# Official third-party fixtures are verified against upstream Git blob hashes.
+# Never normalize their bytes during checkout or add, on any platform.
+tests/musicxml4-official/** -text

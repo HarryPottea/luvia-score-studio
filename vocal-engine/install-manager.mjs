@@ -8,13 +8,28 @@ import {createHash,randomUUID} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 import {Readable,Transform} from 'node:stream';
 import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {buildUstx,validatePlan,secondsAt,STYLES} from '../src/vocal-core.js';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {VOICE_CATALOG} from './voice-catalog.mjs';
-const run=promisify(execFile),digest=b=>createHash('sha256').update(b).digest('hex');
+const digest=b=>createHash('sha256').update(b).digest('hex');
 export class InstallError extends Error {constructor(code,status=422){super(code);this.code=code;this.status=status;}}
 const fail=(code,status)=>{throw new InstallError(code,status);};
+// Retain the conservative workspace reserve until native extraction peaks are measured.
+const INSTALL_RESERVE_BYTES=6*1024**3;
+export async function inspectInstallStorage(target,archiveBytes,freeSpace=statfs){
+ if(!Number.isSafeInteger(archiveBytes)||archiveBytes<0||!Number.isSafeInteger(archiveBytes+INSTALL_RESERVE_BYTES))throw new InstallError('INVALID_CATALOG');
+ const requiredBytes=archiveBytes+INSTALL_RESERVE_BYTES;
+ try{
+  const disk=await freeSpace(target,{bigint:true});
+  const integer=v=>typeof v==='bigint'?v:typeof v==='number'&&Number.isSafeInteger(v)?BigInt(v):null;
+  const blocks=integer(disk.bavail),size=integer(disk.bsize);
+  if(blocks===null||size===null||blocks<0n||size<=0n)throw Error('invalid filesystem counters');
+  const available=blocks*size;
+  if(available>BigInt(Number.MAX_SAFE_INTEGER))throw Error('filesystem counters out of range');
+  const availableBytes=Number(available);
+  return {state:availableBytes>=requiredBytes?'sufficient':'insufficient',archiveBytes,reserveBytes:INSTALL_RESERVE_BYTES,requiredBytes,availableBytes,shortfallBytes:Math.max(0,requiredBytes-availableBytes)};
+ }catch{return {state:'unknown',archiveBytes,reserveBytes:INSTALL_RESERVE_BYTES,requiredBytes,availableBytes:null,shortfallBytes:null};}
+}
 const missing=e=>e.code==='ENOENT';
 async function exists(p){try{return await lstat(p);}catch(e){if(missing(e))return null;throw e;}}
 async function directory(p){await mkdir(p,{recursive:true,mode:0o700});const s=await lstat(p);if(!s.isDirectory()||s.isSymbolicLink())fail('UNSAFE_DIRECTORY');}
@@ -39,13 +54,31 @@ async function tree(p){const out=[];let total=0;async function walk(dir){for(con
 // Existing unregistered bank after a crash: only reuse if byte-identical to a fresh
 // verified extraction. Conflicting files are preserved and fail closed.
 async function publish(from,to){const present=await exists(to);if(present){if(await tree(from)!==await tree(to))fail('EXISTING_DATA_CONFLICT');return false;}await rename(from,to);return true;}
+// Native work runs in disposable staging only. Wait for the OS child to close
+// even when abort/timeout fires before the execFile callback's normal exit path.
+export async function runInstallCommand(exe,args,{env,timeout,signal}){
+ signal.throwIfAborted();
+ let child;
+ const result=new Promise((resolve,reject)=>{
+  child=execFile(exe,args,{env,timeout,signal,killSignal:'SIGKILL',maxBuffer:1024*1024,windowsHide:true},(error,stdout,stderr)=>error?reject(error):resolve({stdout,stderr}));
+ });
+ // Attach rejection handling immediately; no new workspace can begin before close.
+ const settled=result.then(value=>({value}),error=>({error}));
+ if(child)await new Promise(resolve=>child.once('close',resolve));
+ const outcome=await settled;
+ if(outcome.error)throw outcome.error;
+ signal.throwIfAborted();
+ return outcome.value;
+}
 export function nativeInstaller(renderer){
  if(!path.isAbsolute(renderer))fail('INVALID_RENDERER');
  return async ({model,archives,profile,workspace,signal,progress})=>{
   const env={...process.env,JWOO_ENGINE_DATA:profile,JWOO_ENGINE_CACHE:path.join(workspace,'cache')};
-  const call=async(args,timeout=240000)=>{signal.throwIfAborted();let r;try{r=await run(renderer,args,{env,timeout,maxBuffer:1024*1024});}catch{fail('NATIVE_INSTALL_OR_PROBE_FAILED');}signal.throwIfAborted();return r;};
-  for(const a of archives.filter(x=>x.asset.kind==='vocoder'))await call(['install-vocoder',a.file]);
-  const voice=archives.find(x=>x.asset.kind==='voice');await call(['install-voice',voice.file,voice.asset.sha256]);
+  const call=async(args,timeout=240000)=>{signal.throwIfAborted();let r;try{r=await runInstallCommand(renderer,args,{env,timeout,signal});}catch{fail('NATIVE_INSTALL_OR_PROBE_FAILED');}signal.throwIfAborted();return r;};
+  // Each archive was pinned, downloaded into this job and verified by native extraction.
+  // Release its disk allocation before the WAV probe/cache and later publication.
+  for(const a of archives.filter(x=>x.asset.kind==='vocoder')){await call(['install-vocoder',a.file]);await rm(a.file);}
+  const voice=archives.find(x=>x.asset.kind==='voice');await call(['install-voice',voice.file,voice.asset.sha256]);await rm(voice.file);
   const list=JSON.parse((await call(['list'],120000)).stdout);
   if(list.length!==1||list[0].singerType!=='DiffSinger'||!model.namePattern.test(list[0].name))fail('MODEL_DISCOVERY_FAILED');
   const v=list[0],prefix='bank-'+voice.asset.sha256;
@@ -57,7 +90,7 @@ export function nativeInstaller(renderer){
   await call(['render',input,output],550000);
   const s=await lstat(output);if(!s.isFile()||s.size>160*1024*1024)fail('INVALID_PROBE_WAV');
   const wav=validateRenderedWav(await readFile(output),secondsAt(plan,1920),secondsAt(plan,1920));
-  return {id:v.id,label:v.name,expressions:(v.expressions||[]).filter(x=>['pitch','tenc','brec','pexp','vibrato'].includes(x)),probeSha256:digest(wav)};
+  return {id:v.id,label:v.name,expressions:(v.expressions||[]).filter(x=>['pitch','tenc','brec','pexp','vibrato'].includes(x)),probeSha256:digest(wav),releasedArchiveBytes:archives.reduce((n,a)=>n+a.asset.bytes,0)};
  };
 }
 export async function createInstallManager({data,registry,renderer,catalog=VOICE_CATALOG,fetcher=fetch,installNative,freeSpace=statfs,notify=()=>{}}){
@@ -80,7 +113,11 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   if(!model.assets.length||model.assets.filter(a=>a.kind==='voice').length!==1||model.assets.some(a=>!['voice','vocoder'].includes(a.kind)||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>2*1024**3||!/^[a-f0-9]{64}$/.test(a.sha256)||!safeHost(new URL(a.url),a.hosts)||(a.kind==='vocoder'&&!/^[a-zA-Z0-9_.-]{1,100}$/.test(a.packageId))))fail('INVALID_CATALOG');
   return model;
  }
- async function list(){const r=await readRegistry(registry);return catalog.map(m=>({id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes:m.assets.reduce((n,a)=>n+a.bytes,0),installed:r.voices.some(v=>v.catalogId===m.id)}));}
+ async function list(){const r=await readRegistry(registry);return Promise.all(catalog.map(async m=>{
+  const bytes=m.assets.reduce((n,a)=>n+a.bytes,0),installed=r.voices.some(v=>v.catalogId===m.id);
+  const storage=!installed&&m.availability==='available'?await inspectInstallStorage(data,bytes,freeSpace):null;
+  return {id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes,installed,storage};
+ }));}
  function start(req){
   if(active())fail('INSTALL_BUSY',409);
   const model=validate(req);
@@ -89,14 +126,19 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   done=execute(model,signal);return snapshot();
  }
  async function execute(model,signal){
-  let workspace;let committed=false;
+  let workspace;let committed=false,terminal=null;
+  const finish=(state,props)=>{terminal={state,props};};
   try{
    const before=await readRegistry(registry);
    const old=before.voices.find(v=>v.catalogId===model.id);
    signal.throwIfAborted();
-   if(old){const bank=path.join(data,'Singers','bank-'+model.assets.find(a=>a.kind==='voice').sha256);if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');signal.throwIfAborted();set('installed',{received:current.total,alreadyInstalled:true});return;}
+   if(old){const bank=path.join(data,'Singers','bank-'+model.assets.find(a=>a.kind==='voice').sha256);if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');signal.throwIfAborted();finish('installed',{received:current.total,alreadyInstalled:true});return;}
    signal.throwIfAborted();
-   const disk=await freeSpace(data);if(Number(disk.bavail)*Number(disk.bsize)<6*1024**3+current.total)fail('DISK_FULL');
+   const storage=await inspectInstallStorage(data,current.total,freeSpace);
+   signal.throwIfAborted();
+   set('queued',{storage});
+   if(storage.state==='unknown')fail('STORAGE_CHECK_FAILED');
+   if(storage.state==='insufficient')fail('DISK_FULL');
    workspace=await mkdtemp(path.join(work,'job-'));
    const profile=path.join(workspace,'profile');await directory(profile);
    const archives=[];let completed=0;
@@ -124,13 +166,18 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    await publish(path.join(profile,rel),to);
    latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:voice.sha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
    await atomicRegistry(registry,latest);committed=true;
-   set('installed',{received:current.total,alreadyInstalled:false});
+   finish('installed',{received:current.total,alreadyInstalled:false,...(result.releasedArchiveBytes===current.total?{releasedArchiveBytes:result.releasedArchiveBytes}:{})});
    try{notify();}catch{}
   }catch(e){
    // Do not delete previously present data or an ambiguous published bank.
    // New orphan banks can be reused only after a fresh pinned install and byte comparison.
-   if(!committed)set(signal.aborted?'cancelled':'failed',{error:signal.aborted?'CANCELLED':e instanceof InstallError?e.code:e.code==='ENOSPC'?'DISK_FULL':'INSTALL_FAILED'});
-  }finally{if(workspace)await rm(workspace,{recursive:true,force:true}).catch(()=>{});}
+   if(!committed)finish(signal.aborted?'cancelled':'failed',{error:signal.aborted?'CANCELLED':e instanceof InstallError?e.code:e.code==='ENOSPC'?'DISK_FULL':'INSTALL_FAILED',...(e.code==='ENOSPC'?{storage:null}:{} )});
+  }finally{
+   // Publish terminal status only after staging cleanup has settled; prevents a
+   // retry or render from racing the previous job's workspace teardown.
+   if(workspace)await rm(workspace,{recursive:true,force:true}).catch(()=>{});
+   if(terminal){if(signal.aborted&&!committed) set('cancelled',{error:'CANCELLED'});else set(terminal.state,terminal.props);}
+  }
  }
  function cancel(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(!active()||current.state==='committing')fail('NOT_CANCELLABLE',409);controller.abort();set('cancelling');return snapshot();}
  function retry(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(!['failed','cancelled'].includes(current.state))fail('NOT_RETRYABLE',409);return start({modelId:current.modelId,termsRevision:current.termsRevision,accepted:true});}

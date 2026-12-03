@@ -30,6 +30,7 @@ PROJECT="$ROOT/vocal-engine/native/JwooRender.csproj"
  dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true --no-restore -p:OpenUtauRoot="$WORK/OpenUtau" -m:1 -o "$STAGE/engine"
 )
 echo 'MAC_NATIVE_PUBLISH_PASS'
+if [[ "${JWOO_STAGE1_PACKAGE_COMPACT:-0}" = 1 ]]; then node "$ROOT/vocal-engine/stage1-package-size.mjs" "$WORK"; fi
 # Verify the installed library, not just the NuGet restore/build exit code.
 if [[ "$RID" = osx-x64 ]]; then
   ORT="$STAGE/engine/libonnxruntime.dylib"
