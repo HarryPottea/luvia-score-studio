@@ -25,6 +25,24 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -lint "$APP/Contents/Info.plist"
 xcrun swiftc "$HERE/DesktopLauncher.swift" -o "$APP/Contents/MacOS/JwooLauncher"
+PRIVATE_MAC="${JWOO_STAGE1_PRIVATE_MAC:-0}"
+if [[ "$PRIVATE_MAC" = 1 ]]; then
+ # Private-use ad hoc signatures: no Apple identity, timestamp, or notarization.
+ # Preserve already-valid nested signatures; sign invalid/unsigned Mach-O files
+ # individually. No Gatekeeper override, quarantine removal, or system settings.
+ while IFS= read -r -d '' f; do
+  if file -b "$f" | grep -q 'Mach-O'; then
+   if ! codesign --verify --strict "$f" >/dev/null 2>&1; then
+    codesign --force --sign - --timestamp=none "$f"
+   fi
+   codesign --verify --strict "$f"
+  fi
+ done < <(find "$PAYLOAD" -type f -print0)
+ codesign --force --sign - --timestamp=none "$APP"
+ codesign --verify --deep --strict "$APP"
+ codesign -dvv "$APP" 2>&1 | grep -q 'Signature=adhoc'
+ echo 'PASS_JWOO_PRIVATE_MAC_ADHOC_BUILD notarized=false gatekeeperApproval=NOT_TESTED'
+fi
 ln -s /Applications "$ROOT/image/Applications"
 DMG="$OUT/J-WOO-5.1-Setup-$RID-candidate.dmg"
 ok=0
@@ -40,6 +58,16 @@ ditto "$MOUNT/J-WOO Vocal Engine.app" "$INSTALLED"
 [[ -L "$MOUNT/Applications" && "$(readlink "$MOUNT/Applications")" = /Applications ]]
 hdiutil detach "$MOUNT"; mounted=0
 diff -qr "$APP" "$INSTALLED"
+if [[ "$PRIVATE_MAC" = 1 ]]; then
+ codesign --verify --deep --strict "$INSTALLED"
+ # Verify a copied, deliberately altered sealed resource fails the signature.
+ TAMPER="$ROOT/tamper.app"; ditto "$INSTALLED" "$TAMPER"
+ printf '\n' >> "$TAMPER/Contents/Helpers/JwooPayload/package.json"
+ if codesign --verify --deep --strict "$TAMPER" >/dev/null 2>&1; then
+  echo 'Private bundle tamper gate failed' >&2; exit 1
+ fi
+ echo 'PASS_JWOO_PRIVATE_MAC_TAMPER_GATE installedSignature=true tamperedRejected=true notarized=false'
+fi
 export JWOO_STAGE3_TEST_ROOT="$ROOT" JWOO_STAGE5_E2E=1
 probe(){ if "$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe; then return 0; fi; if [[ -f "$ROOT/probe-failure.json" ]]; then printf "JWOO_CI_DIAG "; cat "$ROOT/probe-failure.json"; printf "\n"; fi; return 1; }
 probe
@@ -59,5 +87,7 @@ echo "PASS_STAGE5_INSTALLED_NATIVE_E2E platform=darwin arch=$(uname -m) restart=
 rm -rf "$INSTALLED"
 [[ ! -e "$INSTALLED" && "$(cat "$ROOT/profile/user-owned.txt")" = 'keep me' && "$(shasum -a 256 "$ROOT/profile/bridge.key")" = "$before" ]]
 mv "$ROOT/package.dmg" "$DMG"
-shasum -a 256 "$DMG" > "$DMG.sha256"
+# A sidecar detects corruption; it is not an authenticated publisher signature.
+(cd "$OUT" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256" && shasum -a 256 -c "$(basename "$DMG").sha256")
+if [[ "$PRIVATE_MAC" = 1 ]]; then echo 'PASS_JWOO_PRIVATE_MAC_PACKAGE adhoc=true digest=true installedNative=true notarized=false gatekeeperApproval=NOT_TESTED releaseAuthorized=false'; fi
 echo "PASS_STAGE3_MAC_INSTALLER rid=$RID installedLaunch=true auth=true catalog=true restart=true profilePreserved=true releaseAuthorized=false"
