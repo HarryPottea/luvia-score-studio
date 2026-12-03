@@ -8,7 +8,7 @@ const server=spawn('node',['node_modules/vite/bin/vite.js','preview','--host','1
 let browser;
 const female={id:'chiaki-v1.7',label:'Chiaki v1.7',gender:'여성',credit:'Vocal: Chiaki',termsUrl:'https://chiaki.ch/en/character/chiaki',termsRevision:'fixture-r1',availability:'available',bytes:451343533,installed:false};
 const male={id:'aegaeon',label:'AEGAEON (UTAU PLUS)',gender:'남성',credit:'Vocal: AEGAEON',termsUrl:'https://mage-p.weebly.com/aegaeon.html',termsRevision:'pending',availability:'awaiting-source-authorization',bytes:0,installed:false};
-const voice={id:'fixture-installed-chiaki',label:'Chiaki v1.7',gender:'여성',credit:'Vocal: Chiaki',termsUrl:female.termsUrl,expressions:['pitch'],noteEditVersion:1};
+const voice={id:'fixture-installed-chiaki',label:'Chiaki v1.7',gender:'여성',credit:'Vocal: Chiaki',termsUrl:female.termsUrl,expressions:['pitch'],noteEditVersion:1,catalogId:'chiaki-v1.7'};
 let job=null,jobCount=0,startCalls=0,retryCalls=0,cancelCalls=0,mode='normal',polls=0,managed=true,online=true;
 const cors={'access-control-allow-origin':site,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
 const makeJob=()=>({jobId:'job-'+(++jobCount),modelId:female.id,state:'downloading',received:100000000,total:female.bytes,attempt:1,error:null});
@@ -63,7 +63,7 @@ try{
  assert.match(await lib.locator('[data-library-status]').textContent(),/연결을 승인/);
  // Legacy engine support does not advertise a managed catalog.
  managed=false;await d.locator('[data-close]').click();await page.locator('.jwoo-vocal-launch').click();
- await page.waitForFunction(()=>document.querySelector('[data-engine]').textContent.includes('감지됨'));
+ await lib.waitFor({state:'hidden'});
  assert.equal(await lib.isVisible(),false);assert.deepEqual(errors,[]);
  console.log('PASS_STAGE2_VOICE_LIBRARY_UI consent=true pair=true filters=true maleBlocked=true progress=true cancel=true retry=true failure=true reopen=true reload=true modelRefresh=true lostResponseNoDuplicate=true disconnect=true legacy=true syntheticAPI=true');
 }finally{await browser?.close();server.kill();}

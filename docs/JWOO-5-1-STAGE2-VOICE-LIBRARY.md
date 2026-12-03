@@ -6,3 +6,5 @@ Scope: real browser UI connected to Stage 1 authenticated local API; no producti
 - Refresh /voices after installed; select real discovered model, never manufacture a singer. Block single/ensemble render during install/uncertain state, preserve existing score and selection where possible. Authentication stays on the existing loopback boundary.
 - Browser CI synthetic API test covering pairing, consent, filter, unavailable male, progress, cancel, failure/retry, close/reopen, reload, lost response, disconnect, legacy compatibility; Stage 1 actual native API evidence remains separate. Final real user device and actual native consent deferred to Stage 5. Male authorized distribution and release signing unchanged.
 - Completion pending exact source automated regression and new browser acceptance; no new release.
+
+- Follow-up: preserve current selections and edits on managed dialog reopen, use exact catalogId plus gender from registered model rather than display-name matching, block project operations while installing, guard stale selection requests. Existing legacy models remain supported; catalogId is optional. New code requires exact source CI.

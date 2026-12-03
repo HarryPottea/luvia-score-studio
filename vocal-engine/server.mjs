@@ -21,7 +21,7 @@ async function registry(){const config=JSON.parse(await readFile(process.env.JWO
 const allowed=new Map();
 for(const m of config.voices||[]){
  if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['pitch','tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
- allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,noteEditVersion:1,phonemizer:m.phonemizer??'korean-legacy'});
+ allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,noteEditVersion:1,phonemizer:m.phonemizer??'korean-legacy',...(typeof m.catalogId==='string'&&/^[a-z0-9-]{1,120}$/.test(m.catalogId)?{catalogId:m.catalogId}:{})});
 }return allowed;}
 let rendering=false,installer=null;
 const auth=(value)=>{const a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);return a.length===b.length&&timingSafeEqual(a,b);};
