@@ -15,6 +15,22 @@ import {VOICE_CATALOG} from './voice-catalog.mjs';
 const run=promisify(execFile),digest=b=>createHash('sha256').update(b).digest('hex');
 export class InstallError extends Error {constructor(code,status=422){super(code);this.code=code;this.status=status;}}
 const fail=(code,status)=>{throw new InstallError(code,status);};
+// Retain the conservative workspace reserve until native extraction peaks are measured.
+const INSTALL_RESERVE_BYTES=6*1024**3;
+export async function inspectInstallStorage(target,archiveBytes,freeSpace=statfs){
+ if(!Number.isSafeInteger(archiveBytes)||archiveBytes<0||!Number.isSafeInteger(archiveBytes+INSTALL_RESERVE_BYTES))throw new InstallError('INVALID_CATALOG');
+ const requiredBytes=archiveBytes+INSTALL_RESERVE_BYTES;
+ try{
+  const disk=await freeSpace(target,{bigint:true});
+  const integer=v=>typeof v==='bigint'?v:typeof v==='number'&&Number.isSafeInteger(v)?BigInt(v):null;
+  const blocks=integer(disk.bavail),size=integer(disk.bsize);
+  if(blocks===null||size===null||blocks<0n||size<=0n)throw Error('invalid filesystem counters');
+  const available=blocks*size;
+  if(available>BigInt(Number.MAX_SAFE_INTEGER))throw Error('filesystem counters out of range');
+  const availableBytes=Number(available);
+  return {state:availableBytes>=requiredBytes?'sufficient':'insufficient',archiveBytes,reserveBytes:INSTALL_RESERVE_BYTES,requiredBytes,availableBytes,shortfallBytes:Math.max(0,requiredBytes-availableBytes)};
+ }catch{return {state:'unknown',archiveBytes,reserveBytes:INSTALL_RESERVE_BYTES,requiredBytes,availableBytes:null,shortfallBytes:null};}
+}
 const missing=e=>e.code==='ENOENT';
 async function exists(p){try{return await lstat(p);}catch(e){if(missing(e))return null;throw e;}}
 async function directory(p){await mkdir(p,{recursive:true,mode:0o700});const s=await lstat(p);if(!s.isDirectory()||s.isSymbolicLink())fail('UNSAFE_DIRECTORY');}
@@ -80,7 +96,11 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   if(!model.assets.length||model.assets.filter(a=>a.kind==='voice').length!==1||model.assets.some(a=>!['voice','vocoder'].includes(a.kind)||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>2*1024**3||!/^[a-f0-9]{64}$/.test(a.sha256)||!safeHost(new URL(a.url),a.hosts)||(a.kind==='vocoder'&&!/^[a-zA-Z0-9_.-]{1,100}$/.test(a.packageId))))fail('INVALID_CATALOG');
   return model;
  }
- async function list(){const r=await readRegistry(registry);return catalog.map(m=>({id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes:m.assets.reduce((n,a)=>n+a.bytes,0),installed:r.voices.some(v=>v.catalogId===m.id)}));}
+ async function list(){const r=await readRegistry(registry);return Promise.all(catalog.map(async m=>{
+  const bytes=m.assets.reduce((n,a)=>n+a.bytes,0),installed=r.voices.some(v=>v.catalogId===m.id);
+  const storage=!installed&&m.availability==='available'?await inspectInstallStorage(data,bytes,freeSpace):null;
+  return {id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes,installed,storage};
+ }));}
  function start(req){
   if(active())fail('INSTALL_BUSY',409);
   const model=validate(req);
@@ -96,7 +116,11 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    signal.throwIfAborted();
    if(old){const bank=path.join(data,'Singers','bank-'+model.assets.find(a=>a.kind==='voice').sha256);if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');signal.throwIfAborted();set('installed',{received:current.total,alreadyInstalled:true});return;}
    signal.throwIfAborted();
-   const disk=await freeSpace(data);if(Number(disk.bavail)*Number(disk.bsize)<6*1024**3+current.total)fail('DISK_FULL');
+   const storage=await inspectInstallStorage(data,current.total,freeSpace);
+   signal.throwIfAborted();
+   set('queued',{storage});
+   if(storage.state==='unknown')fail('STORAGE_CHECK_FAILED');
+   if(storage.state==='insufficient')fail('DISK_FULL');
    workspace=await mkdtemp(path.join(work,'job-'));
    const profile=path.join(workspace,'profile');await directory(profile);
    const archives=[];let completed=0;
@@ -129,7 +153,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   }catch(e){
    // Do not delete previously present data or an ambiguous published bank.
    // New orphan banks can be reused only after a fresh pinned install and byte comparison.
-   if(!committed)set(signal.aborted?'cancelled':'failed',{error:signal.aborted?'CANCELLED':e instanceof InstallError?e.code:e.code==='ENOSPC'?'DISK_FULL':'INSTALL_FAILED'});
+   if(!committed)set(signal.aborted?'cancelled':'failed',{error:signal.aborted?'CANCELLED':e instanceof InstallError?e.code:e.code==='ENOSPC'?'DISK_FULL':'INSTALL_FAILED',...(e.code==='ENOSPC'?{storage:null}:{} )});
   }finally{if(workspace)await rm(workspace,{recursive:true,force:true}).catch(()=>{});}
  }
  function cancel(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(!active()||current.state==='committing')fail('NOT_CANCELLABLE',409);controller.abort();set('cancelling');return snapshot();}
