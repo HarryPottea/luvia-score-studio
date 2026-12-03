@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Threading;
 static class Program {
- const string Site="https://j-woo.production-cew.com/";
+ const string WebsiteUrl="https://j-woo.production-cew.com/";
  static ProcessStartInfo StartInfo(bool probe){
   var root=AppContext.BaseDirectory;var p=new ProcessStartInfo(Path.Combine(root,"runtime","node.exe")){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
   p.ArgumentList.Add(Path.Combine(root,"vocal-engine","desktop-entry.mjs"));if(probe)p.ArgumentList.Add("--ci-package-probe");
@@ -27,7 +27,7 @@ static class Program {
    Text="J-WOO Vocal Engine 5.1";ClientSize=new Size(420,250);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;BackColor=Color.FromArgb(247,246,240);
    var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(24)};
    panel.Controls.Add(new Label{Text="J-WOO / VOCAL ENGINE",Font=new Font("Segoe UI",12,FontStyle.Bold),AutoSize=true});panel.Controls.Add(status);panel.Controls.Add(web);panel.Controls.Add(quit);Controls.Add(panel);
-   web.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo(Site){UseShellExecute=true});}catch{status.Text="브라우저를 열 수 없습니다. J-WOO 웹사이트에 접속해 주세요.";}};
+   web.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo(Program.WebsiteUrl){UseShellExecute=true});}catch{status.Text="브라우저를 열 수 없습니다. J-WOO 웹사이트에 접속해 주세요.";}};
    quit.Click+=(_,_)=>Close();Shown+=(_,_)=>Launch();
    FormClosing+=(_,e)=>{if(allowClose||child==null||child.HasExited)return;e.Cancel=true;if(closing)return;closing=true;quit.Enabled=false;status.Text="엔진 종료 확인 중…";try{child.StandardInput.WriteLine("STOP");child.StandardInput.Flush();}catch{closing=false;quit.Enabled=true;status.Text="종료 요청 실패. 엔진 상태를 확인해 주세요.";}};
   }
