@@ -1,9 +1,17 @@
 // Voice Library: authenticated local engine only; no model download in browser.
 const activeStates=new Set(['queued','downloading','installing','probing','committing','cancelling']);
 const labels={queued:'설치 준비',downloading:'다운로드 중',installing:'모델 설치 중',probing:'한국어 가창 검증 중',committing:'설치 정보 저장 중',cancelling:'취소 처리 중',installed:'설치 완료',failed:'설치 실패',cancelled:'설치 취소됨'};
-const errors={DISK_FULL:'저장 공간이 부족합니다.',DIGEST_MISMATCH:'파일 무결성 검증에 실패했습니다.',SIZE_MISMATCH:'다운로드 파일 크기가 다릅니다.',NETWORK_ERROR:'네트워크 연결을 확인해 주세요.',DOWNLOAD_FAILED:'다운로드에 실패했습니다. 다시 시도해 주세요.',SOURCE_UNAVAILABLE:'공식 다운로드 서버에 연결할 수 없습니다.',SOURCE_NOT_AUTHORIZED:'공식 공급 경로가 준비되지 않았습니다.',TERMS_REQUIRED:'현재 이용약관에 동의해 주세요.',NATIVE_INSTALL_OR_PROBE_FAILED:'설치 또는 한국어 가창 검증에 실패했습니다.',EXISTING_DATA_CONFLICT:'기존 모델 파일과 충돌합니다. 기존 파일은 보존됩니다.',INSTALL_BUSY:'다른 모델을 설치하고 있습니다.',RENDER_BUSY:'가창 작업을 마친 후 설치해 주세요.',CANCELLED:'설치가 취소되었습니다.',REGISTERED_BANK_MISSING:'등록된 모델 파일을 찾을 수 없습니다.',REGISTRY_CHANGED:'다른 작업에서 모델 정보가 변경되었습니다.',NOT_CANCELLABLE:'현재 단계는 취소할 수 없습니다.',UNKNOWN_JOB:'이전 설치 작업을 찾을 수 없습니다. 새로고침해 주세요.',INSTALL_FAILED:'설치에 실패했습니다.'};
+const errors={DISK_FULL:'설치 대상 볼륨의 가용 공간이 부족합니다.',STORAGE_CHECK_FAILED:'설치 대상 볼륨의 가용 공간을 확인하지 못했습니다. 저장 공간 부족으로 판정하지 않았습니다.',DIGEST_MISMATCH:'파일 무결성 검증에 실패했습니다.',SIZE_MISMATCH:'다운로드 파일 크기가 다릅니다.',NETWORK_ERROR:'네트워크 연결을 확인해 주세요.',DOWNLOAD_FAILED:'다운로드에 실패했습니다. 다시 시도해 주세요.',SOURCE_UNAVAILABLE:'공식 다운로드 서버에 연결할 수 없습니다.',SOURCE_NOT_AUTHORIZED:'공식 공급 경로가 준비되지 않았습니다.',TERMS_REQUIRED:'현재 이용약관에 동의해 주세요.',NATIVE_INSTALL_OR_PROBE_FAILED:'설치 또는 한국어 가창 검증에 실패했습니다.',EXISTING_DATA_CONFLICT:'기존 모델 파일과 충돌합니다. 기존 파일은 보존됩니다.',INSTALL_BUSY:'다른 모델을 설치하고 있습니다.',RENDER_BUSY:'가창 작업을 마친 후 설치해 주세요.',CANCELLED:'설치가 취소되었습니다.',REGISTERED_BANK_MISSING:'등록된 모델 파일을 찾을 수 없습니다.',REGISTRY_CHANGED:'다른 작업에서 모델 정보가 변경되었습니다.',NOT_CANCELLABLE:'현재 단계는 취소할 수 없습니다.',UNKNOWN_JOB:'이전 설치 작업을 찾을 수 없습니다. 새로고침해 주세요.',INSTALL_FAILED:'설치에 실패했습니다.'};
 const describe=code=>errors[code]||'로컬 엔진 연결 또는 설치 상태를 확인해 주세요.';
 const mb=n=>(n/1000000).toFixed(1)+' MB';
+const gib=n=>(n/1024**3).toFixed(2)+' GiB';
+const byteCount=n=>Number.isSafeInteger(n)&&n>=0;
+function validStorage(s){return s&&['sufficient','insufficient','unknown'].includes(s.state)&&byteCount(s.archiveBytes)&&byteCount(s.reserveBytes)&&byteCount(s.requiredBytes)&&s.requiredBytes===s.archiveBytes+s.reserveBytes&&(s.state==='unknown'?s.availableBytes===null&&s.shortfallBytes===null:byteCount(s.availableBytes)&&byteCount(s.shortfallBytes)&&s.shortfallBytes===Math.max(0,s.requiredBytes-s.availableBytes)&&s.state===(s.shortfallBytes?'insufficient':'sufficient'));}
+function storageText(s){
+ if(!validStorage(s))return '설치 공간 정보 미확인 · 설치 시작 시 다시 검사합니다.';
+ const base='설치 대상 볼륨 · 필요 '+gib(s.requiredBytes)+' (다운로드 '+gib(s.archiveBytes)+' + 임시 작업 여유 '+gib(s.reserveBytes)+')';
+ return base+(s.state==='unknown'?' · 가용 공간 확인 불가':' · 검사 당시 가용 '+gib(s.availableBytes)+(s.shortfallBytes?' · 부족 '+gib(s.shortfallBytes):' · 공간 충족'));
+}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function validModel(m){return m&&typeof m.id==='string'&&m.id.length<=120&&/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(m.id)&&typeof m.label==='string'&&typeof m.credit==='string'&&['여성','남성','기타'].includes(m.gender)&&typeof m.termsRevision==='string'&&typeof m.termsUrl==='string'&&/^https:\/\/[^ ]+$/.test(m.termsUrl)&&Number.isSafeInteger(m.bytes)&&m.bytes>=0&&typeof m.installed==='boolean'&&['available','awaiting-source-authorization'].includes(m.availability);}
 function validJob(j){return j===null||j&&typeof j.jobId==='string'&&typeof j.modelId==='string'&&Object.hasOwn(labels,j.state)&&Number.isSafeInteger(j.received)&&Number.isSafeInteger(j.total)&&j.received>=0&&j.total>=0&&j.received<=j.total;}
@@ -29,7 +37,7 @@ export function mountVoiceLibrary({host,request,isLocked,onBusy,onInstalled,onSe
   for(const m of models.filter(m=>filter==='all'||m.gender===filter)){
    const card=el('article','voice-library-card');card.dataset.voiceId=m.id;
    const info=el('div','voice-library-info'),gender=el('span','voice-library-gender',m.gender),title=el('h4','',m.label),meta=el('p','',m.credit+(m.bytes?' · '+mb(m.bytes):'')),tag=el('span','voice-library-tag',m.installed?'설치됨':m.availability==='available'?'설치 가능':'준비 중');
-   tag.dataset.state=m.installed?'installed':m.availability;info.append(gender,title,meta,tag);card.append(info);
+   tag.dataset.state=m.installed?'installed':m.availability;info.append(gender,title,meta,tag);if(!m.installed&&m.availability==='available')info.append(el('p','voice-library-storage',storageText(m.storage)));card.append(info);
    const a=el('a','voice-library-terms','이용약관 ↗');a.href=m.termsUrl;a.target='_blank';a.rel='noopener noreferrer';card.append(a);
    if(m.installed){const use=el('button','','사용');use.type='button';use.dataset.libraryUse=m.id;use.onclick=()=>{if(!busy()&&!isLocked())void onSelect(m);};card.append(use);}
    else if(m.availability==='available'){
@@ -47,7 +55,7 @@ export function mountVoiceLibrary({host,request,isLocked,onBusy,onInstalled,onSe
   const confirm=el('button','','동의하고 설치');confirm.type='button';confirm.dataset.libraryConfirm='';confirm.disabled=true;
   const dismiss=el('button','voice-library-secondary','취소');dismiss.type='button';dismiss.onclick=()=>{panel.remove();consent=null;};
   check.onchange=sync;confirm.onclick=()=>{if(!check.checked||busy()||isLocked()||!connected)return;panel.remove();consent=null;void action('/install',{modelId:m.id,termsRevision:m.termsRevision,accepted:true});};
-  panel.append(el('p','',m.label+' · '+mb(m.bytes)+' · 로컬 저장'),label,confirm,dismiss);card.append(panel);check.focus();sync();
+  panel.append(el('p','',m.label+' · '+mb(m.bytes)+' · 로컬 저장'),el('p','voice-library-storage',storageText(m.storage)),label,confirm,dismiss);card.append(panel);check.focus();sync();
  }
  async function json(route,body){
   const response=await request(route,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
@@ -62,7 +70,7 @@ export function mountVoiceLibrary({host,request,isLocked,onBusy,onInstalled,onSe
   q('[data-library-job-state]').textContent=labels[job.state];
   const p=q('[data-library-progress]');if(job.state==='downloading'||job.state==='installed'||job.state==='failed'||job.state==='cancelled')p.value=job.total?Math.floor(100*job.received/job.total):0;else p.removeAttribute('value');
   q('[data-library-bytes]').textContent=mb(job.received)+' / '+mb(job.total)+(job.attempt>1?' · 재시도 '+job.attempt+'회차':'');
-  q('[data-library-error]').textContent=job.state==='failed'?describe(job.error):'';
+  q('[data-library-error]').textContent=job.state==='failed'?describe(job.error)+(['DISK_FULL','STORAGE_CHECK_FAILED'].includes(job.error)?' '+storageText(job.storage)+' · Finder의 전체 여유 공간과 다를 수 있습니다. 공간 확보 후 다시 시도하세요.':''):'';
   q('[data-library-cancel]').hidden=!activeStates.has(job.state)||['committing','cancelling'].includes(job.state);
   q('[data-library-retry]').hidden=!['failed','cancelled'].includes(job.state);
   sync();
