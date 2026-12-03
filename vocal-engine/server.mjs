@@ -23,7 +23,7 @@ for(const m of config.voices||[]){
  if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['pitch','tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
  allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,noteEditVersion:1,phonemizer:m.phonemizer??'korean-legacy',...(typeof m.catalogId==='string'&&/^[a-z0-9-]{1,120}$/.test(m.catalogId)?{catalogId:m.catalogId}:{})});
 }return allowed;}
-let rendering=false,installer=null;
+let rendering=false,installer=null,closing=false;
 const auth=(value)=>{const a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);return a.length===b.length&&timingSafeEqual(a,b);};
 const upstream=(path,options={})=>fetch(new URL(path,backend),{...options,headers:{'X-Api-Key':backendKey,...options.headers},redirect:'error',signal:AbortSignal.timeout(path.includes('render')?570000:8000)});
 let voiceDiscovery=null;
@@ -67,6 +67,7 @@ async function renderNative(ustx,plan){
 const server=http.createServer(async(req,res)=>{
  const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};
  if(req.headers.host!==('127.0.0.1:'+port)||req.headers.origin!==origin){json(403,{error:'Origin denied'});return;}
+ if(closing){json(503,{error:'Engine stopping'});return;}
  res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;}
  if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer});return;}
@@ -84,6 +85,7 @@ const server=http.createServer(async(req,res)=>{
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'JSON_REQUIRED'});return;}
    const x=await body(req);
+   if(closing){json(503,{error:'Engine stopping'});return;}
    // A render can begin while the request body is streaming.
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
    if(req.url!=='/install'&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
@@ -101,4 +103,8 @@ const server=http.createServer(async(req,res)=>{
  json(404,{error:'Not found'});
  }catch(e){if(e instanceof InstallError){json(e.status,{error:e.code});return;}console.error('Vocal engine:',e.message);if(!res.headersSent)json(422,{error:'Vocal engine request failed'});else res.end();}
 });
-server.requestTimeout=30000;server.headersTimeout=10000;server.listen(port,'127.0.0.1',()=>console.log('J-WOO vocal bridge on loopback port '+port));
+server.requestTimeout=30000;server.headersTimeout=10000;
+await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
+console.log('J-WOO vocal bridge on loopback port '+port);
+export function bridgeBusy(){return rendering||pairBusy||!!installer?.busy();}
+export async function stopBridge(){if(closing||bridgeBusy())return false;closing=true;await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));return true;}

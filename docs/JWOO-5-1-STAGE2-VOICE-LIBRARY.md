@@ -8,3 +8,6 @@ Scope: real browser UI connected to Stage 1 authenticated local API; no producti
 - Completion pending exact source automated regression and new browser acceptance; no new release.
 
 - Follow-up: preserve current selections and edits on managed dialog reopen, use exact catalogId plus gender from registered model rather than display-name matching, block project operations while installing, guard stale selection requests. Existing legacy models remain supported; catalogId is optional. New code requires exact source CI.
+
+## Closure — 2026-12-03
+Tested commit 77ac2d44bb460e405a01a3b5661e3e1f43bfc10e: all eight workflows PASS. Voice Library browser job 144029411610 PASS_STAGE2_VOICE_LIBRARY_UI, all consent/filter/progress/cancel/retry/reopen/reload/model refresh/lost-response/disconnect/legacy gates true (synthetic API). macOS ARM initially official HTTP 429; only failed job rerun, run 47041118177 attempt 2 success (ARM 144034124011), actual managed install and real male/female WAV. STAGE2_COMPLETE / STAGE3_GO. No release authorization.

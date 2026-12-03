@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -31,6 +31,7 @@ jobs:
           JWOO_STAGE0_PACKAGE_POC: '1'
           JWOO_STAGE0_MALE_COMPAT_POC: '1'
           JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: jwoo-vocal-preview-win-x64

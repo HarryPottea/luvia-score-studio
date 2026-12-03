@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$CI" = true && "$JWOO_STAGE3_PACKAGE_TEST" = 1 && "$RUNNER_ENVIRONMENT" = github-hosted ]] || exit 1
+STAGE="$1"; OUT="$2"; RID="$3"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(mktemp -d "$RUNNER_TEMP/jwoo-stage3.XXXXXXXX")"; ROOT="$(cd "$ROOT" && pwd -P)"
+MOUNT="$ROOT/mount"; mounted=0
+trap 'if [[ "$mounted" = 1 ]]; then hdiutil detach "$MOUNT" >/dev/null || exit 1; fi; rm -rf "$ROOT"' EXIT
+APP="$ROOT/image/J-WOO Vocal Engine.app"; PAYLOAD="$APP/Contents/Helpers/JwooPayload"
+mkdir -p "$PAYLOAD" "$APP/Contents/MacOS" "$MOUNT" "$ROOT/installed"
+for part in engine runtime src licenses vocal-engine package.json; do ditto "$STAGE/$part" "$PAYLOAD/$part"; done
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.jwoo.vocal-engine.51</string>
+<key>CFBundleName</key><string>J-WOO Vocal Engine</string>
+<key>CFBundleExecutable</key><string>JwooLauncher</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>51</string>
+<key>CFBundleShortVersionString</key><string>5.1</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+plutil -lint "$APP/Contents/Info.plist"
+xcrun swiftc "$HERE/DesktopLauncher.swift" -o "$APP/Contents/MacOS/JwooLauncher"
+ln -s /Applications "$ROOT/image/Applications"
+DMG="$OUT/J-WOO-5.1-Setup-$RID-candidate.dmg"
+ok=0
+for attempt in 1 2 3; do
+ rm -f "$ROOT/package.dmg"
+ if hdiutil create -volname "J-WOO Vocal Engine 5.1" -srcfolder "$ROOT/image" -format UDZO "$ROOT/package.dmg" && hdiutil verify "$ROOT/package.dmg"; then ok=1; break; fi
+ if [[ "$attempt" != 3 ]]; then sleep 3; fi
+done
+[[ "$ok" = 1 ]]
+hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT" "$ROOT/package.dmg"; mounted=1
+INSTALLED="$ROOT/installed/J-WOO Vocal Engine.app"
+ditto "$MOUNT/J-WOO Vocal Engine.app" "$INSTALLED"
+[[ -L "$MOUNT/Applications" && "$(readlink "$MOUNT/Applications")" = /Applications ]]
+hdiutil detach "$MOUNT"; mounted=0
+diff -qr "$APP" "$INSTALLED"
+export JWOO_STAGE3_TEST_ROOT="$ROOT"
+"$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe
+grep -q PASS_STAGE3_INSTALLED_MANAGED_BRIDGE "$ROOT/probe-result.json"
+printf 'keep me' > "$ROOT/profile/user-owned.txt"
+before="$(shasum -a 256 "$ROOT/profile/bridge.key")"
+"$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe
+[[ "$(shasum -a 256 "$ROOT/profile/bridge.key")" = "$before" ]]
+rm -rf "$INSTALLED"
+[[ ! -e "$INSTALLED" && "$(cat "$ROOT/profile/user-owned.txt")" = 'keep me' && "$(shasum -a 256 "$ROOT/profile/bridge.key")" = "$before" ]]
+mv "$ROOT/package.dmg" "$DMG"
+shasum -a 256 "$DMG" > "$DMG.sha256"
+echo "PASS_STAGE3_MAC_INSTALLER rid=$RID installedLaunch=true auth=true catalog=true restart=true profilePreserved=true releaseAuthorized=false"

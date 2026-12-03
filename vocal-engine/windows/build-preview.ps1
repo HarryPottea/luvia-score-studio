@@ -30,7 +30,7 @@ try {
   Copy-Item $license "$stage\licenses\Node-LICENSE.txt"
   Copy-Item "$work\OpenUtau\LICENSE.txt" "$stage\licenses\OpenUtau-LICENSE.txt"
   Copy-Item "$root\src\vocal-core.js" "$stage\src\"
-  Copy-Item "$root\vocal-engine\server.mjs","$root\vocal-engine\wav-gate.mjs","$root\vocal-engine\install-manager.mjs","$root\vocal-engine\voice-catalog.mjs" "$stage\vocal-engine\"
+  Copy-Item "$root\vocal-engine\server.mjs","$root\vocal-engine\wav-gate.mjs","$root\vocal-engine\install-manager.mjs","$root\vocal-engine\voice-catalog.mjs","$root\vocal-engine\desktop-entry.mjs" "$stage\vocal-engine\"
   & "$stage\runtime\node.exe" --check "$stage\vocal-engine\wav-gate.mjs"; Check
   Copy-Item "$root\vocal-engine\windows\setup.mjs","$root\vocal-engine\windows\Install.ps1","$root\vocal-engine\windows\Install.cmd","$root\vocal-engine\windows\Add-Voice.ps1","$root\vocal-engine\windows\Add-Voice.cmd","$root\vocal-engine\voice-import.mjs" "$stage\"
   '{"type":"module"}' | Set-Content "$stage\package.json" -Encoding ascii
@@ -53,6 +53,9 @@ try {
   }
   if ($env:JWOO_STAGE0_PACKAGE_POC -eq '1') {
     & "$root\vocal-engine\stage0-package-windows.ps1" -Stage $stage
+  }
+  if ($env:JWOO_STAGE3_PACKAGE_TEST -eq '1') {
+    & "$root\vocal-engine\stage3-package-windows.ps1" -Stage $stage -Out $out
   }
   Compress-Archive -Path "$stage\*" -DestinationPath "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Force
   (Get-FileHash "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Algorithm SHA256).Hash | Set-Content "$out\J-WOO-Vocal-Engine-win-x64-preview.zip.sha256"
