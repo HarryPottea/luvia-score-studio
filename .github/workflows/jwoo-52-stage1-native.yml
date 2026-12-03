@@ -1,7 +1,7 @@
-name: J-WOO 5.2 stage 1 native acceptance
+name: J-WOO 5.2 stage 1 CPU-only native acceptance
 on:
   push:
-    branches: [feature/jwoo-5-2-stage1-storage-20261203]
+    branches: [feature/jwoo-5-2-stage1-cpu-compact-20261203]
     paths: ['vocal-engine/**', '.github/workflows/jwoo-52-stage1-native.yml']
   workflow_dispatch:
 permissions:
@@ -29,6 +29,8 @@ jobs:
         env:
           JWOO_STAGE1_REAL_INSTALL: '1'
           JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE0_MALE_COMPAT_POC: '1'
           JWOO_STAGE3_PACKAGE_TEST: '1'
       - uses: actions/upload-artifact@v4
         with:
@@ -57,6 +59,8 @@ jobs:
         env:
           JWOO_STAGE1_REAL_INSTALL: '1'
           JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE0_MALE_COMPAT_POC: '1'
           JWOO_STAGE3_PACKAGE_TEST: '1'
       - uses: actions/upload-artifact@v4
         with:
