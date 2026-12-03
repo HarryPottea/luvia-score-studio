@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(mktemp -d "$RUNNER_TEMP/jwoo-stage3.XXXXXXXX")"; ROOT="$(cd "$ROOT" && pwd -P)"
 MOUNT="$ROOT/mount"; mounted=0
 trap 'if [[ "$mounted" = 1 ]]; then hdiutil detach "$MOUNT" >/dev/null || exit 1; fi; rm -rf "$ROOT"' EXIT
-APP="$ROOT/image/J-WOO Vocal Engine.app"; PAYLOAD="$APP/Contents/Helpers/JwooPayload"
+APP="$ROOT/image/J-WOO Vocal Engine.app"; PAYLOAD="$APP/Contents/Resources/JwooPayload"
 mkdir -p "$PAYLOAD" "$APP/Contents/MacOS" "$MOUNT" "$ROOT/installed"
 for part in engine runtime src licenses vocal-engine package.json; do ditto "$STAGE/$part" "$PAYLOAD/$part"; done
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -26,21 +26,35 @@ PLIST
 plutil -lint "$APP/Contents/Info.plist"
 xcrun swiftc "$HERE/DesktopLauncher.swift" -o "$APP/Contents/MacOS/JwooLauncher"
 PRIVATE_MAC="${JWOO_STAGE1_PRIVATE_MAC:-0}"
-if [[ "$PRIVATE_MAC" = 1 ]]; then
- # Private-use ad hoc signatures: no Apple identity, timestamp, or notarization.
- # Preserve already-valid nested signatures; sign invalid/unsigned Mach-O files
- # individually. No Gatekeeper override, quarantine removal, or system settings.
+# The standalone .NET/Node payload has mixed runtime code and resources with
+# mandatory relative paths. For private-use builds seal it as Resources rather
+# than treating its directories as nested bundles in Helpers. Independently
+# verify every actual Mach-O; the outer resource seal covers all payload bytes.
+# Commercial distribution needs separate bundle-layout/notarization review.
+verify_runtime_code(){
+ local base="$1" mode="$2" f kind count=0
+ local listing="$ROOT/runtime-files.list"
+ find "$base" -type f -print0 > "$listing"
  while IFS= read -r -d '' f; do
-  if file -b "$f" | grep -q 'Mach-O'; then
-   if ! codesign --verify --strict "$f" >/dev/null 2>&1; then
-    codesign --force --sign - --timestamp=none "$f"
-   fi
-   codesign --verify --strict "$f"
+  kind="$(file -b "$f")"
+  if [[ "$kind" != *Mach-O* ]]; then continue; fi
+  if [[ "$mode" = sign ]] && ! codesign --verify --strict "$f" >/dev/null 2>&1; then
+   codesign --force --sign - --timestamp=none "$f"
   fi
- done < <(find "$PAYLOAD" -type f -print0)
+  codesign --verify --strict "$f"
+  count=$((count+1))
+ done < "$listing"
+ [[ "$count" -ge 2 ]]
+ codesign --verify --strict "$base/runtime/node"
+ codesign --verify --strict "$base/engine/JwooRender"
+ echo "PASS_JWOO_RUNTIME_CODE mode=$mode count=$count"
+}
+if [[ "$PRIVATE_MAC" = 1 ]]; then
+ verify_runtime_code "$PAYLOAD" sign
  codesign --force --sign - --timestamp=none "$APP"
  codesign --verify --deep --strict "$APP"
- codesign -dvv "$APP" 2>&1 | grep -q 'Signature=adhoc'
+ signature_details="$(codesign -dvv "$APP" 2>&1)"
+ [[ "$signature_details" = *Signature=adhoc* ]]
  echo 'PASS_JWOO_PRIVATE_MAC_ADHOC_BUILD notarized=false gatekeeperApproval=NOT_TESTED'
 fi
 ln -s /Applications "$ROOT/image/Applications"
@@ -60,13 +74,21 @@ hdiutil detach "$MOUNT"; mounted=0
 diff -qr "$APP" "$INSTALLED"
 if [[ "$PRIVATE_MAC" = 1 ]]; then
  codesign --verify --deep --strict "$INSTALLED"
+ verify_runtime_code "$INSTALLED/Contents/Resources/JwooPayload" verify
  # Verify a copied, deliberately altered sealed resource fails the signature.
  TAMPER="$ROOT/tamper.app"; ditto "$INSTALLED" "$TAMPER"
- printf '\n' >> "$TAMPER/Contents/Helpers/JwooPayload/package.json"
+ printf '\n' >> "$TAMPER/Contents/Resources/JwooPayload/package.json"
  if codesign --verify --deep --strict "$TAMPER" >/dev/null 2>&1; then
   echo 'Private bundle tamper gate failed' >&2; exit 1
  fi
- echo 'PASS_JWOO_PRIVATE_MAC_TAMPER_GATE installedSignature=true tamperedRejected=true notarized=false'
+ # Test a separate license resource; no resource is excluded from sealing.
+ rm -rf "$TAMPER"; ditto "$INSTALLED" "$TAMPER"
+ printf '\\n' >> "$TAMPER/Contents/Resources/JwooPayload/licenses/OpenUtau-LICENSE.txt"
+ if codesign --verify --deep --strict "$TAMPER" >/dev/null 2>&1; then
+  echo 'Private license tamper gate failed' >&2; exit 1
+ fi
+ rm -rf "$TAMPER"
+ echo 'PASS_JWOO_PRIVATE_MAC_TAMPER_GATE installedSignature=true tamperedRejected=true licenseTamperedRejected=true notarized=false'
 fi
 export JWOO_STAGE3_TEST_ROOT="$ROOT" JWOO_STAGE5_E2E=1
 probe(){ if "$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe; then return 0; fi; if [[ -f "$ROOT/probe-failure.json" ]]; then printf "JWOO_CI_DIAG "; cat "$ROOT/probe-failure.json"; printf "\n"; fi; return 1; }
@@ -74,7 +96,7 @@ probe
 grep -q PASS_STAGE3_INSTALLED_MANAGED_BRIDGE "$ROOT/probe-result.json"
 printf 'keep me' > "$ROOT/profile/user-owned.txt"
 before="$(shasum -a 256 "$ROOT/profile/bridge.key")"
-"$STAGE/runtime/node" "$HERE/stage5-update-fixture.mjs" "$INSTALLED/Contents/Helpers/JwooPayload" "$ROOT" --ci-signed-fallback
+"$STAGE/runtime/node" "$HERE/stage5-update-fixture.mjs" "$INSTALLED/Contents/Resources/JwooPayload" "$ROOT" --ci-signed-fallback
 export JWOO_STAGE5_UPDATE_TEST=1
 probe
 unset JWOO_STAGE5_UPDATE_TEST
