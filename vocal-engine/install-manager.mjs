@@ -90,7 +90,7 @@ export function nativeInstaller(renderer){
   await call(['render',input,output],550000);
   const s=await lstat(output);if(!s.isFile()||s.size>160*1024*1024)fail('INVALID_PROBE_WAV');
   const wav=validateRenderedWav(await readFile(output),secondsAt(plan,1920),secondsAt(plan,1920));
-  return {id:v.id,label:v.name,expressions:(v.expressions||[]).filter(x=>['pitch','tenc','brec','pexp','vibrato'].includes(x)),probeSha256:digest(wav)};
+  return {id:v.id,label:v.name,expressions:(v.expressions||[]).filter(x=>['pitch','tenc','brec','pexp','vibrato'].includes(x)),probeSha256:digest(wav),releasedArchiveBytes:archives.reduce((n,a)=>n+a.asset.bytes,0)};
  };
 }
 export async function createInstallManager({data,registry,renderer,catalog=VOICE_CATALOG,fetcher=fetch,installNative,freeSpace=statfs,notify=()=>{}}){
@@ -166,7 +166,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    await publish(path.join(profile,rel),to);
    latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:voice.sha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
    await atomicRegistry(registry,latest);committed=true;
-   finish('installed',{received:current.total,alreadyInstalled:false});
+   finish('installed',{received:current.total,alreadyInstalled:false,...(result.releasedArchiveBytes===current.total?{releasedArchiveBytes:result.releasedArchiveBytes}:{})});
    try{notify();}catch{}
   }catch(e){
    // Do not delete previously present data or an ambiguous published bank.
