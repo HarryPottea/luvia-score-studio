@@ -1,0 +1,39 @@
+name: J-WOO Windows vocal engine preview
+on:
+  pull_request:
+    branches: [main]
+    paths: ['vocal-engine/**','src/vocal-core.js','.github/workflows/vocal-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node --check vocal-engine/server.mjs; node --check vocal-engine/windows/setup.mjs; node --check vocal-engine/voice-import.mjs; node --test tests/vocal-core.test.mjs tests/vocal-wav-gate.test.mjs
+      - name: Install pinned NSIS compiler on disposable CI runner
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS toolchain install failed' }
+      - run: ./vocal-engine/windows/build-preview.ps1
+        shell: pwsh
+        env:
+          JWOO_STAGE0_V17_POC: '1'
+          JWOO_STAGE0_PACKAGE_POC: '1'
+          JWOO_STAGE0_MALE_COMPAT_POC: '1'
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jwoo-vocal-preview-win-x64
+          path: artifacts/vocal-windows/
+          if-no-files-found: error

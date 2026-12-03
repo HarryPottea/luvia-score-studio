@@ -464,7 +464,7 @@ export function mountStudioV4({state,v3,openScore,setMessage,renderScore}){
     if(state.doc&&!confirm('새 악보를 만들면 현재 작업 화면이 교체됩니다. 먼저 MusicXML 파일로 저장했는지 확인해 주세요. 계속할까요?'))return;
     try{
       const xml=createBlankScore({title:$('v4-new-title').value,template:$('v4-new-template').value,measures:Number($('v4-new-measures').value)});
-      const ok=await openScore(xml,($('v4-new-title').value.trim()||'새 악보')+'.musicxml');
+      const ok=await openScore(xml,($('v4-new-title').value.trim()||'새 악보')+'.musicxml',{initializeLayout:true});
       if(ok){setMessage('새 악보 생성 완료 · 쉼표를 선택해 4.0 음표 삽입 기능으로 작곡을 시작하세요.');}
     }catch(error){setMessage('새 악보 생성 실패: '+error.message,true);}
   });
