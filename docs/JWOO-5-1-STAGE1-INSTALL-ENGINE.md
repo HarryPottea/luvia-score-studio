@@ -7,3 +7,6 @@ Scope: actual engine and authenticated API, not Stage 2 Voice Library UI or Stag
 - Tests: synthetic provider and failure injection; real authenticated API download, install, probe, render, duplicate/no-overwrite, restart discovery on Windows, Intel Mac, Apple Silicon. Completion only after exact source CI passes. Male actual render already verified Stage 0; release source dependency unchanged. No claims of audible pronunciation or real device acceptance.
 
 - Follow-up review: recheck render activity after streaming API request bodies to prevent install/render race, retain cancelling state during asynchronous progress, check cancellation before duplicate fast-path completion, and require test cancellation after actual bytes entered the download pipeline. No new feature scope.
+
+## Closure — 2026-12-03
+Tested commit 1d1d4c34600c1bb9a5458affe540dc112670ad71: all eight workflows passed, 455/455 score tests (144012179725), actual authenticated official 451343533-byte download, native install, WAV 185052 bytes, duplicate and restart checks passed Windows 144012179184, macOS ARM 144012179073 and Intel 144012179558. Synthetic male/dependency failure/retry contract PASS; no claim of authorized male automatic source. STAGE1_COMPLETE / STAGE2_GO under agreed technical scope. Release and physical acceptance remain separate.

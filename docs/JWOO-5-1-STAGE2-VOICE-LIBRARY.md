@@ -1,0 +1,8 @@
+# J-WOO 5.1 Stage 2 — Voice Library
+Scope: real browser UI connected to Stage 1 authenticated local API; no production deployment. Actual native installer and service integration are Stage 3/4.
+- Managed capability detection from /health; existing legacy engine remains compatible. Local authorization uses existing pairing UI, no mandatory manual key.
+- In-dialog editorial ivory catalog: gender filters, installed and available states, unavailable male candidate; official terms link and explicit consent before POST /install. No arbitrary URL or browser model download.
+- Poll authoritative job state; bytes/percentage and actual install/probe/commit states; cancellation/retry, failed and unknown state. No silent retry of an ambiguous POST. Closing leaves native job active and stops polling; reopening/reload refresh from engine. Disconnect clears local catalog state.
+- Refresh /voices after installed; select real discovered model, never manufacture a singer. Block single/ensemble render during install/uncertain state, preserve existing score and selection where possible. Authentication stays on the existing loopback boundary.
+- Browser CI synthetic API test covering pairing, consent, filter, unavailable male, progress, cancel, failure/retry, close/reopen, reload, lost response, disconnect, legacy compatibility; Stage 1 actual native API evidence remains separate. Final real user device and actual native consent deferred to Stage 5. Male authorized distribution and release signing unchanged.
+- Completion pending exact source automated regression and new browser acceptance; no new release.
