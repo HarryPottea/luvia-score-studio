@@ -24,6 +24,7 @@ try {
     dotnet publish "$root\vocal-engine\native\JwooRender.csproj" -c Release -r win-x64 --self-contained true --no-restore "-p:OpenUtauRoot=$work\OpenUtau" -m:1 -o "$stage\engine"; Check
   } finally { Pop-Location }
   $node = (Get-Command node.exe).Source
+  if ($env:JWOO_STAGE1_PACKAGE_COMPACT -eq '1') { & $node "$root\vocal-engine\stage1-package-size.mjs" $work; Check }
   Copy-Item $node "$stage\runtime\node.exe"
   $license = Join-Path (Split-Path $node) 'LICENSE'
   if (!(Test-Path $license)) { throw 'Node license missing' }
