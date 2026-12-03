@@ -1,7 +1,7 @@
 name: J-WOO 5.2 stage 1 candidate
 on:
   push:
-    branches: [feature/jwoo-5-2-stage1-storage-20261203]
+    branches: [feature/jwoo-5-2-stage1-storage-20261203, feature/jwoo-5-2-stage1-cpu-compact-20261203]
   pull_request:
     branches: [poc/jwoo-5-1-ux-feasibility-20261201]
   workflow_dispatch:
