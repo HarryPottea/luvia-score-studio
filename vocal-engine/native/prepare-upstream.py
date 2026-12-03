@@ -1,5 +1,5 @@
 from pathlib import Path
-import sys,re
+import sys,re,os
 root=Path(sys.argv[1])
 p=root/"OpenUtau.Core/Util/PathManager.cs"
 s=p.read_text(encoding="utf-8-sig")
@@ -92,3 +92,31 @@ if len(sys.argv)>2:
         s=s.replace(old,'if (!OS.IsMacOS() || RuntimeInformation.ProcessArchitecture == Architecture.X64) {')
         p.write_text(s,encoding="utf-8")
         print("JWOO_INTEL_CPU_ORT_PIN=1.23.2")
+
+# Stage 1 opt-in compact CPU-only profile. The renderer already fixes CPU
+# preferences; do not register unused GPU providers or change the CPU version.
+# This is a build candidate, not an in-place edit to installed runtimes.
+if os.environ.get("JWOO_STAGE1_CPU_COMPACT")=="1":
+    rid=sys.argv[2] if len(sys.argv)>2 else ("win-x64" if sys.platform=="win32" else "")
+    if rid not in ("win-x64","osx-arm64","osx-x64"):
+        raise RuntimeError("Unsupported compact CPU target")
+    p=root/"OpenUtau.Core/OpenUtau.Core.csproj"
+    s=p.read_text(encoding="utf-8-sig")
+    if rid=="win-x64":
+        old='<PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" />'
+        assert s.count(old)==1
+        s=s.replace(old,'<PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.23.0]" />')
+    elif rid=="osx-arm64":
+        old='<PackageReference Include="Microsoft.ML.OnnxRuntime.EP.WebGpu" Version="0.4.0" />'
+        assert s.count(old)==1
+        s=s.replace(old,'')
+    # Intel already excludes WebGPU in the existing pinned compatibility patch.
+    p.write_text(s,encoding="utf-8")
+    p=root/"OpenUtau.Core/Util/Onnx.cs"
+    s=p.read_text(encoding="utf-8-sig")
+    start=s.index("        private static string getRunner() {")
+    end=s.index("        /// <summary>",start)
+    assert s[start:end].count('return runner;')==1
+    s=s[:start]+'        private static string getRunner() { return "CPU"; }\n\n'+s[end:]
+    p.write_text(s,encoding="utf-8")
+    print("JWOO_STAGE1_CPU_ONLY_PROFILE="+rid)
