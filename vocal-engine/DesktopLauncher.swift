@@ -3,7 +3,7 @@ import AppKit
 import ServiceManagement
 let site=URL(string:"https://j-woo.production-cew.com/")!
 func task(_ probe:Bool)->Process {
- let p=Process(),root=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/JwooPayload")
+ let p=Process(),root=Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/JwooPayload")
  p.executableURL=root.appendingPathComponent("runtime/node")
  p.arguments=[root.appendingPathComponent("vocal-engine/desktop-bootstrap.mjs").path]+(probe ? ["--ci-package-probe"] : [])
  p.currentDirectoryURL=root
