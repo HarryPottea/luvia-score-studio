@@ -49,7 +49,7 @@ cp "$WORK/OpenUtau/LICENSE.txt" "$STAGE/licenses/OpenUtau-LICENSE.txt"
 # Preserve native dependency license/notice files available from restored packages.
 find "$HOME/.nuget/packages" -type f \( -iname 'license*' -o -iname 'notice*' \) -size -2M -print0 | while IFS= read -r -d '' f; do rel="${f#"$HOME/.nuget/packages/"}"; mkdir -p "$STAGE/licenses/nuget/$(dirname "$rel")"; cp "$f" "$STAGE/licenses/nuget/$rel"; done
 cp "$ROOT/src/vocal-core.js" "$STAGE/src/"
-cp "$ROOT/vocal-engine/server.mjs" "$ROOT/vocal-engine/wav-gate.mjs" "$STAGE/vocal-engine/"
+cp "$ROOT/vocal-engine/server.mjs" "$ROOT/vocal-engine/wav-gate.mjs" "$ROOT/vocal-engine/install-manager.mjs" "$ROOT/vocal-engine/voice-catalog.mjs" "$STAGE/vocal-engine/"
 printf '{"type":"module"}\n' > "$STAGE/package.json"
 "$STAGE/runtime/node" --check "$STAGE/vocal-engine/server.mjs"
 "$STAGE/runtime/node" --check "$STAGE/vocal-engine/wav-gate.mjs"
@@ -95,6 +95,9 @@ if [[ "$RID" = osx-x64 && "${JWOO_STAGE0_MALE_COMPAT_POC:-0}" = 1 ]]; then
   python3 "$ROOT/vocal-engine/fetch-test-vocoder.py" "$WORK/vocoder"
   "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip" "$WORK/vocoder"
   echo 'PASS_STAGE0_MALE_INTEL_COMPATIBILITY_ONLY'
+fi
+if [[ "${JWOO_STAGE1_REAL_INSTALL:-0}" = 1 ]]; then
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/stage1-real-install.mjs" "$STAGE/engine/JwooRender" --ci-stage1-managed-install
 fi
 # Unsigned internal test artifact, NOT public release or automatic installation.
 # Do not publish an incomplete image. Retry only transient image creation

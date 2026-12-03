@@ -30,7 +30,7 @@ try {
   Copy-Item $license "$stage\licenses\Node-LICENSE.txt"
   Copy-Item "$work\OpenUtau\LICENSE.txt" "$stage\licenses\OpenUtau-LICENSE.txt"
   Copy-Item "$root\src\vocal-core.js" "$stage\src\"
-  Copy-Item "$root\vocal-engine\server.mjs","$root\vocal-engine\wav-gate.mjs" "$stage\vocal-engine\"
+  Copy-Item "$root\vocal-engine\server.mjs","$root\vocal-engine\wav-gate.mjs","$root\vocal-engine\install-manager.mjs","$root\vocal-engine\voice-catalog.mjs" "$stage\vocal-engine\"
   & "$stage\runtime\node.exe" --check "$stage\vocal-engine\wav-gate.mjs"; Check
   Copy-Item "$root\vocal-engine\windows\setup.mjs","$root\vocal-engine\windows\Install.ps1","$root\vocal-engine\windows\Install.cmd","$root\vocal-engine\windows\Add-Voice.ps1","$root\vocal-engine\windows\Add-Voice.cmd","$root\vocal-engine\voice-import.mjs" "$stage\"
   '{"type":"module"}' | Set-Content "$stage\package.json" -Encoding ascii
@@ -47,6 +47,9 @@ try {
     python "$root\vocal-engine\fetch-test-vocoder.py" "$work\vocoder"; Check
     & "$stage\runtime\node.exe" "$root\vocal-engine\real-aegaeon-smoke.mjs" "$stage\engine\JwooRender.exe" "$work\real-aegaeon" --ci-aegaeon-compatibility-only "$work\AEGAEON.zip" "$work\vocoder"; Check
     Write-Output 'PASS_STAGE0_MALE_WINDOWS_COMPATIBILITY_ONLY'
+  }
+  if ($env:JWOO_STAGE1_REAL_INSTALL -eq '1') {
+    & "$stage\runtime\node.exe" "$root\vocal-engine\stage1-real-install.mjs" "$stage\engine\JwooRender.exe" --ci-stage1-managed-install; Check
   }
   if ($env:JWOO_STAGE0_PACKAGE_POC -eq '1') {
     & "$root\vocal-engine\stage0-package-windows.ps1" -Stage $stage

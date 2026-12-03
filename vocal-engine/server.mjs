@@ -2,6 +2,7 @@
 // Never serves models, local files or arbitrary proxy paths.
 import http from 'node:http';
 import {validateRenderedWav} from './wav-gate.mjs';
+import {createInstallManager,InstallError} from './install-manager.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {readFile,writeFile,mkdtemp,rm,stat} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
@@ -22,10 +23,15 @@ for(const m of config.voices||[]){
  if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['pitch','tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
  allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,noteEditVersion:1,phonemizer:m.phonemizer??'korean-legacy'});
 }return allowed;}
-let rendering=false;
+let rendering=false,installer=null;
 const auth=(value)=>{const a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);return a.length===b.length&&timingSafeEqual(a,b);};
 const upstream=(path,options={})=>fetch(new URL(path,backend),{...options,headers:{'X-Api-Key':backendKey,...options.headers},redirect:'error',signal:AbortSignal.timeout(path.includes('render')?570000:8000)});
 let voiceDiscovery=null;
+// Opt-in managed profile only. Stage 3 owns the actual desktop onboarding.
+if(process.env.JWOO_MANAGED_INSTALL==='1'){
+ if(!renderer||(![19470].includes(port)&&!(process.env.CI==='true'&&port===19473)))throw Error('Managed installer requires the native single-writer bridge');
+ installer=await createInstallManager({data:process.env.JWOO_ENGINE_DATA,registry:process.env.JWOO_MODELS,renderer,notify:()=>{voiceDiscovery=null;}});
+}
 async function voices(refresh=false){const allowed=await registry();if(refresh)voiceDiscovery=null;if(renderer){if(!voiceDiscovery)voiceDiscovery=run(renderer,['list'],{timeout:120000,maxBuffer:1024*1024}).then(r=>{const singers=JSON.parse(r.stdout);return singers.filter(s=>s.singerType==='DiffSinger');}).catch(e=>{voiceDiscovery=null;throw e;});return (await voiceDiscovery).filter(s=>allowed.has(s.id)).map(s=>({...allowed.get(s.id),expressions:Array.isArray(s.expressions)?s.expressions.filter(x=>['pitch','vibrato','pexp','brec','tenc'].includes(x)):[]}));}const [s,p]=await Promise.all([upstream('/api/singers'),upstream('/api/phonemizers')]);if(!s.ok||!p.ok)throw Error('Engine discovery failed');
  const singers=await s.json(),phonemizers=await p.json();if(!Array.isArray(singers)||!Array.isArray(phonemizers)||!phonemizers.some(x=>x.type==='OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer'))throw Error('Korean phonemizer unavailable');
  return singers.filter(s=>String(s.singerType).toLowerCase()==='diffsinger'&&allowed.has(s.id)).map(s=>allowed.get(s.id));}
@@ -63,7 +69,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!==('127.0.0.1:'+port)||req.headers.origin!==origin){json(403,{error:'Origin denied'});return;}
  res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;}
- if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing});return;}
+ if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer});return;}
  if(req.method==='POST'&&req.url==='/pair'&&pairing){
   if(pairBusy||Date.now()-lastPair<15000){json(429,{error:'Pairing busy'});return;}
   pairBusy=true;lastPair=Date.now();
@@ -71,14 +77,26 @@ const server=http.createServer(async(req,res)=>{
  }
  if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
  try{
+ if(installer){
+  if(req.method==='GET'&&req.url==='/catalog'){json(200,{models:await installer.list()});return;}
+  if(req.method==='GET'&&req.url==='/install/status'){json(200,{job:installer.status()});return;}
+  if(req.method==='POST'&&['/install','/install/cancel','/install/retry'].includes(req.url)){
+   if(rendering){json(409,{error:'RENDER_BUSY'});return;}
+   if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'JSON_REQUIRED'});return;}
+   const x=await body(req);
+   if(req.url!=='/install'&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
+   const job=req.url==='/install'?installer.start(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
+   json(202,{job});return;
+  }
+ }
  if(req.method==='GET'&&req.url==='/voices'){json(200,{voices:await voices(true)});return;}
  if(req.method==='POST'&&req.url==='/render'){
-  if(rendering){json(409,{error:'Already rendering'});return;}
+  if(rendering||installer?.busy()){json(409,{error:'Engine busy'});return;}
   rendering=true;
   try{const x=await body(req);validatePlan(x.plan);const model=(await voices()).find(v=>v.id===x.modelId);if(!model)throw Error('Model unavailable');const ustx=buildUstx(x.plan,model,x.style);const form=new FormData();form.append('file',new Blob([ustx],{type:'text/yaml'}),'jwoo.ustx');const wav=renderer?await renderNative(ustx,x.plan):await boundedWav(await upstream('/api/project/render?format=wav',{method:'POST',body:form}),x.plan);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);}
   finally{rendering=false;}return;
  }
  json(404,{error:'Not found'});
- }catch(e){console.error('Vocal engine:',e.message);if(!res.headersSent)json(422,{error:'Vocal engine request failed'});else res.end();}
+ }catch(e){if(e instanceof InstallError){json(e.status,{error:e.code});return;}console.error('Vocal engine:',e.message);if(!res.headersSent)json(422,{error:'Vocal engine request failed'});else res.end();}
 });
 server.requestTimeout=30000;server.headersTimeout=10000;server.listen(port,'127.0.0.1',()=>console.log('J-WOO vocal bridge on loopback port '+port));
