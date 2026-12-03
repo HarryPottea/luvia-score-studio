@@ -63,6 +63,13 @@ try{
  await lib.locator('[data-library-consent]').check();await lib.locator('[data-library-confirm]').click();
  await page.waitForFunction(()=>document.querySelector('[data-library-job-state]').textContent==='다운로드 중');
  assert.equal(startCalls,2);await sleep(1200);assert.equal(startCalls,2);
+ // Transport loss while a managed install exists: reconcile on reconnect,
+ // never post the install again or require another approval for the same key.
+ online=false;await lib.waitFor({state:'hidden',timeout:15000});
+ assert.equal(await d.locator('[data-render]').isDisabled(),true);
+ online=true;await lib.waitFor({state:'visible',timeout:15000});
+ await page.waitForFunction(()=>document.querySelector('[data-library-job-state]')?.textContent==='다운로드 중');
+ assert.equal(startCalls,2);assert.equal(retryCalls,2);
  mode='disk';await page.waitForFunction(()=>document.querySelector('[data-library-job-state]').textContent==='설치 실패');
  assert.match(await lib.locator('[data-library-error]').textContent(),/가용 4\.00 GiB.*부족 2\.42 GiB/);
  await d.locator('[data-disconnect]').click();assert.equal(await lib.locator('[data-voice-id]').count(),0);
