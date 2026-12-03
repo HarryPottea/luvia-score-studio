@@ -1,0 +1,34 @@
+name: J-WOO 5.1 Stage 0 remaining technical proofs
+on:
+  pull_request:
+    branches: [main]
+    paths: ['vocal-engine/stage0-transaction-poc.mjs','tests/stage0-transaction.test.mjs','tests/stage0-public-browser.mjs','.github/workflows/stage0-ux-poc.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-transaction:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/stage0-transaction.test.mjs
+  public-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: google-chrome --version
+      - run: node tests/stage0-public-browser.mjs
