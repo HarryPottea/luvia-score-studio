@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {createInstallManager,inspectInstallStorage} from '../vocal-engine/install-manager.mjs';
+import {createInstallManager,inspectInstallStorage,runInstallCommand} from '../vocal-engine/install-manager.mjs';
 const body=Buffer.from('synthetic male archive'),dep=Buffer.from('synthetic dependency');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const model={id:'fixture-male',label:'Synthetic male',gender:'남성',credit:'Fixture',termsUrl:'https://fixture.invalid/terms',termsRevision:'r1',availability:'available',namePattern:/fixture/,phonemizer:'korean-g2p',tone:48,assets:[{kind:'vocoder',packageId:'fixture-vocoder',url:'https://fixture.invalid/dependency',hosts:['fixture.invalid'],bytes:dep.length,sha256:hash(dep)},{kind:'voice',url:'https://fixture.invalid/voice',hosts:['fixture.invalid'],bytes:body.length,sha256:hash(body)}]};
@@ -24,7 +24,7 @@ test('managed install failure gates and male/dependency provider contract (synth
   for(const [failure,code] of [['disk','DISK_FULL'],['statfs-error','STORAGE_CHECK_FAILED'],['redirect','UNTRUSTED_SOURCE'],['digest','DIGEST_MISMATCH'],['network','DOWNLOAD_FAILED'],['probe','INSTALL_FAILED']]){
    mode=failure;m.start(req);await m.wait();assert.equal(m.status().state,'failed');assert.equal(m.status().error,code);if(failure==='disk'||failure==='statfs-error'){assert.equal(m.status().storage.state,failure==='disk'?'insufficient':'unknown');assert.equal(calls,0);assert.deepEqual((await m.list())[0].storage,m.status().storage);}assert.deepEqual(await readFile(registry),initial);assert.deepEqual(await readdir(path.join(data,'Singers')),[]);
   }
-  mode='cancel';const j=m.start(req);assert.throws(()=>m.start(req),/INSTALL_BUSY/);for(let i=0;i<200&&m.status().received===0;i++)await sleep(10);assert.equal(m.status().state,'downloading');assert.ok(m.status().received>0);m.cancel(j.jobId);await m.wait();assert.equal(m.status().state,'cancelled');assert.deepEqual(await readFile(registry),initial);
+  mode='cancel';const j=m.start(req);assert.throws(()=>m.start(req),/INSTALL_BUSY/);for(let i=0;i<200&&m.status().received===0;i++)await sleep(10);assert.equal(m.status().state,'downloading');assert.ok(m.status().received>0);m.cancel(j.jobId);await m.wait();assert.equal(m.status().state,'cancelled');assert.equal(m.busy(),false);assert.deepEqual(await readdir(path.join(data,'.install-work')),[]);assert.deepEqual(await readFile(registry),initial);
   // Simulate an orphan from an interrupted publication: no registry entry and exact native bytes.
   const orphan=path.join(data,'Singers','bank-'+hash(body));await mkdir(orphan);await writeFile(path.join(orphan,'voice.bin'),body);
   const d=path.join(data,'Dependencies','fixture-vocoder');await mkdir(d);await writeFile(path.join(d,'vocoder.bin'),Buffer.from('foreign'));
@@ -47,4 +47,15 @@ test('storage preflight uses actual target and exact available block count; unkn
   assert.equal(result.state,'unknown');assert.equal(result.availableBytes,null);assert.equal(result.shortfallBytes,null);
  }
  assert.equal((await inspect(10000000,4096)).state,'sufficient');
+});
+
+test('native command waits for exit and aborts a disposable child, without automatic retry',async()=>{
+ const normal=new AbortController();
+ const result=await runInstallCommand(process.execPath,['-e','process.stdout.write("ready")'],{env:process.env,timeout:10000,signal:normal.signal});
+ assert.equal(result.stdout,'ready');
+ const abort=new AbortController();
+ const pending=runInstallCommand(process.execPath,['-e','setInterval(()=>{},1000)'],{env:process.env,timeout:10000,signal:abort.signal});
+ const timer=setTimeout(()=>abort.abort(),100);
+ try{await assert.rejects(pending,e=>e.name==='AbortError'||e.code==='ABORT_ERR');}finally{clearTimeout(timer);}
+ await assert.rejects(runInstallCommand(process.execPath,['-e','process.exit(0)'],{env:process.env,timeout:10000,signal:abort.signal}),e=>e.name==='AbortError');
 });
