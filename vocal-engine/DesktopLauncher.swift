@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ServiceManagement
 let site=URL(string:"https://j-woo.production-cew.com/")!
 func task(_ probe:Bool)->Process {
  let p=Process(),root=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/JwooPayload")
@@ -19,14 +20,16 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate{
  let status=NSTextField(wrappingLabelWithString:"가창 엔진 시작 중…")
  let web=NSButton(title:"J-WOO 웹사이트 열기",target:nil,action:nil)
  let quit=NSButton(title:"엔진 종료",target:nil,action:nil)
+ let login=NSButton(checkboxWithTitle:"Mac 로그인 시 자동 실행",target:nil,action:nil)
  func applicationDidFinishLaunching(_ notification:Notification){
   let existing=NSRunningApplication.runningApplications(withBundleIdentifier:"com.jwoo.vocal-engine.51").filter{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier}
   if !existing.isEmpty{NSApplication.shared.terminate(nil);return}
-  window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:230),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
+  window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:265),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
   window.title="J-WOO Vocal Engine 5.1";window.center();window.delegate=self
   let header=NSTextField(labelWithString:"J-WOO / VOCAL ENGINE");header.font=NSFont.boldSystemFont(ofSize:15)
   status.maximumNumberOfLines=3;web.target=self;web.action=#selector(openSite);web.isEnabled=false;quit.target=self;quit.action=#selector(stopApp)
-  let stack=NSStackView(views:[header,status,web,quit]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=15;stack.translatesAutoresizingMaskIntoConstraints=false
+  login.target=self;login.action=#selector(toggleLogin);if #available(macOS 13.0,*){login.state=SMAppService.mainApp.status == .enabled ? .on : .off}else{login.isEnabled=false}
+  let stack=NSStackView(views:[header,status,web,login,quit]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=15;stack.translatesAutoresizingMaskIntoConstraints=false
   let view=NSView();view.addSubview(stack);window.contentView=view
   NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:28),stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-28),stack.topAnchor.constraint(equalTo:view.topAnchor,constant:26),status.widthAnchor.constraint(equalTo:stack.widthAnchor),web.widthAnchor.constraint(equalTo:stack.widthAnchor),quit.widthAnchor.constraint(equalTo:stack.widthAnchor)])
   window.makeKeyAndOrderFront(nil);NSApplication.shared.activate(ignoringOtherApps:true)
@@ -52,6 +55,7 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate{
    }
   }
  }
+ @objc func toggleLogin(){if #available(macOS 13.0,*){do{if login.state == .on{try SMAppService.mainApp.register()}else{try SMAppService.mainApp.unregister()}}catch{status.stringValue="로그인 항목 설정을 변경하지 못했습니다."};login.state=SMAppService.mainApp.status == .enabled ? .on : .off;if SMAppService.mainApp.status == .requiresApproval{status.stringValue="시스템 설정에서 로그인 항목을 승인해 주세요."}}}
  @objc func openSite(){NSWorkspace.shared.open(site)}
  @objc func stopApp(){NSApplication.shared.terminate(nil)}
  func windowShouldClose(_ sender:NSWindow)->Bool{stopApp();return false}

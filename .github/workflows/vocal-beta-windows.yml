@@ -36,7 +36,7 @@ jobs:
           foreach ($p in 'engine','runtime','licenses','package.json') { Copy-Item "beta-engine/$p" beta-stage -Recurse }
           New-Item -ItemType Directory beta-stage/src,beta-stage/vocal-engine | Out-Null
           Copy-Item src/vocal-core.js beta-stage/src/
-          Copy-Item vocal-engine/server.mjs,vocal-engine/wav-gate.mjs,vocal-engine/install-manager.mjs,vocal-engine/voice-catalog.mjs beta-stage/vocal-engine/
+          Copy-Item vocal-engine/server.mjs,vocal-engine/wav-gate.mjs,vocal-engine/install-manager.mjs,vocal-engine/voice-catalog.mjs,vocal-engine/session-store.mjs beta-stage/vocal-engine/
           Copy-Item vocal-engine/voice-import.mjs beta-stage/
           Copy-Item vocal-engine/beta/* beta-stage/
           Copy-Item dist beta-stage/site -Recurse

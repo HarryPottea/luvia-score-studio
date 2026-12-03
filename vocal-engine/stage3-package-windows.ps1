@@ -44,7 +44,7 @@ try{
  'install_failed:','SetOutPath "$LOCALAPPDATA\Programs"','RMDir /r "$Pending"','SetErrorLevel 2','Abort','install_done:','SectionEnd',
  'Function un.onInit','SetShellVarContext current','StrCmp $INSTDIR "$LOCALAPPDATA\Programs\J-WOO Vocal Engine 5.1" +2','Abort',
  'System::Call ''kernel32::OpenMutexW(i 0x100000, i 0, w "Local\JwooVocalEngine51") p .r0''','IntCmp $0 0 not_running','System::Call ''kernel32::CloseHandle(p r0)''','SetErrorLevel 3','Abort','not_running:','FunctionEnd',
- 'Section "Uninstall"','Delete "$SMPROGRAMS\J-WOO Vocal Engine 5.1.lnk"','DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51"'
+ 'Section "Uninstall"','ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "J-WOO Vocal Engine 5.1"','StrCmp $0 "$\"$INSTDIR\JwooLauncher.exe$\" --login" 0 +2','DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "J-WOO Vocal Engine 5.1"','Delete "$SMPROGRAMS\J-WOO Vocal Engine 5.1.lnk"','DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51"'
  )
  foreach($f in $files){$lines+=('Delete "$INSTDIR\'+(Safe (Relative $f.FullName))+'"')}
  foreach($dir in $dirs){$lines+=('RMDir "$INSTDIR\'+(Safe (Relative $dir.FullName))+'"')}
