@@ -45,7 +45,13 @@ export JWOO_STAGE3_TEST_ROOT="$ROOT" JWOO_STAGE5_E2E=1
 grep -q PASS_STAGE3_INSTALLED_MANAGED_BRIDGE "$ROOT/probe-result.json"
 printf 'keep me' > "$ROOT/profile/user-owned.txt"
 before="$(shasum -a 256 "$ROOT/profile/bridge.key")"
+"$STAGE/runtime/node" "$HERE/stage5-update-fixture.mjs" "$INSTALLED/Contents/Helpers/JwooPayload" "$ROOT" --ci-signed-fallback
+export JWOO_STAGE5_UPDATE_TEST=1
 "$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe
+unset JWOO_STAGE5_UPDATE_TEST
+grep -q PASS_STAGE5_SIGNED_BOOT_FALLBACK "$ROOT/profile/e2e-update-fallback.json"
+"$STAGE/runtime/node" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(a.failedVersion!==53||a.restoredVersion!==52||a.highest!==53||a.actualLaunch!==true)process.exit(1)' "$ROOT/profile/e2e-update-fallback.json"
+echo "PASS_STAGE5_SIGNED_BOOT_FALLBACK platform=darwin arch=$(uname -m) failedVersion=53 restoredVersion=52 actualLaunch=true testKeyOnly=true"
 [[ "$(shasum -a 256 "$ROOT/profile/bridge.key")" = "$before" ]]
 grep -q PASS_STAGE5_INSTALLED_NATIVE_E2E "$ROOT/profile/e2e-final.json"
 echo "PASS_STAGE5_INSTALLED_NATIVE_E2E platform=darwin arch=$(uname -m) restart=true actualNative=true revoked=true registryPreserved=true osPrompt=NOT_TESTED"

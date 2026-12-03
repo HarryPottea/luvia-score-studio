@@ -63,10 +63,17 @@ try{
  if($proof.status -ne 'PASS_STAGE3_INSTALLED_MANAGED_BRIDGE' -or !$proof.auth -or !$proof.native){throw 'Installed bridge proof failed'}
  $key=Get-FileHash (Join-Path $work 'profile\bridge.key')
  $sentinel=Join-Path $work 'profile\user-owned.txt';Set-Content $sentinel 'keep me'
+ & (Join-Path $target 'runtime\node.exe') (Join-Path $PSScriptRoot 'stage5-update-fixture.mjs') $target $work --ci-signed-fallback
+ if($LASTEXITCODE -ne 0){throw 'Stage 5 signed update fixture failed'}
+ $env:JWOO_STAGE5_UPDATE_TEST='1'
  $p=Start-Process -FilePath $exe -ArgumentList '--ci-package-probe' -Wait -PassThru
  if($p.ExitCode -ne 0 -or (Get-FileHash $key.Path).Hash -ne $key.Hash){throw 'Relaunch credential not preserved'}
  $e2e=Get-Content (Join-Path $work 'profile\e2e-final.json') -Raw|ConvertFrom-Json
  if($e2e.status -ne 'PASS_STAGE5_INSTALLED_NATIVE_E2E' -or !$e2e.revoked -or !$e2e.registryPreserved){throw 'Stage 5 installed integration failed'}
+ $env:JWOO_STAGE5_UPDATE_TEST='0'
+ $fallback=Get-Content (Join-Path $work 'profile\e2e-update-fallback.json') -Raw|ConvertFrom-Json
+ if($fallback.status -ne 'PASS_STAGE5_SIGNED_BOOT_FALLBACK' -or $fallback.failedVersion -ne 53 -or $fallback.restoredVersion -ne 52 -or $fallback.highest -ne 53 -or !$fallback.actualLaunch){throw 'Signed startup rollback proof failed'}
+ Write-Output 'PASS_STAGE5_SIGNED_BOOT_FALLBACK platform=win32 failedVersion=53 restoredVersion=52 actualLaunch=true testKeyOnly=true'
  Write-Output 'PASS_STAGE5_INSTALLED_NATIVE_E2E platform=win32 restart=true actualNative=true revoked=true registryPreserved=true osPrompt=NOT_TESTED'
  $foreign=Join-Path $target 'user-owned.txt';Set-Content $foreign 'keep me'
  $p=Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
