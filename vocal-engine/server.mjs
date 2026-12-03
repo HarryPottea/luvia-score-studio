@@ -84,6 +84,8 @@ const server=http.createServer(async(req,res)=>{
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'JSON_REQUIRED'});return;}
    const x=await body(req);
+   // A render can begin while the request body is streaming.
+   if(rendering){json(409,{error:'RENDER_BUSY'});return;}
    if(req.url!=='/install'&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
    const job=req.url==='/install'?installer.start(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
    json(202,{job});return;

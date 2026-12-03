@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {createInstallManager} from '../vocal-engine/install-manager.mjs';
@@ -23,7 +24,7 @@ test('managed install failure gates and male/dependency provider contract (synth
   for(const [failure,code] of [['disk','DISK_FULL'],['redirect','UNTRUSTED_SOURCE'],['digest','DIGEST_MISMATCH'],['network','DOWNLOAD_FAILED'],['probe','INSTALL_FAILED']]){
    mode=failure;m.start(req);await m.wait();assert.equal(m.status().state,'failed');assert.equal(m.status().error,code);assert.deepEqual(await readFile(registry),initial);assert.deepEqual(await readdir(path.join(data,'Singers')),[]);
   }
-  mode='cancel';const j=m.start(req);assert.throws(()=>m.start(req),/INSTALL_BUSY/);m.cancel(j.jobId);await m.wait();assert.equal(m.status().state,'cancelled');assert.deepEqual(await readFile(registry),initial);
+  mode='cancel';const j=m.start(req);assert.throws(()=>m.start(req),/INSTALL_BUSY/);for(let i=0;i<200&&m.status().received===0;i++)await sleep(10);assert.equal(m.status().state,'downloading');assert.ok(m.status().received>0);m.cancel(j.jobId);await m.wait();assert.equal(m.status().state,'cancelled');assert.deepEqual(await readFile(registry),initial);
   // Simulate an orphan from an interrupted publication: no registry entry and exact native bytes.
   const orphan=path.join(data,'Singers','bank-'+hash(body));await mkdir(orphan);await writeFile(path.join(orphan,'voice.bin'),body);
   const d=path.join(data,'Dependencies','fixture-vocoder');await mkdir(d);await writeFile(path.join(d,'vocoder.bin'),Buffer.from('foreign'));

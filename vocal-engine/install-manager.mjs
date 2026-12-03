@@ -71,7 +71,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
  let current=null,controller=null,done=Promise.resolve();
  const active=()=>!!current&&!['installed','failed','cancelled'].includes(current.state);
  const snapshot=()=>current?{...current}:null;
- const set=(state,props={})=>{Object.assign(current,{state,...props,updatedAt:new Date().toISOString()});};
+ const set=(state,props={})=>{if(current.state==='cancelling'&&!['cancelled','failed'].includes(state))return;Object.assign(current,{state,...props,updatedAt:new Date().toISOString()});};
  function validate(req){
   if(!req||typeof req!=='object'||Array.isArray(req)||Object.keys(req).sort().join(',')!=='accepted,modelId,termsRevision'||typeof req.modelId!=='string')fail('INVALID_REQUEST',400);
   const model=catalog.find(x=>x.id===req.modelId);if(!model)fail('UNKNOWN_MODEL',404);
@@ -89,11 +89,12 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   done=execute(model,signal);return snapshot();
  }
  async function execute(model,signal){
-  let workspace;const published=[];let committed=false;
+  let workspace;let committed=false;
   try{
    const before=await readRegistry(registry);
    const old=before.voices.find(v=>v.catalogId===model.id);
-   if(old){const bank=path.join(data,'Singers','bank-'+model.assets.find(a=>a.kind==='voice').sha256);if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');set('installed',{received:current.total,alreadyInstalled:true});return;}
+   signal.throwIfAborted();
+   if(old){const bank=path.join(data,'Singers','bank-'+model.assets.find(a=>a.kind==='voice').sha256);if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');signal.throwIfAborted();set('installed',{received:current.total,alreadyInstalled:true});return;}
    signal.throwIfAborted();
    const disk=await freeSpace(data);if(Number(disk.bavail)*Number(disk.bsize)<6*1024**3+current.total)fail('DISK_FULL');
    workspace=await mkdtemp(path.join(work,'job-'));
@@ -117,10 +118,10 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    set('committing');signal.throwIfAborted();
    for(const asset of model.assets.filter(a=>a.kind==='vocoder')){
     const rel=path.join('Dependencies',asset.packageId),to=path.join(data,rel);
-    if(await publish(path.join(profile,rel),to))published.push(to);
+    await publish(path.join(profile,rel),to);
    }
    const rel=path.join('Singers',bank),to=path.join(data,rel);
-   if(await publish(path.join(profile,rel),to))published.push(to);
+   await publish(path.join(profile,rel),to);
    latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:voice.sha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
    await atomicRegistry(registry,latest);committed=true;
    set('installed',{received:current.total,alreadyInstalled:false});
