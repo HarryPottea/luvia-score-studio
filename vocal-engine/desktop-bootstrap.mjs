@@ -45,16 +45,20 @@ if(!ci&&UPDATE_PUBLIC_KEY){
   }catch{console.log('JWOO_UPDATE_DEFERRED');}
  }catch{manager=null;selected=null;console.log('JWOO_UPDATE_DEFERRED');}
 }
+let activeChild=null,inputEnded=false,stopRequested=false;
+const input=createInterface({input:process.stdin,terminal:false});
+input.on('line',l=>{if(l==='STOP'){stopRequested=true;if(activeChild&&!activeChild.stdin.destroyed)activeChild.stdin.write('STOP\n');}});
+input.on('close',()=>{inputEnded=true;activeChild?.stdin.end();});
 async function launch(payload){
  const child=spawn(node(payload),[path.join(payload,'vocal-engine','desktop-entry.mjs'),...process.argv.slice(2)],{env:cleanEnv(),stdio:['pipe','pipe','pipe'],windowsHide:true});
  let ready=false,forward=true,lines='';
  child.stdout.on('data',b=>{if(forward)process.stdout.write(b);lines+=b.toString();let i;while((i=lines.indexOf('\n'))>=0){const l=lines.slice(0,i).trim();lines=lines.slice(i+1);if(l==='JWOO_DESKTOP_READY')ready=true;}if(lines.length>4096)lines='';});
  child.stderr.pipe(process.stderr,{end:false});
- const input=createInterface({input:process.stdin,terminal:false});input.on('line',l=>{if(l==='STOP'&&!child.stdin.destroyed)child.stdin.write('STOP\n');});input.on('close',()=>child.stdin.end());child.stdin.on('error',()=>{});
- try{const [code]=await once(child,'exit');return {code,ready};}catch{return {code:1,ready};}finally{forward=false;input.close();}
+ activeChild=child;child.stdin.on('error',()=>{});if(stopRequested)child.stdin.write('STOP\n');if(inputEnded)child.stdin.end();
+ try{const [code]=await once(child,'exit');return {code,ready};}catch{return {code:1,ready};}finally{forward=false;activeChild=null;}
 }
 let result=await launch(selected?.payload||base);
-if(selected&&!result.ready&&manager){
+if(selected&&!result.ready&&manager&&!stopRequested&&!inputEnded){
  try{const previous=await manager.rollback();console.log('JWOO_UPDATE_ROLLED_BACK');result=await launch(previous?.payload||base);}catch{result={code:1};}
 }
-process.exit(result.code===0?0:1);
+input.close();process.exit(result.code===0?0:1);

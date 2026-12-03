@@ -13,7 +13,7 @@ static class Program {
  [STAThread] static int Main(string[] args){
   if(args.Length!=0&&!(args.Length==1&&args[0]=="--login")){
    if(args.Length!=1||args[0]!="--ci-package-probe"||Environment.GetEnvironmentVariable("CI")!="true"||Environment.GetEnvironmentVariable("JWOO_STAGE3_PACKAGE_TEST")!="1")return 2;
-   try{using var p=Process.Start(StartInfo(true))!;p.OutputDataReceived+=(_,_)=>{};p.ErrorDataReceived+=(_,_)=>{};p.BeginOutputReadLine();p.BeginErrorReadLine();if(!p.WaitForExit(180000)){p.Kill(true);return 3;}return p.ExitCode;}catch{return 4;}
+   try{using var p=Process.Start(StartInfo(true))!;p.OutputDataReceived+=(_,_)=>{};p.ErrorDataReceived+=(_,_)=>{};p.BeginOutputReadLine();p.BeginErrorReadLine();if(!p.WaitForExit(Environment.GetEnvironmentVariable("JWOO_STAGE5_E2E")=="1"?2100000:180000)){p.Kill(true);return 3;}return p.ExitCode;}catch{return 4;}
   }
   using var mutex=new Mutex(true,@"Local\JwooVocalEngine51",out bool own);
   ApplicationConfiguration.Initialize();if(!own){MessageBox.Show("이미 J-WOO Vocal Engine이 실행 중입니다.","J-WOO");return 0;}

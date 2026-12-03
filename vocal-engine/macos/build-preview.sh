@@ -49,7 +49,7 @@ cp "$WORK/OpenUtau/LICENSE.txt" "$STAGE/licenses/OpenUtau-LICENSE.txt"
 # Preserve native dependency license/notice files available from restored packages.
 find "$HOME/.nuget/packages" -type f \( -iname 'license*' -o -iname 'notice*' \) -size -2M -print0 | while IFS= read -r -d '' f; do rel="${f#"$HOME/.nuget/packages/"}"; mkdir -p "$STAGE/licenses/nuget/$(dirname "$rel")"; cp "$f" "$STAGE/licenses/nuget/$rel"; done
 cp "$ROOT/src/vocal-core.js" "$STAGE/src/"
-cp "$ROOT/vocal-engine/server.mjs" "$ROOT/vocal-engine/wav-gate.mjs" "$ROOT/vocal-engine/install-manager.mjs" "$ROOT/vocal-engine/voice-catalog.mjs" "$ROOT/vocal-engine/desktop-entry.mjs" "$ROOT/vocal-engine/session-store.mjs" "$ROOT/vocal-engine/engine-updater.mjs" "$ROOT/vocal-engine/update-policy.mjs" "$ROOT/vocal-engine/desktop-bootstrap.mjs" "$STAGE/vocal-engine/"
+cp "$ROOT/vocal-engine/server.mjs" "$ROOT/vocal-engine/wav-gate.mjs" "$ROOT/vocal-engine/install-manager.mjs" "$ROOT/vocal-engine/voice-catalog.mjs" "$ROOT/vocal-engine/desktop-entry.mjs" "$ROOT/vocal-engine/session-store.mjs" "$ROOT/vocal-engine/engine-updater.mjs" "$ROOT/vocal-engine/update-policy.mjs" "$ROOT/vocal-engine/desktop-bootstrap.mjs" "$ROOT/vocal-engine/stage5-installed-e2e.mjs" "$STAGE/vocal-engine/"
 printf '{"type":"module"}\n' > "$STAGE/package.json"
 "$STAGE/runtime/node" --check "$STAGE/vocal-engine/server.mjs"
 "$STAGE/runtime/node" --check "$STAGE/vocal-engine/wav-gate.mjs"

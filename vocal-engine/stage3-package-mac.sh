@@ -40,13 +40,15 @@ ditto "$MOUNT/J-WOO Vocal Engine.app" "$INSTALLED"
 [[ -L "$MOUNT/Applications" && "$(readlink "$MOUNT/Applications")" = /Applications ]]
 hdiutil detach "$MOUNT"; mounted=0
 diff -qr "$APP" "$INSTALLED"
-export JWOO_STAGE3_TEST_ROOT="$ROOT"
+export JWOO_STAGE3_TEST_ROOT="$ROOT" JWOO_STAGE5_E2E=1
 "$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe
 grep -q PASS_STAGE3_INSTALLED_MANAGED_BRIDGE "$ROOT/probe-result.json"
 printf 'keep me' > "$ROOT/profile/user-owned.txt"
 before="$(shasum -a 256 "$ROOT/profile/bridge.key")"
 "$INSTALLED/Contents/MacOS/JwooLauncher" --ci-package-probe
 [[ "$(shasum -a 256 "$ROOT/profile/bridge.key")" = "$before" ]]
+grep -q PASS_STAGE5_INSTALLED_NATIVE_E2E "$ROOT/profile/e2e-final.json"
+echo "PASS_STAGE5_INSTALLED_NATIVE_E2E platform=darwin arch=$(uname -m) restart=true actualNative=true revoked=true registryPreserved=true osPrompt=NOT_TESTED"
 rm -rf "$INSTALLED"
 [[ ! -e "$INSTALLED" && "$(cat "$ROOT/profile/user-owned.txt")" = 'keep me' && "$(shasum -a 256 "$ROOT/profile/bridge.key")" = "$before" ]]
 mv "$ROOT/package.dmg" "$DMG"

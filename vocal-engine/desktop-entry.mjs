@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 const payload=path.dirname(path.dirname(fileURLToPath(import.meta.url))),windows=process.platform==='win32';
 const ci=process.argv.length===3&&process.argv[2]==='--ci-package-probe'&&process.env.CI==='true'&&process.env.JWOO_STAGE3_PACKAGE_TEST==='1';
 const origin='https://j-woo.production-cew.com';
+const e2e=ci&&process.env.JWOO_STAGE5_E2E==='1'&&process.env.RUNNER_ENVIRONMENT==='github-hosted';
 async function dir(p){await mkdir(p,{recursive:true,mode:0o700});const s=await lstat(p);if(!s.isDirectory()||s.isSymbolicLink())throw Error('Invalid profile directory');}
 async function keyAt(p){let f;try{f=await open(p,'wx',0o600);await f.writeFile(randomBytes(32).toString('hex'));await f.sync();}catch(e){if(e.code!=='EEXIST')throw e;}finally{await f?.close();}const s=await lstat(p);if(!s.isFile()||s.isSymbolicLink()||s.size!==64)throw Error('Invalid credential');const k=await readFile(p,'utf8');if(!/^[a-f0-9]{64}$/.test(k))throw Error('Invalid credential');return k;}
 let bridge;
@@ -29,6 +30,10 @@ try{
  await dir(root);const key=await keyAt(path.join(root,'bridge.key')),port=ci?19473:19470;
  for(const k of Object.keys(process.env))if(k.startsWith('JWOO_')||k.startsWith('OPENUTAU_'))delete process.env[k];
  Object.assign(process.env,{JWOO_PORT:String(port),JWOO_VOCAL_KEY:key,JWOO_ORIGIN:origin,JWOO_MODELS:path.join(root,'models.managed.json'),JWOO_RENDERER:path.join(payload,'engine',windows?'JwooRender.exe':'JwooRender'),JWOO_ENGINE_DATA:path.join(root,'ManagedData'),JWOO_PAIRING:ci?'0':'1',JWOO_MANAGED_INSTALL:'1',JWOO_SESSION_FILE:path.join(root,'browser-session.json')});
+ // Seed a disposable consent-session in hosted CI only, before opening HTTP.
+ // This is NOT native OS consent; no test endpoint exists in the bridge.
+ let integration=null;
+ if(e2e){const {prepareIntegration}=await import('./stage5-installed-e2e.mjs');integration=await prepareIntegration(root);}
  bridge=await import('./server.mjs');
  const call=async(route,token=key,from=origin)=>fetch('http://127.0.0.1:'+port+route,{headers:{Origin:from,...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(125000)});
  const h=await call('/health');if(!h.ok||!(await h.json()).managedInstall)throw Error('Managed bridge startup failed');
@@ -38,6 +43,7 @@ try{
   assert.equal((await call('/catalog',null)).status,401);assert.equal((await call('/catalog',key,'https://untrusted.invalid')).status,403);
   const a=await call('/catalog');assert.equal(a.status,200);const catalog=(await a.json()).models;
   assert.ok(catalog.some(v=>v.id==='chiaki-v1.7'&&v.availability==='available'));assert.ok(catalog.some(v=>v.id==='aegaeon'&&v.availability==='awaiting-source-authorization'));
+  if(integration)await integration.run({origin,port,bridge});
   assert.equal(await bridge.stopBridge(),true);
   await writeFile(path.join(path.dirname(root),'probe-result.json'),JSON.stringify({status:'PASS_STAGE3_INSTALLED_MANAGED_BRIDGE',platform:process.platform,arch:arch(),auth:true,origin:true,catalog:true,native:true,profile:true,releaseAuthorized:false}),{mode:0o600});
   console.log('PASS_STAGE3_INSTALLED_MANAGED_BRIDGE');process.exit(0);
