@@ -37,7 +37,7 @@ try{
  await d.locator('[data-pair]').click();await lib.locator('[data-library-install="chiaki-v1.7"]').waitFor();
  assert.equal(await lib.locator('[data-library-install="aegaeon"]').count(),0);assert.match(await lib.locator('[data-voice-id="aegaeon"]').textContent(),/준비 중/);
  await lib.locator('[data-library-filter="남성"]').click();assert.equal(await lib.locator('[data-voice-id]').count(),1);
- await lib.locator('[data-library-filter="전체"]').click();
+ await lib.locator('[data-library-filter="all"]').click();
  await lib.locator('[data-library-install="chiaki-v1.7"]').click();assert.equal(await lib.locator('[data-library-confirm]').isDisabled(),true);assert.equal(startCalls,0);
  await lib.locator('[data-library-consent]').check();await lib.locator('[data-library-confirm]').click();
  await page.waitForFunction(()=>document.querySelector('[data-library-job-state]').textContent==='다운로드 중');
