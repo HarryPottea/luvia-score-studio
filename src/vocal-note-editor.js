@@ -2,17 +2,32 @@
 import {applyNoteEdits,validateNoteEdit,secondsAt} from './vocal-core.js';
 const defaults={length:0,period:175,depth:25,in:10,out:10};
 const sig=(plan,model)=>JSON.stringify({plan,model:model.id,phonemizer:model.phonemizer??'korean-legacy',caps:model.expressions,editVersion:model.noteEditVersion??0});
-export function mountNoteEditor({host,context,onChange,isLocked}){
+export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>{}}){
  const root=document.createElement('details');root.className='vocal-note-editor';
- root.innerHTML='<summary>Expression Studio · 음표별 가창 편집</summary><p>원본 악보를 수정하지 않습니다. 현재 선택한 구간과 모델에만 적용됩니다.</p><button type="button" data-note-refresh>음표 불러오기</button><label>편집할 트랙<select data-note-track></select></label><label>음표<select data-note-index></select></label><p data-note-info></p><label>가창 발음 (한글, 원문은 유지)<input data-note-lyric maxlength="80"></label><div data-note-pitch><p>피치 곡선 · 음표 길이 % / cents (100 cents = 반음)</p><svg data-note-graph viewBox="0 0 300 100" width="100%" height="100" aria-label="편집 피치 곡선"><path d="M0 50H300" stroke="#aaa"/><polyline points="0,50 300,50" fill="none" stroke="#765c45" stroke-width="2"/></svg><div data-note-points></div><button type="button" data-note-add-point>＋ 피치 점</button><label><input type="checkbox" data-note-use-pitch>피치 곡선 적용</label></div><div class="vocal-fields"><label>비브라토 적용<input type="checkbox" data-note-use-vib></label><label>길이 %<input data-note-vib="length" type="number" min="0" max="100" value="0"></label><label>주기 ms<input data-note-vib="period" type="number" min="5" max="500" value="175"></label><label>깊이 cents<input data-note-vib="depth" type="number" min="5" max="200" value="25"></label><label>Fade in %<input data-note-vib="in" type="number" min="0" max="100" value="10"></label><label>Fade out %<input data-note-vib="out" type="number" min="0" max="100" value="10"></label><label>호흡감 (−100~100)<input data-note-param="breath" type="number" min="-100" max="100" placeholder="기본"></label><label>발성 강도 (−100~100)<input data-note-param="power" type="number" min="-100" max="100" placeholder="기본"></label><label>피치 표현력 (0~100)<input data-note-param="expression" type="number" min="0" max="100" placeholder="기본"></label></div><div class="vocal-actions"><button type="button" data-note-apply>음표 적용</button><button type="button" data-note-reset>음표 초기화</button><button type="button" data-note-reset-all>트랙 편집 초기화</button></div><p data-note-status role="status" aria-live="polite"></p>';
+ root.innerHTML='<summary>Expression Studio · 음표별 가창 편집</summary><p>원본 악보를 수정하지 않습니다. 현재 선택한 구간과 모델에만 적용됩니다.</p><button type="button" data-note-refresh>음표 불러오기</button><label>편집할 트랙<select data-note-track></select></label><label>음표<select data-note-index></select></label><p data-note-info></p><label>가창 발음 (한글, 원문은 유지)<input data-note-lyric maxlength="80"></label><div data-note-pitch><p>피치 조절 · 점을 드래그하거나 두 번 클릭해 추가 · 적용 버튼으로 확정 (100 cents = 반음)</p><svg data-note-graph viewBox="0 0 300 100" width="100%" height="100" aria-label="편집 피치 곡선"><path d="M0 50H300" stroke="#aaa"/><polyline points="0,50 300,50" fill="none" stroke="#765c45" stroke-width="2"/></svg><div data-note-points></div><button type="button" data-note-add-point>＋ 피치 점</button><label><input type="checkbox" data-note-use-pitch>피치 곡선 적용</label></div><div class="vocal-fields"><label>비브라토 적용<input type="checkbox" data-note-use-vib></label><label>길이 %<input data-note-vib="length" type="number" min="0" max="100" value="0"></label><label>주기 ms<input data-note-vib="period" type="number" min="5" max="500" value="175"></label><label>깊이 cents<input data-note-vib="depth" type="number" min="5" max="200" value="25"></label><label>Fade in %<input data-note-vib="in" type="number" min="0" max="100" value="10"></label><label>Fade out %<input data-note-vib="out" type="number" min="0" max="100" value="10"></label><label>호흡감 (−100~100)<input data-note-param="breath" type="number" min="-100" max="100" placeholder="기본"></label><label>발성 강도 (−100~100)<input data-note-param="power" type="number" min="-100" max="100" placeholder="기본"></label><label>피치 표현력 (0~100)<input data-note-param="expression" type="number" min="0" max="100" placeholder="기본"></label></div><div class="vocal-actions"><button type="button" data-note-apply>음표 적용</button><button type="button" data-note-reset>음표 초기화</button><button type="button" data-note-reset-all>트랙 편집 초기화</button></div><p data-note-status role="status" aria-live="polite"></p>';
  host.append(root);
  const q=s=>root.querySelector(s),track=q('[data-note-track]'),index=q('[data-note-index]'),pointList=q('[data-note-points]'),status=q('[data-note-status]');
- const stores=new Map();let rows=[],selected=null,points=[],lastSource=null;
+ const stores=new Map();let rows=[],selected=null,points=[],lastSource=null,drag=null;
  const say=s=>status.textContent=s;
  function current(){return rows.find(r=>r.id===track.value);}
  function store(r){const key=sig(r.plan,r.model);let x=stores.get(r.id);if(!x||x.key!==key){x={key,edits:new Map()};stores.set(r.id,x);}return x;}
  function apply(plan,model,id){const s=stores.get(id);if(!s||s.key!==sig(plan,model)||!s.edits.size)return plan;return applyNoteEdits(plan,[...s.edits].map(([index,edit])=>({index,edit})),model);}
- function graph(){q('[data-note-graph] polyline').setAttribute('points',points.map(p=>((p.at/100)*300)+','+(50-p.cents/4)).join(' '));}
+ function graph(){
+  const svg=q('[data-note-graph]'),ns='http://www.w3.org/2000/svg';
+  svg.querySelector('polyline').setAttribute('points',points.map(p=>(10+p.at*2.8)+','+(50-p.cents/5)).join(' '));
+  svg.querySelectorAll('[data-pitch-handle]').forEach(e=>e.remove());
+  points.forEach((p,i)=>{const h=document.createElementNS(ns,'circle');h.setAttribute('cx',10+p.at*2.8);h.setAttribute('cy',50-p.cents/5);h.setAttribute('r',5);h.dataset.pitchHandle=String(i);h.setAttribute('fill','#44786a');h.setAttribute('stroke','#fff');h.setAttribute('stroke-width','1.5');svg.append(h);});
+ }
+ const svg=q('[data-note-graph]');
+ svg.setAttribute('aria-label','사용자 피치 편집 곡선 · 실제 합성 피치 아님');
+ svg.insertAdjacentHTML('beforeend','<text x="10" y="10" font-size="8" fill="#63736b">+200¢</text><text x="10" y="97" font-size="8" fill="#63736b">−200¢</text>');
+ const graphPosition=e=>{const m=svg.getScreenCTM();if(!m)return null;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return {at:Math.round(Math.max(0,Math.min(100,(p.x-10)/2.8))),cents:Math.round(Math.max(-200,Math.min(200,(50-p.y)*5)))};};
+ function graphAllowed(){try{return !!checkedRow().model.expressions.includes('pitch')&&!q('[data-note-use-pitch]').disabled;}catch{return false;}}
+ svg.addEventListener('pointerdown',e=>{const h=e.target.closest('[data-pitch-handle]');if(!h||e.button!==0||!graphAllowed())return;const i=Number(h.dataset.pitchHandle);if(!points[i])return;drag={id:e.pointerId,i,selectedKey:selected.key,selectedIndex:selected.index,track:selected.id};svg.setPointerCapture(e.pointerId);e.preventDefault();});
+ svg.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId||!graphAllowed()||drag.selectedKey!==selected?.key||drag.selectedIndex!==selected?.index||drag.track!==selected?.id)return;const p=graphPosition(e);if(!p)return;const i=drag.i;points[i].cents=p.cents;if(i>0&&i<points.length-1){const min=points[i-1].at+1,max=points[i+1].at-1;if(min<=max)points[i].at=Math.max(min,Math.min(max,p.at));}q('[data-note-use-pitch]').checked=true;graph();const fields=pointList.children[i]?.querySelectorAll('input');if(fields){fields[0].value=points[i].at;fields[1].value=points[i].cents;}});
+ function endDrag(e){if(drag?.id===e.pointerId){drag=null;if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);drawPoints();}}
+ svg.addEventListener('pointerup',endDrag);svg.addEventListener('pointercancel',endDrag);
+ svg.addEventListener('dblclick',e=>{if(!graphAllowed()||points.length>=16)return;const p=graphPosition(e);if(!p||p.at<=0||p.at>=100||points.some(x=>Math.abs(x.at-p.at)<1))return;points.push({...p,shape:'io'});points.sort((x,y)=>x.at-y.at);q('[data-note-use-pitch]').checked=true;drawPoints();});
  function drawPoints(){
   pointList.replaceChildren();for(const [i,p] of points.entries()){
    const row=document.createElement('div');row.className='vocal-pitch-point';
@@ -37,9 +52,9 @@ export function mountNoteEditor({host,context,onChange,isLocked}){
   for(const [key,cap] of [['breath','brec'],['power','tenc'],['expression','pexp']])q('[data-note-param="'+key+'"]').disabled=locked||!n||!caps.has(cap);
  }
  function load(){
-  const r=current();if(!r){selected=null;controls();return;}
-  const i=Number(index.value),n=r.plan.notes[i];if(!n){selected=null;controls();return;}
-  selected={id:r.id,key:sig(r.plan,r.model),index:i};
+  const r=current();if(!r){selected=null;onSelection(null);controls();return;}
+  const i=Number(index.value),n=r.plan.notes[i];if(!n){selected=null;onSelection(null);controls();return;}
+  drag=null;selected={id:r.id,key:sig(r.plan,r.model),index:i};onSelection(i);
   const e=store(r).edits.get(i)||{};
   q('[data-note-info]').textContent='원문 '+n.lyric+' · MIDI '+n.tone+' · '+Math.round((secondsAt(r.plan,n.position+n.duration)-secondsAt(r.plan,n.position))*1000)+'ms · 지원 '+(r.model.expressions.join(', ')||'발음만');
   q('[data-note-lyric]').value=e.lyric??n.lyric;q('[data-note-use-pitch]').checked=!!e.pitch;points=(e.pitch||[{at:0,cents:0,shape:'io'},{at:100,cents:0,shape:'io'}]).map(p=>({...p}));
@@ -64,9 +79,9 @@ export function mountNoteEditor({host,context,onChange,isLocked}){
  }catch(e){say(e.message);}};
  q('[data-note-reset]').onclick=()=>{try{const r=checkedRow();store(r).edits.delete(selected.index);onChange();load();}catch(e){say(e.message);}};
  q('[data-note-reset-all]').onclick=()=>{try{const r=checkedRow();store(r).edits.clear();onChange();load();}catch(e){say(e.message);}};
- root.addEventListener('toggle',()=>{if(root.open)refresh();});
+ root.addEventListener('toggle',()=>{if(root.open&&(!selected||!current()))refresh();});
  function sync(){if(!root.open)return;let next;try{next=context();}catch{next=[];}
   const nextSig=JSON.stringify(next.map(r=>[r.id,sig(r.plan,r.model)]));if(nextSig!==lastSource){lastSource=nextSig;refresh();}else controls();
  }
- return {apply,sync,snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)]))});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
+ return {apply,sync,selectNote:i=>{if(isLocked())return false;root.open=true;refresh();if(!current()||!index.options[i])return false;index.value=String(i);load();return true;},snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)]))});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
 }

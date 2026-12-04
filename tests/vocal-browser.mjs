@@ -146,12 +146,25 @@ try{
  await dialog.locator('[data-gender]').selectOption('여성');
  await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});
  const singleEditor=dialog.locator('.vocal-note-editor').first();
- await singleEditor.locator('summary').click();
+ assert.equal(await dialog.getAttribute('data-workspace-mode'),'basic');
+ await dialog.locator('button[data-workspace-mode=advanced]').click();
+ assert.equal(await dialog.getAttribute('data-workspace-mode'),'advanced');
+ const roll=dialog.locator('.vw-roll-view');await roll.locator('[data-roll-note="0"]').waitFor();
+ const oldWidth=await roll.locator('[data-roll-note="0"]').evaluate(e=>e.getBoundingClientRect().width);
+ await dialog.locator('[data-roll-action=in]').click();
+ assert.ok(await roll.locator('[data-roll-note="0"]').evaluate(e=>e.getBoundingClientRect().width)>oldWidth);
+ await dialog.locator('[data-roll-action=out]').click();
+ await roll.locator('[data-roll-note="0"]').click();
+ assert.equal(await singleEditor.getAttribute('open'),'');
+ assert.equal(await singleEditor.locator('[data-note-index]').inputValue(),'0');
  await singleEditor.locator('[data-note-refresh]').click();
  await singleEditor.locator('[data-note-index]').selectOption('0');
  await singleEditor.locator('[data-note-lyric]').fill('나');
  await singleEditor.locator('[data-note-use-pitch]').check();
  await singleEditor.locator('[data-note-add-point]').click();
+ const handle=singleEditor.locator('[data-pitch-handle="1"]');await handle.scrollIntoViewIfNeeded();
+ const box=await handle.boundingBox();assert.ok(box);await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y+box.height/2-25,{steps:5});await page.mouse.up();
+ assert.notEqual(Number(await singleEditor.locator('[data-note-point=cents]').nth(1).inputValue()),0);
  await singleEditor.locator('[data-note-point=cents]').nth(1).fill('100');
  await singleEditor.locator('[data-note-use-vib]').check();
  await singleEditor.locator('[data-note-vib=length]').fill('55');
@@ -237,6 +250,11 @@ try{
  discovery=false;await dialog.locator('[data-connect]').click();await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('연결 실패'));
  assert.equal(await dialog.locator('[data-render]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);
  await dialog.locator('[data-close]').click();assert.equal(await page.locator('#score-container').getAttribute('data-render-revision'),restoredRevision);
+ await page.setViewportSize({width:390,height:844});
+ if(!await dialog.isVisible())await page.locator('.jwoo-vocal-launch').click();
+ const bounds=await dialog.boundingBox();assert.ok(bounds.width<=390&&bounds.height<=844);
+ assert.equal(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+ console.log('PASS_STAGE4_WORKSPACE_UI fullscreen=true pianoRoll=true zoom=true noteSelection=true graphDrag=true responsive=true basicAdvanced=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_VOCAL_BROWSER_SYNTHETIC_TRANSPORT: menu launch, missing-male block, score snapshot, WAV download, stale output invalidation; real singing NOT verified');
 }finally{await browser?.close();server.kill('SIGTERM');}

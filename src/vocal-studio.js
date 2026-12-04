@@ -5,6 +5,7 @@ import {ClipCache,verifyClip} from './vocal-ensemble-core.js';
 import {PROJECT_LIMIT,sha256,encodeProject,decodeProject,validateProjectForScore,historyList,historySave,historyDelete} from './vocal-project.js';
 import {mountEnsemble} from './vocal-ensemble.js';
 import {mountNoteEditor} from './vocal-note-editor.js';
+import {mountVocalWorkspace} from './vocal-workspace.js';
 import {timelineFor,readPcmWav,renderIdentity,tempoMidi,logicManifest} from './vocal-workflow.js';
 import {mountVoiceLibrary} from './voice-library.js';
 import './vocal-studio.css';
@@ -15,7 +16,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   const q=s=>root.querySelector(s),dialog=q('dialog'),audio=q('audio'),modelSel=q('[data-model]'),lane=q('[data-lane]'),status=q('[data-status]');
   const chooseOption=q('[data-save-mode] option[value=choose]');chooseOption.disabled=!canChooseLocation();
   q('[data-save-help]').textContent=canChooseLocation()?'저장 위치 선택 시 OS 저장 창에서 폴더와 이름을 지정합니다. 기본 다운로드는 브라우저 목록에서 Finder·탐색기 열기를 이용하세요.':'이 브라우저에서는 기본 다운로드를 사용합니다. 브라우저 다운로드 목록에서 Finder·탐색기 열기를 이용하세요.';
-  let noteEditor=null,ensemble=null,ensembleLock=false,lockSnapshot=[],projectPanel=null,projectBusy=false,voiceLibrary=null,libraryBusy=false,managedSupported=false,engineAuthorized=false,connectionEpoch=0,revocableSession=false,engineInstance=null,probeTimer=null,probeRunning=false,pairingNow=false,connecting=false;
+  let workspace=null,noteEditor=null,ensemble=null,ensembleLock=false,lockSnapshot=[],projectPanel=null,projectBusy=false,voiceLibrary=null,libraryBusy=false,managedSupported=false,engineAuthorized=false,connectionEpoch=0,revocableSession=false,engineInstance=null,probeTimer=null,probeRunning=false,pairingNow=false,connecting=false;
   const singleCache=new ClipCache(128*1024*1024),audioLibrary=new Map();
   let models=[],url=null,previewUrl=null,renderPlan=null,busy=false,exporting=false,result=null,backing=null,backingLoad=0,seenDoc=state.doc,seenFilename=state.filename;const KEY='jwoo-vocal-pair-v1';try{q('[data-token]').value=localStorage.getItem(KEY)||'';}catch{}
   const beta=location.origin==='http://127.0.0.1:19472';
@@ -32,13 +33,13 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   }
   function invalidate(reason){if(result||busy){clearAudio();message(reason||'가창 조건이 변경되었습니다. 다시 생성해 주세요.');}}
   function validResult(r=result){if(!r||r.doc!==state.doc)return false;try{return renderIdentity(getInputs())===r.identity;}catch{return false;}}
-  function buttons(){voiceLibrary?.sync();noteEditor?.sync();ensemble?.sync();projectPanel?.sync();q('[data-render]').disabled=busy||exporting||projectBusy||libraryBusy||!currentModel();q('[data-logic]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-midi]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-download]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-save-mode]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-mix-preview]').disabled=busy||exporting||projectBusy||!result||!backing||!q('[data-backing-confirm]').checked;q('[data-vocal-preview]').disabled=!result||exporting||projectBusy;}
+  function buttons(){workspace?.sync();voiceLibrary?.sync();noteEditor?.sync();ensemble?.sync();projectPanel?.sync();q('[data-render]').disabled=busy||exporting||projectBusy||libraryBusy||!currentModel();q('[data-logic]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-midi]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-download]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-save-mode]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-mix-preview]').disabled=busy||exporting||projectBusy||!result||!backing||!q('[data-backing-confirm]').checked;q('[data-vocal-preview]').disabled=!result||exporting||projectBusy;}
   function showVocal(){if(!result)return;audio.pause();if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}audio.src=url;audio.hidden=false;}
   function workerJob(kind,args){return new Promise((resolve,reject)=>{const w=new Worker(new URL('./vocal-workflow-worker.js',import.meta.url),{type:'module'});const finish=(fn,v)=>{clearTimeout(timer);w.terminate();fn(v);};const timer=setTimeout(()=>finish(reject,Error('오디오 처리 시간 한도 초과')),120000);w.onmessage=e=>e.data.ok?finish(resolve,e.data.result):finish(reject,Error(e.data.error));w.onerror=()=>finish(reject,Error('오디오 처리 실패'));w.onmessageerror=()=>finish(reject,Error('오디오 데이터 처리 실패'));w.postMessage({kind,args});});}
   function currentModel(){return engineAuthorized?models.find(m=>m.id===modelSel.value):undefined;}
-  function syncStyle(){noteEditor?.sync();ensemble?.sync();const m=currentModel(),s=STYLES[q('[data-style]').value];for(const [key,,, ,cap,neutral] of controls){const i=exp.querySelector('[data-key="'+key+'"]');i.disabled=busy||projectBusy||!m?.expressions.includes(cap);i.value=!m?.expressions.includes(cap)?neutral:s[key];i.previousElementSibling.textContent=i.value;}q('[data-credit]').textContent=m?(m.credit.startsWith('Vocal: ')?m.credit:'Vocal: '+m.credit)+' · '+m.gender+' · '+m.termsUrl+(m.usageScope==='private-noncommercial'?' · 비상업적 개인 사용 전용':''):'';q('[data-render]').disabled=busy||projectBusy||libraryBusy||!m;q('[data-project]').disabled=busy||projectBusy||libraryBusy||!m;}
+  function syncStyle(){noteEditor?.sync();ensemble?.sync();const m=currentModel(),s=STYLES[q('[data-style]').value];for(const [key,,, ,cap,neutral] of controls){const i=exp.querySelector('[data-key="'+key+'"]');i.disabled=busy||projectBusy||!m?.expressions.includes(cap);i.value=!m?.expressions.includes(cap)?neutral:s[key];i.previousElementSibling.textContent=i.value;}q('[data-credit]').textContent=m?(m.credit.startsWith('Vocal: ')?m.credit:'Vocal: '+m.credit)+' · '+m.gender+' · '+m.termsUrl+(m.usageScope==='private-noncommercial'?' · 비상업적 개인 사용 전용':''):'';q('[data-render]').disabled=busy||projectBusy||libraryBusy||!m;q('[data-project]').disabled=busy||projectBusy||libraryBusy||!m;workspace?.sync();}
   function refreshLanes(){const previous=lane.value;lane.replaceChildren();const names=new Map(scoreParts().map(p=>[p.id,p.name]));for(const x of vocalLanes(state.doc)){const o=document.createElement('option');o.value=JSON.stringify(x);o.textContent=(names.get(x.partId)||x.partId)+' / 성부 '+x.voice+' / 오선 '+x.staff;lane.append(o);}if([...lane.options].some(o=>o.value===previous))lane.value=previous;ensemble?.sync();}
-  q('.jwoo-vocal-launch').onclick=()=>{refreshLanes();if(!lane.options.length){message('먼저 가사가 있는 멜로디 악보를 열어 주세요.');}dialog.showModal();voiceLibrary?.open();void probe();clearInterval(probeTimer);probeTimer=setInterval(()=>{if(dialog.open)void probe();},5000);};
+  q('.jwoo-vocal-launch').onclick=()=>{refreshLanes();if(!lane.options.length){message('먼저 가사가 있는 멜로디 악보를 열어 주세요.');}dialog.showModal();workspace?.open();voiceLibrary?.open();void probe();clearInterval(probeTimer);probeTimer=setInterval(()=>{if(dialog.open)void probe();},5000);};
   q('[data-close]').onclick=()=>{audio.pause();dialog.close();};
   async function request(path,options={}){const key=q('[data-token]').value.trim();if(!key)throw Error('로컬 엔진 접근 키를 입력하세요.');return fetch(host+path,{...options,headers:{Authorization:'Bearer '+key,...options.headers},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(path==='/render'?600000:path==='/session'?5000:135000)});}
   q('[data-connect]').onclick=async()=>{if(busy||exporting||projectBusy||connecting)return;connecting=true;const ticket=++connectionEpoch;engineAuthorized=false;voiceLibrary?.connect(managedSupported,false);singleCache.clear();audioLibrary.clear();ensemble?.clearCache('엔진 연결 정보를 새로 확인합니다.');noteEditor?.clear();clearAudio();models=[];modelSel.replaceChildren();modelSel.disabled=true;syncStyle();try{const r=await request('/voices');if(!r.ok){if(r.status===401&&revocableSession&&ticket===connectionEpoch){clearConnection('연결 승인이 만료되었거나 해제되었습니다. 다시 연결을 승인해 주세요.');return;}throw Error('연결 실패 ('+r.status+')');}const data=await r.json();if(ticket!==connectionEpoch)return;models=data.voices.filter(v=>v&&typeof v.id==='string'&&Array.isArray(v.expressions));engineAuthorized=true;fillModels();voiceLibrary?.connect(managedSupported,true);message(models.length?'설치 보컬 '+models.length+'종 확인 (남성 '+models.filter(m=>m.gender==='남성').length+' / 여성 '+models.filter(m=>m.gender==='여성').length+') · 실제 가창 검증 필요':'사용 가능한 한국어 DiffSinger 보컬이 없습니다.');}catch(e){if(ticket===connectionEpoch){voiceLibrary?.connect(managedSupported,false);message('로컬 엔진 연결 실패: '+e.message);}}finally{connecting=false;}if(ticket===connectionEpoch)syncStyle();};
@@ -49,15 +50,16 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   function fillModels(){const previous=modelSel.value;modelSel.replaceChildren();const gender=q('[data-gender]').value;const matching=models.filter(m=>m.gender===gender);for(const m of matching){const o=document.createElement('option');o.value=m.id;o.textContent=m.label;modelSel.append(o);}if(matching.some(m=>m.id===previous))modelSel.value=previous;modelSel.disabled=!matching.length;q('[data-voice-hint]').textContent=matching.length?gender+' 보컬 '+matching.length+'종 설치됨':gender+' 보컬 미설치 · '+(managedSupported?'Voice Library에서 설치 가능 여부를 확인해 주세요.':(beta?'Beta의 Register-Voice-Beta.cmd':'로컬 Add-Voice 설치 도구')+'에서 공식 모델을 등록해 주세요.');syncStyle();}
   q('[data-gender]').onchange=()=>{if(!busy)fillModels();};
   modelSel.onchange=syncStyle;q('[data-style]').onchange=syncStyle;
-  function getInputs(withEdits=true){if(!lane.value||!state.doc)throw Error('멜로디 악보를 먼저 열어 주세요.');const selected=JSON.parse(lane.value),model=currentModel();if(!model)throw Error('보컬을 선택해 주세요.');const style=Object.fromEntries(controls.map(([key])=>[key,Number(exp.querySelector('[data-key="'+key+'"]').value)]));const plan=buildVocalPlan(state.doc,{...selected,lyricVerse:q('[data-verse]').value,defaultBpm:Number(q('[data-bpm]').value),tempoScale:Number(q('[data-tempo-scale]').value),startMeasure:Number(q('[data-from]').value),endMeasure:q('[data-to]').value?Number(q('[data-to]').value):null,chordMode:q('[data-chord]').value,missingLyric:q('[data-missing]').value});const s=plan.selection;q('[data-selection]').textContent='가창 음표 '+plan.notes.length+'개 · 무음 '+s.skipped+'개 · 아 '+s.filled+'개 · 화음 선택 '+s.chords+'곳'+(s.sharedLyrics?' · 공유 가사 '+s.sharedLyrics+'곳':'');const t=timelineFor(plan);q('[data-range-info]').textContent=plan.startMeasure+'–'+(plan.startMeasure+plan.measures.length-1)+'마디 · 악보 시작 후 '+t.offsetSeconds.toFixed(3)+'초 · 구간 '+t.clipSeconds.toFixed(3)+'초';return {plan:withEdits&&noteEditor?noteEditor.apply(plan,model,'single'):plan,model,style};}
+  function getScorePlan(){if(!lane.value||!state.doc)throw Error('멜로디 악보를 먼저 열어 주세요.');const selected=JSON.parse(lane.value);const plan=buildVocalPlan(state.doc,{...selected,lyricVerse:q('[data-verse]').value,defaultBpm:Number(q('[data-bpm]').value),tempoScale:Number(q('[data-tempo-scale]').value),startMeasure:Number(q('[data-from]').value),endMeasure:q('[data-to]').value?Number(q('[data-to]').value):null,chordMode:q('[data-chord]').value,missingLyric:q('[data-missing]').value});return plan;}
+  function getInputs(withEdits=true){const model=currentModel();if(!model)throw Error('보컬을 선택해 주세요.');const style=Object.fromEntries(controls.map(([key])=>[key,Number(exp.querySelector('[data-key="'+key+'"]').value)]));const plan=getScorePlan();const s=plan.selection;q('[data-selection]').textContent='가창 음표 '+plan.notes.length+'개 · 무음 '+s.skipped+'개 · 아 '+s.filled+'개 · 화음 선택 '+s.chords+'곳'+(s.sharedLyrics?' · 공유 가사 '+s.sharedLyrics+'곳':'');const t=timelineFor(plan);q('[data-range-info]').textContent=plan.startMeasure+'–'+(plan.startMeasure+plan.measures.length-1)+'마디 · 악보 시작 후 '+t.offsetSeconds.toFixed(3)+'초 · 구간 '+t.clipSeconds.toFixed(3)+'초';return {plan:withEdits&&noteEditor?noteEditor.apply(plan,model,'single'):plan,model,style};}
   function saveFile(kind,suffix,produce,guard=()=>true,title=state.filename||'J-WOO'){return fileSaver.save({title,kind,suffix,produce,guard,mode:q('[data-save-mode]').value});}
   async function saveSingle(kind,suffix,produce,guard=()=>true,title=state.filename||'J-WOO',report=message){if(busy||exporting||projectBusy||libraryBusy)return;exporting=true;buttons();try{report(saveResultText(await saveFile(kind,suffix,produce,guard,title)));}finally{exporting=false;buttons();}}
   q('[data-project]').onclick=()=>{try{const {plan,model,style}=getInputs(),doc=state.doc,id=renderIdentity({plan,model,style});void saveSingle('ustx','vocal',()=>buildUstx(plan,model,style),()=>doc===state.doc&&id===renderIdentity(getInputs()));}catch(e){message(e.message);}};
-  q('[data-full-range]').onclick=()=>{q('[data-from]').value='1';q('[data-to]').value='';invalidate();ensemble?.rangeChanged();};
+  q('[data-full-range]').onclick=()=>{q('[data-from]').value='1';q('[data-to]').value='';invalidate();ensemble?.rangeChanged();buttons();};
   q('[data-selected-range]').onclick=()=>{
     const chips=[...document.querySelectorAll('#jwoo-bar-strip .jwoo-bar-chip')],indices=chips.map((c,i)=>c.classList.contains('is-selected')?i+1:0).filter(Boolean);
     if(!indices.length){message('악보에서 마디 또는 구간을 먼저 선택하세요.');return;}
-    q('[data-from]').value=String(indices[0]);q('[data-to]').value=String(indices.at(-1));invalidate();ensemble?.rangeChanged();message('선택 마디 범위를 적용했습니다.');
+    q('[data-from]').value=String(indices[0]);q('[data-to]').value=String(indices.at(-1));invalidate();ensemble?.rangeChanged();buttons();message('선택 마디 범위를 적용했습니다.');
   };
   const renderFields='[data-lane],[data-verse],[data-bpm],[data-tempo-scale],[data-from],[data-to],[data-missing],[data-chord],[data-gender],[data-model],[data-style],[data-key]';
   function settingsChanged(e){
@@ -68,7 +70,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   }
   dialog.addEventListener('input',settingsChanged);dialog.addEventListener('change',settingsChanged);
   document.addEventListener('jwoo:score-updated',()=>{
-    noteEditor?.sync();ensemble?.sync();
+    noteEditor?.sync();ensemble?.sync();workspace?.sync();
     if(state.doc===seenDoc&&state.filename===seenFilename){if(result&&!validResult()){invalidate('악보가 변경되었습니다. 새 가창을 생성해 주세요.');buttons();}return;}
     if(state.filename!==seenFilename){noteEditor?.clear();backingLoad++;backing=null;q('[data-backing]').value='';q('[data-backing-info]').textContent='반주 없음';}
     seenDoc=state.doc;seenFilename=state.filename;refreshLanes();q('[data-backing-confirm]').checked=false;invalidate('악보가 변경되었습니다. 새 가창을 생성해 주세요.');buttons();
@@ -87,7 +89,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     try{
       const started=performance.now();
       const inputs=getInputs(),{plan,model,style}=inputs,doc=state.doc,identity=renderIdentity(inputs);
-      clearAudio();busy=true;noteEditor?.sync();ensemble?.sync();
+      clearAudio();busy=true;workspace?.sync();noteEditor?.sync();ensemble?.sync();
       for(const el of dialog.querySelectorAll(renderFields))el.disabled=true;
       q('[data-disconnect]').disabled=true;q('[data-render]').disabled=true;q('[data-project]').disabled=true;
       message('로컬 AI 엔진에 보컬 생성 요청 중…');
@@ -140,7 +142,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     }catch(e){message(e.message);}finally{exporting=false;buttons();}
   };
   audio.ontimeupdate=()=>{if(!renderPlan)return;const i=renderPlan.measures.findIndex(m=>audio.currentTime>=secondsAt(renderPlan,m.start)&&audio.currentTime<secondsAt(renderPlan,m.end));q('[data-position]').textContent=i<0?'':(renderPlan.startMeasure+i)+'마디';};
-  noteEditor=mountNoteEditor({host:dialog,context:()=>{const {plan,model}=getInputs(false);return [{id:'single',name:'선택한 보컬',plan,model}];},onChange:()=>{invalidate('음표 표현 편집이 변경되었습니다. 다시 생성해 주세요.');buttons();},isLocked:()=>busy||exporting||projectBusy||libraryBusy});
+  noteEditor=mountNoteEditor({host:dialog,context:()=>{const {plan,model}=getInputs(false);return [{id:'single',name:'선택한 보컬',plan,model}];},onChange:()=>{invalidate('음표 표현 편집이 변경되었습니다. 다시 생성해 주세요.');buttons();},isLocked:()=>busy||exporting||projectBusy||libraryBusy,onSelection:i=>workspace?.select(i)});
   async function boundedAudio(response){
     const reader=response.body?.getReader();if(!reader)throw Error('WAV 응답 없음');const chunks=[];let n=0;
     try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>160*1024*1024){await reader.cancel();throw Error('WAV 크기 한도');}chunks.push(value);}}finally{reader.releaseLock();}
@@ -153,7 +155,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
       backing:backing&&q('[data-backing-confirm]').checked?{bytes:backing.bytes,offset:Number(q('[data-backing-offset]').value),vocalGain:Number(q('[data-vocal-gain]').value)/100,gain:Number(q('[data-backing-gain]').value)/100}:null}),
     isLocked:()=>!ensembleLock&&(busy||exporting||projectBusy||libraryBusy),
     lock:active=>{
-      ensembleLock=active;busy=active;noteEditor?.sync();
+      ensembleLock=active;busy=active;workspace?.sync();noteEditor?.sync();
       if(active){audio.pause();lockSnapshot=[...dialog.querySelectorAll(renderFields+', [data-full-range],[data-selected-range],[data-render],[data-project],[data-connect],[data-pair],[data-disconnect],[data-logic],[data-midi],[data-download],[data-save-mode],[data-mix-preview],[data-vocal-preview],[data-token]')].map(el=>[el,el.disabled]);for(const [el] of lockSnapshot)el.disabled=true;}
       else{for(const [el,disabled] of lockSnapshot)el.disabled=disabled;lockSnapshot=[];buttons();}
     },
@@ -220,6 +222,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     onInstalled:(model,guard)=>refreshInstalled(model,guard),
     onSelect:async model=>{try{await refreshInstalled(model,()=>!busy&&!projectBusy&&!exporting,true);}catch(e){message(e.message);}}
   });
-  dialog.addEventListener('close',()=>{ensemble?.onClose();voiceLibrary?.close();clearInterval(probeTimer);probeTimer=null;});
+  workspace=mountVocalWorkspace({dialog,libraryHost,project,getPlan:()=>{const plan=getScorePlan(),model=currentModel();return model?noteEditor.apply(plan,model,'single'):plan;},canEdit:()=>!!currentModel()&&!busy&&!exporting&&!projectBusy&&!libraryBusy,selectNote:i=>noteEditor.selectNote(i),onMessage:message,locked:()=>busy||exporting||projectBusy||libraryBusy});
+  dialog.addEventListener('close',()=>{workspace?.close();ensemble?.onClose();voiceLibrary?.close();clearInterval(probeTimer);probeTimer=null;});
   syncStyle();buttons();
 }

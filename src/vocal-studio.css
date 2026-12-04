@@ -42,3 +42,45 @@
 
 /* Stage 5.2 export destination: one setting for all vocal file formats. */
 .vocal-save-settings{margin:12px 0;padding:12px;border:1px solid #dedbd3;background:#f8f7f2}.vocal-save-settings label{margin:5px 0}.vocal-save-settings [data-save-help]{margin:6px 0 0;font-size:12px;color:#525d54}.jwoo-vocal-dialog [data-download],.jwoo-vocal-dialog [data-midi]{margin-top:8px;width:100%}
+
+
+/* J-WOO 5.2 / dedicated, responsive vocal workspace. */
+.jwoo-vocal-dialog[open]{width:min(1780px,calc(100vw - 20px));height:calc(100dvh - 20px);max-width:none;max-height:none;margin:auto;padding:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;background:#efeee8;border:1px solid #c6c6ba;border-radius:13px;box-shadow:0 22px 80px #10130e55;color:#242a25}
+.vw-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:#242b27;color:#fff;border-bottom:1px solid #39443d}
+.vw-brand{min-width:154px}.vw-brand span{font-size:10px;letter-spacing:.14em;color:#b4c6bd}.jwoo-vocal-dialog .vw-brand h2{font-size:22px;letter-spacing:-.045em;margin:3px 0}
+.vw-nav,.vw-modes,.vw-roll-tools,.vw-roll-zoom{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.jwoo-vocal-dialog .vw-header button{font-size:12px;background:#343e38;border:1px solid #536057;color:#f4f3ed;padding:8px 11px;border-radius:6px}
+.jwoo-vocal-dialog .vw-modes button[aria-pressed=true]{background:#dce8d9;color:#273c32;border-color:#dce8d9}
+.jwoo-vocal-dialog .vw-header [data-close]{font-size:19px;min-width:38px}
+.vw-body{display:grid;grid-template-columns:minmax(218px,260px) minmax(0,1fr) minmax(230px,290px);gap:13px;padding:14px;overflow:auto;min-height:0;align-items:start;overscroll-behavior:contain}
+.vw-left,.vw-center,.vw-right{display:grid;min-width:0;gap:13px;align-content:start}
+.vw-section{min-width:0;padding:13px;border:1px solid #d6d8ce;background:#fbfaf6;border-radius:9px;scroll-margin-top:12px}
+.vw-section-title{font-size:12px;letter-spacing:.035em;color:#52675b;margin:0 0 10px}
+.vw-section .vocal-fields{grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:0 8px}
+.vw-section .vocal-voice-library,.vw-section .vocal-project-panel,.vw-section .vocal-save-settings,.vw-section .vocal-backing,.vw-section .vocal-note-editor{margin:8px 0;background:transparent;border:0;padding:0}
+.vw-section .vocal-voice-library .voice-library-card{grid-template-columns:minmax(0,1fr);padding:9px}.vw-section .voice-library-card .voice-library-info{grid-column:1;grid-row:auto}.vw-section .voice-library-card>button,.vw-section .voice-library-card>a{grid-column:1;text-align:left}
+.vw-section .vocal-ensemble{margin-top:15px}.vw-section .voice-library-heading h3{font-size:17px}.vw-section .voice-library-heading{flex-wrap:wrap}
+.vw-section .vocal-actions{justify-content:flex-start}.vw-section button{border-radius:5px;font-size:12px;background:#334c3e}
+.vw-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 18px;background:#f9f8f2;border-top:1px solid #d4d6cc;min-width:0}.vw-footer [data-status]{margin:0;min-width:0;flex:1}.vw-footer .vocal-actions{flex-shrink:0}.vw-footer [data-render]{background:#376d59;border-radius:6px;font-weight:700}
+.vw-roll-tools{justify-content:space-between;gap:8px}.vw-roll-tools strong{font-size:11px;letter-spacing:.09em;color:#52675b}
+.vw-roll-zoom button{background:#e8ebe3;color:#34453a;border:1px solid #cbd4c8;padding:6px 8px}.vw-zoom-label{min-width:40px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums}
+.jwoo-vocal-dialog .vw-roll-hint{font-size:11px;color:#59665e;margin:8px 0}
+.vw-roll-view{height:350px;width:100%;overflow:auto;position:relative;isolation:isolate;border:1px solid #c4cfc5;background:#f3f5ee;overscroll-behavior:contain}
+.vw-roll-content{position:relative;min-width:100%;min-height:100%}
+.vw-roll-grid{position:absolute;top:31px;left:62px;background:#f3f5ee}
+.vw-pitch-row{height:23px;left:0;right:0;position:absolute;border-bottom:1px solid #d9dfd4}.vw-pitch-row.is-sharp{background:#e8ede6}
+.vw-roll-ruler{position:sticky;top:0;margin-left:62px;height:31px;background:#e3e9de;border-bottom:1px solid #abbdb0;z-index:4}
+.vw-bar{position:absolute;top:0;height:31px;padding:6px 5px;border-left:1px solid #9fb3a4;font-size:11px;font-weight:700;box-sizing:border-box;overflow:hidden}
+.vw-bar-line,.vw-beat-line{position:absolute;top:0;bottom:0;width:1px;pointer-events:none;background:#afc3b4}.vw-beat-line{background:#d2dbd0}
+.vw-roll-keys{position:sticky;left:0;width:62px;background:#f8f7f0;border-right:1px solid #b6c1b4;z-index:3}
+.vw-key{position:absolute;left:0;right:0;height:23px;padding:4px 7px;border-bottom:1px solid #d2d9cf;box-sizing:border-box;font-size:10px;color:#46544a;font-variant-numeric:tabular-nums}.vw-key.is-sharp{background:#414d45;color:#fff}
+.jwoo-vocal-dialog .vw-note{position:absolute;height:19px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;box-sizing:border-box;padding:0 4px;line-height:17px;background:#91b5a0;color:#142d23;border:1px solid #729b83;border-radius:4px;font-size:11px;text-align:left;z-index:1;min-width:0}
+.jwoo-vocal-dialog .vw-note[aria-pressed=true]{background:#315e4d;color:#fff;border-color:#27483d;outline:2px solid #e2ba76;outline-offset:1px}.jwoo-vocal-dialog .vw-note.is-edited{border:1px solid #775e3f}
+.vw-note-curve{position:absolute;height:19px;z-index:2;pointer-events:none;color:#f8edd9;overflow:visible}
+.jwoo-vocal-dialog [data-note-graph]{touch-action:none;cursor:crosshair;max-width:100%;height:150px;border-radius:5px;background:#f4f6ee}
+.jwoo-vocal-dialog [data-pitch-handle]{cursor:grab}
+.jwoo-vocal-dialog[data-workspace-mode=basic] [data-note-pitch],.jwoo-vocal-dialog[data-workspace-mode=basic] .vocal-note-editor .vocal-fields,.jwoo-vocal-dialog[data-workspace-mode=basic] [data-expression]{display:none}
+.jwoo-vocal-dialog :focus-visible{outline:2px solid #bd8c4d;outline-offset:2px}
+@media(max-width:1100px){.vw-body{grid-template-columns:minmax(200px,230px) minmax(0,1fr)}.vw-right{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}.vw-header{flex-wrap:wrap}.vw-nav{order:3;width:100%;flex-wrap:nowrap;overflow:auto}}
+@media(max-width:700px){.jwoo-vocal-dialog[open]{width:100vw;height:100dvh;border-radius:0}.vw-body{grid-template-columns:minmax(0,1fr);padding:8px;gap:8px}.vw-left,.vw-center,.vw-right{grid-column:1;gap:8px}.vw-center{grid-row:1}.vw-right{grid-template-columns:minmax(0,1fr)}.vw-header{padding:8px 10px;gap:6px}.vw-brand{min-width:0}.jwoo-vocal-dialog .vw-brand h2{font-size:18px}.vw-roll-view{height:270px}.vw-footer{padding:8px;flex-wrap:wrap}.vw-footer .vocal-actions{flex-direction:row;flex-wrap:wrap}.vw-footer [data-status]{flex-basis:100%;font-size:11px}}
+@media print{.jwoo-vocal-dialog[open]{display:none!important}}
