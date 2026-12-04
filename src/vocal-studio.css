@@ -84,3 +84,28 @@
 @media(max-width:1100px){.vw-body{grid-template-columns:minmax(200px,230px) minmax(0,1fr)}.vw-right{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}.vw-header{flex-wrap:wrap}.vw-nav{order:3;width:100%;flex-wrap:nowrap;overflow:auto}}
 @media(max-width:700px){.jwoo-vocal-dialog[open]{width:100vw;height:100dvh;border-radius:0}.vw-body{grid-template-columns:minmax(0,1fr);padding:8px;gap:8px}.vw-left,.vw-center,.vw-right{grid-column:1;gap:8px}.vw-center{grid-row:1}.vw-right{grid-template-columns:minmax(0,1fr)}.vw-header{padding:8px 10px;gap:6px}.vw-brand{min-width:0}.jwoo-vocal-dialog .vw-brand h2{font-size:18px}.vw-roll-view{height:270px}.vw-footer{padding:8px;flex-wrap:wrap}.vw-footer .vocal-actions{flex-direction:row;flex-wrap:wrap}.vw-footer [data-status]{flex-basis:100%;font-size:11px}}
 @media print{.jwoo-vocal-dialog[open]{display:none!important}}
+
+/* Contain intrinsic widths in narrow workspaces. Keep deliberate scrolling
+   inside the piano roll and navigation rather than overflowing the dialog. */
+.jwoo-vocal-dialog[open]{grid-template-columns:minmax(0,1fr)}
+.jwoo-vocal-dialog .vw-header,.jwoo-vocal-dialog .vw-body,.jwoo-vocal-dialog .vw-footer{min-width:0;max-width:100%}
+.jwoo-vocal-dialog .vw-nav{min-width:0;max-width:100%}
+.jwoo-vocal-dialog .vw-nav button{flex:0 0 auto}
+.jwoo-vocal-dialog .vw-section,.jwoo-vocal-dialog .vw-section>*{min-width:0;max-width:100%}
+.jwoo-vocal-dialog select,.jwoo-vocal-dialog input,.jwoo-vocal-dialog audio{min-width:0;max-width:100%}
+.jwoo-vocal-dialog .vw-roll-view{max-width:100%;min-width:0}
+.jwoo-vocal-dialog .vw-section .vocal-fields{grid-template-columns:repeat(auto-fit,minmax(min(108px,100%),1fr))}
+.jwoo-vocal-dialog .vocal-pitch-point{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+.jwoo-vocal-dialog .vocal-track-head,.jwoo-vocal-dialog .vocal-library-row,.jwoo-vocal-dialog .voice-library-job-actions{flex-wrap:wrap}
+.jwoo-vocal-dialog .vocal-actions>button,.jwoo-vocal-dialog .vw-section button:not(.vw-note){max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:700px){
+ .jwoo-vocal-dialog .vw-header{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+ .jwoo-vocal-dialog .vw-nav{grid-column:1/-1;grid-row:2;width:100%;min-width:0;overflow-x:auto}
+ .jwoo-vocal-dialog .vw-modes{flex-wrap:nowrap;gap:4px}
+ .jwoo-vocal-dialog .vw-header button{padding:6px 8px}
+ .jwoo-vocal-dialog .vw-brand h2{white-space:normal;overflow-wrap:anywhere}
+ .jwoo-vocal-dialog .vw-footer{display:grid;grid-template-columns:minmax(0,1fr)}
+ .jwoo-vocal-dialog .vw-footer .vocal-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;min-width:0}
+ .jwoo-vocal-dialog .vw-footer .vocal-actions button{min-width:0;white-space:normal;font-size:12px}
+ .jwoo-vocal-dialog .voice-library-job-line{flex-wrap:wrap}
+}

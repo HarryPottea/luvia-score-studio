@@ -256,7 +256,14 @@ try{
  await page.setViewportSize({width:390,height:844});
  if(!await dialog.isVisible())await page.locator('.jwoo-vocal-launch').click();
  const bounds=await dialog.boundingBox();assert.ok(bounds.width<=390&&bounds.height<=844);
- assert.equal(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+ const layout=await dialog.evaluate(e=>[e,...e.querySelectorAll('.vw-header,.vw-body,.vw-footer,.vw-section')].filter(n=>n.getClientRects().length).map(n=>({name:n.dataset.workspaceSection||n.className,client:n.clientWidth,scroll:n.scrollWidth})));
+ console.log('STAGE4_MOBILE_LAYOUT '+JSON.stringify(layout));
+ assert.deepEqual(layout.filter(n=>n.scroll>n.client+1),[],'No horizontal overflow outside dedicated roll/nav scroll containers');
+ await dialog.locator('[data-workspace-nav=editor]').click();
+ assert.ok(await dialog.locator('.vw-roll-view').isVisible());
+ await dialog.locator('button[data-workspace-mode=advanced]').click();
+ await dialog.locator('[data-workspace-nav=export]').click();
+ assert.ok(await dialog.locator('[data-save-mode]').isVisible());
  console.log('PASS_STAGE4_WORKSPACE_UI fullscreen=true pianoRoll=true zoom=true noteSelection=true graphDrag=true responsive=true basicAdvanced=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_VOCAL_BROWSER_SYNTHETIC_TRANSPORT: menu launch, missing-male block, score snapshot, WAV download, stale output invalidation; real singing NOT verified');
