@@ -6,13 +6,14 @@ import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
+import {startReviewSite,REVIEW_ORIGIN} from './review-site.mjs';
 const payload=path.dirname(path.dirname(fileURLToPath(import.meta.url))),windows=process.platform==='win32';
 const ci=process.argv.length===3&&process.argv[2]==='--ci-package-probe'&&process.env.CI==='true'&&process.env.JWOO_STAGE3_PACKAGE_TEST==='1';
 const origin='https://j-woo.production-cew.com';
 const e2e=ci&&process.env.JWOO_STAGE5_E2E==='1'&&process.env.RUNNER_ENVIRONMENT==='github-hosted';
 async function dir(p){await mkdir(p,{recursive:true,mode:0o700});const s=await lstat(p);if(!s.isDirectory()||s.isSymbolicLink())throw Error('Invalid profile directory');}
 async function keyAt(p){let f;try{f=await open(p,'wx',0o600);await f.writeFile(randomBytes(32).toString('hex'));await f.sync();}catch(e){if(e.code!=='EEXIST')throw e;}finally{await f?.close();}const s=await lstat(p);if(!s.isFile()||s.isSymbolicLink()||s.size!==64)throw Error('Invalid credential');const k=await readFile(p,'utf8');if(!/^[a-f0-9]{64}$/.test(k))throw Error('Invalid credential');return k;}
-let bridge,diagnosticRoot=null,phase='startup';
+let bridge,review,diagnosticRoot=null,phase='startup';
 try{
  if(!['win32','darwin'].includes(process.platform)||windows&&arch()!=='x64'||!windows&&!['x64','arm64'].includes(arch()))throw Error('Unsupported platform');
  if(process.argv.length>2&&!ci)throw Error('Invalid launch arguments');
@@ -34,6 +35,9 @@ try{
  // This is NOT native OS consent; no test endpoint exists in the bridge.
  let integration=null;
  phase='seed-session';if(e2e){const {prepareIntegration}=await import('./stage5-installed-e2e.mjs');integration=await prepareIntegration(root);}
+ phase='review-site';const reviewDir=path.join(payload,'vocal-engine','review-site');
+ const reviewStat=await lstat(reviewDir).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+ if(reviewStat){if(!reviewStat.isDirectory()||reviewStat.isSymbolicLink())throw Error('Invalid review directory');review=await startReviewSite(reviewDir);process.env.JWOO_REVIEW_ORIGIN=REVIEW_ORIGIN;}
  phase='bridge-import';bridge=await import('./server.mjs');
  const call=async(route,token=key,from=origin)=>fetch('http://127.0.0.1:'+port+route,{headers:{Origin:from,...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(125000)});
  phase='health';const h=await call('/health');if(!h.ok||!(await h.json()).managedInstall)throw Error('Managed bridge startup failed');
@@ -43,9 +47,10 @@ try{
   phase='initial-gates';assert.equal((await call('/catalog',null)).status,401);assert.equal((await call('/catalog',key,'https://untrusted.invalid')).status,403);
   const a=await call('/catalog');assert.equal(a.status,200);const catalog=(await a.json()).models;
   assert.ok(catalog.some(v=>v.id==='chiaki-v1.7'&&v.availability==='available'));assert.ok(catalog.some(v=>v.id==='aegaeon'&&v.availability==='awaiting-source-authorization'));
+  if(review){phase='local-review';const page=await fetch(REVIEW_ORIGIN+'/');assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes('J-WOO 5.2'));const asset=html.match(/src="(\.\/assets\/[^"\s]+\.js)"/);assert.ok(asset);assert.equal((await fetch(new URL(asset[1],REVIEW_ORIGIN+'/'),{method:'HEAD'})).status,200);assert.equal((await fetch(REVIEW_ORIGIN+'/',{method:'POST'})).status,403);assert.equal((await fetch(REVIEW_ORIGIN+'/%2e%2e%2fpackage.json')).status,404);assert.equal((await call('/catalog',null,REVIEW_ORIGIN)).status,401);const local=await call('/catalog',key,REVIEW_ORIGIN);assert.equal(local.status,200);assert.equal(local.headers.get('access-control-allow-origin'),REVIEW_ORIGIN);assert.equal((await call('/catalog',key,'http://127.0.0.1:19475')).status,403);console.log('PASS_STAGE7_PACKAGED_REVIEW_SITE exactOrigin=true auth=true asset=true traversalDenied=true');}
   phase='integration';if(integration)await integration.run({origin,port,bridge});
   phase='shutdown';
-  assert.equal(await bridge.stopBridge(),true);
+  assert.equal(await bridge.stopBridge(),true);await review?.close();
   await writeFile(path.join(path.dirname(root),'probe-result.json'),JSON.stringify({status:'PASS_STAGE3_INSTALLED_MANAGED_BRIDGE',platform:process.platform,arch:arch(),auth:true,origin:true,catalog:true,native:true,profile:true,releaseAuthorized:false}),{mode:0o600});
   console.log('PASS_STAGE3_INSTALLED_MANAGED_BRIDGE');process.exit(0);
  }
@@ -54,9 +59,9 @@ try{
   if(quitting)return;
   if(bridge.bridgeBusy()){if(!orphan)console.log('JWOO_DESKTOP_BUSY');return;}
   quitting=true;
-  try{if(await bridge.stopBridge()){console.log('JWOO_DESKTOP_STOPPED');process.exit(0);}else{quitting=false;console.log('JWOO_DESKTOP_BUSY');}}catch{console.log('JWOO_DESKTOP_ERROR');process.exit(1);}
+  try{if(await bridge.stopBridge()){await review?.close();console.log('JWOO_DESKTOP_STOPPED');process.exit(0);}else{quitting=false;console.log('JWOO_DESKTOP_BUSY');}}catch{console.log('JWOO_DESKTOP_ERROR');process.exit(1);}
  }
  const rl=createInterface({input:process.stdin,terminal:false});
  rl.on('line',line=>{if(line==='STOP')void stop();});
  rl.on('close',()=>{orphan=true;void stop();const t=setInterval(()=>void stop(),1000);t.unref();});
-}catch(e){if(ci&&diagnosticRoot){const line=String(e.stack||'').match(/(?:stage5-installed-e2e|desktop-entry|server|session-store|install-manager)\.mjs:(\d+):(\d+)/);const code=typeof e.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(e.code)?e.code:null;const report={phase,step:e.jwooStep||null,code,name:e.name==='AssertionError'?'AssertionError':'Error',line:line?Number(line[1]):null,actual:typeof e.actual==='number'||typeof e.actual==='boolean'?e.actual:null,expected:typeof e.expected==='number'||typeof e.expected==='boolean'?e.expected:null,installError:e.jwooInstallError||null};await writeFile(path.join(diagnosticRoot,'probe-failure.json'),JSON.stringify(report),{mode:0o600}).catch(()=>{});}try{await bridge?.stopBridge();}catch{}console.error('J-WOO desktop startup failed: '+(e.code==='EADDRINUSE'?'PORT_IN_USE':'STARTUP_FAILED'));console.log('JWOO_DESKTOP_ERROR');process.exit(1);}
+}catch(e){if(ci&&diagnosticRoot){const line=String(e.stack||'').match(/(?:stage5-installed-e2e|desktop-entry|server|session-store|install-manager)\.mjs:(\d+):(\d+)/);const code=typeof e.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(e.code)?e.code:null;const report={phase,step:e.jwooStep||null,code,name:e.name==='AssertionError'?'AssertionError':'Error',line:line?Number(line[1]):null,actual:typeof e.actual==='number'||typeof e.actual==='boolean'?e.actual:null,expected:typeof e.expected==='number'||typeof e.expected==='boolean'?e.expected:null,installError:e.jwooInstallError||null};await writeFile(path.join(diagnosticRoot,'probe-failure.json'),JSON.stringify(report),{mode:0o600}).catch(()=>{});}try{await bridge?.stopBridge();await review?.close();}catch{}console.error('J-WOO desktop startup failed: '+(e.code==='EADDRINUSE'?'PORT_IN_USE':'STARTUP_FAILED'));console.log('JWOO_DESKTOP_ERROR');process.exit(1);}

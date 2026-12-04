@@ -17,8 +17,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>J-WOO Vocal Engine</string>
 <key>CFBundleExecutable</key><string>JwooLauncher</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>51</string>
-<key>CFBundleShortVersionString</key><string>5.1</string>
+<key>CFBundleVersion</key><string>52</string>
+<key>CFBundleShortVersionString</key><string>5.2</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -58,11 +58,11 @@ if [[ "$PRIVATE_MAC" = 1 ]]; then
  echo 'PASS_JWOO_PRIVATE_MAC_ADHOC_BUILD notarized=false gatekeeperApproval=NOT_TESTED'
 fi
 ln -s /Applications "$ROOT/image/Applications"
-DMG="$OUT/J-WOO-5.1-Setup-$RID-candidate.dmg"
+DMG="$OUT/J-WOO-5.2-Setup-$RID-candidate.dmg"
 ok=0
 for attempt in 1 2 3; do
  rm -f "$ROOT/package.dmg"
- if hdiutil create -volname "J-WOO Vocal Engine 5.1" -srcfolder "$ROOT/image" -format UDZO "$ROOT/package.dmg" && hdiutil verify "$ROOT/package.dmg"; then ok=1; break; fi
+ if hdiutil create -volname "J-WOO Vocal Engine 5.2" -srcfolder "$ROOT/image" -format UDZO "$ROOT/package.dmg" && hdiutil verify "$ROOT/package.dmg"; then ok=1; break; fi
  if [[ "$attempt" != 3 ]]; then sleep 3; fi
 done
 [[ "$ok" = 1 ]]
