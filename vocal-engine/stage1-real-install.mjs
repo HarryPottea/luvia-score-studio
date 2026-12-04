@@ -43,7 +43,7 @@ try{
  const rendered=await req('/render',{method:'POST',body:{plan,modelId:found.voices[0].id,style:STYLES.neutral}});assert.equal(rendered.status,200);const wav=validateRenderedWav(Buffer.from(await rendered.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));
  const before=await readFile(registry);assert.equal((await req('/install',{method:'POST',body:input})).status,202);assert.equal((await finish()).alreadyInstalled,true);assert.deepEqual(await readFile(registry),before);
  await stop();await launch();const restored=await (await req('/voices')).json();assert.deepEqual(restored,found);assert.equal((await (await req('/catalog')).json()).models[0].installed,true);
- console.log(JSON.stringify({status:'PASS_STAGE1_REAL_MANAGED_INSTALL',platform:process.platform,arch:process.arch,bytes:job.received,releasedArchiveBytes:job.releasedArchiveBytes,wavBytes:wav.length,termsGate:true,authGate:true,duplicatePreserved:true,restartDiscovery:true,maleBlockedPendingSource:true,audition:'NOT_VERIFIED',releaseAuthorized:false}));
+ console.log(JSON.stringify({status:'PASS_STAGE1_REAL_MANAGED_INSTALL',platform:process.platform,arch:process.arch,bytes:job.received,releasedArchiveBytes:job.releasedArchiveBytes,wavBytes:wav.length,termsGate:true,authGate:true,duplicatePreserved:true,restartDiscovery:true,aegaeonBlockedPendingSource:true,audition:'NOT_VERIFIED',releaseAuthorized:false}));
  if(process.env.JWOO_STAGE3_VOICE_LIFECYCLE==='1'){
   const male=VOICE_CATALOG.find(m=>m.id==='tiger-v106'),maleReq={modelId:male.id,termsRevision:male.termsRevision,accepted:true};
   assert.equal((await req('/install',{method:'POST',body:{...maleReq,accepted:false}})).status,400);
@@ -63,7 +63,8 @@ try{
   assert.equal((await req('/install/remove',{method:'POST',body:{modelId:male.id,confirmed:true}})).status,202);
   let maleRemoved;for(let i=0;i<300;i++){maleRemoved=(await(await req('/install/status')).json()).job;if(['removed','failed'].includes(maleRemoved.state))break;await sleep(1000);}
   assert.equal(maleRemoved.state,'removed',JSON.stringify(maleRemoved));assert.equal(maleRemoved.cleanup,'BANK_REMOVED');
-  assert.deepEqual((await(await req('/voices')).json()).voices,found);
+  // Compare arrays on both sides; the original snapshot is the API envelope.
+  assert.deepEqual((await(await req('/voices')).json()).voices,found.voices);
   console.log(JSON.stringify({status:'PASS_STAGE3_REAL_DUAL_VOICE_SAME_SCORE',platform:process.platform,arch:process.arch,femaleBytes:wav.length,maleBytes:maleWav.length,distinct:true,privateNoncommercial:true,managedInstall:true,remove:true,restart:true,audition:'NOT_VERIFIED',releaseAuthorized:false}));
   const bank='bank-'+model.assets[0].sha256;
   assert.equal((await req('/install/remove',{method:'POST',body:{modelId:model.id,confirmed:true},token:null})).status,401);
@@ -74,7 +75,7 @@ try{
   assert.equal(removed.state,'removed',JSON.stringify(removed));assert.equal(removed.cleanup,'BANK_REMOVED',JSON.stringify(removed));assert.ok(!(await readdir(path.join(data,'Singers'))).includes(bank));
   assert.deepEqual((await(await req('/voices')).json()).voices,[]);assert.equal((await(await req('/catalog')).json()).models[0].installed,false);
   await stop();await launch();assert.deepEqual((await(await req('/voices')).json()).voices,[]);
-  console.log('PASS_STAGE3_REAL_MANAGED_REMOVAL platform='+process.platform+' arch='+process.arch+' native=true bankRemoved=true auth=true restart=true maleStillBlocked=true');
+  console.log('PASS_STAGE3_REAL_MANAGED_REMOVAL platform='+process.platform+' arch='+process.arch+' native=true bankRemoved=true auth=true restart=true aegaeonStillBlocked=true');
  }
 
 }finally{measurementStop=true;await measurement?.catch(()=>{});await stop();await rm(root,{recursive:true,force:true});}
