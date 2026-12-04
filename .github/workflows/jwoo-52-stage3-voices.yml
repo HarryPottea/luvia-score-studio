@@ -6,8 +6,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: jwoo-52-stage3-${{ github.ref }}
-  cancel-in-progress: true
+  group: jwoo-52-stage3-${{ github.sha }}-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   male-source-review:
     runs-on: ubuntu-24.04

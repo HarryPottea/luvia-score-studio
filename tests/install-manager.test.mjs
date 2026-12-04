@@ -60,12 +60,12 @@ test('native command waits for exit and aborts a disposable child, without autom
  await assert.rejects(runInstallCommand(process.execPath,['-e','process.exit(0)'],{env:process.env,timeout:10000,signal:abort.signal}),e=>e.name==='AbortError');
 });
 
-test('versioned voice lifecycle: install next before remove old, immutable deletion and modified bank preservation',async()=>{
+test('versioned voice lifecycle: Windows separator normalization, install next before remove old, immutable deletion and modified bank preservation',async()=>{
  const root=await mkdtemp(path.join(tmpdir(),'jwoo-lifecycle-')),data=path.join(root,'ManagedData'),registry=path.join(root,'models.managed.json');
  const nextBody=Buffer.from('synthetic next version'),next={...model,id:'fixture-male-v2',family:'fixture',version:'2',releaseOrder:2,termsRevision:'r2',assets:[model.assets[0],{...model.assets[1],url:'https://fixture.invalid/voice-v2',bytes:nextBody.length,sha256:hash(nextBody)}]};
  const old={...model,family:'fixture',version:'1',releaseOrder:1};
  const payloads={'/voice':body,'/voice-v2':nextBody,'/dependency':dep};
- const installNative=async({model:m,profile})=>{const a=m.assets.find(a=>a.kind==='voice'),bank=path.join(profile,'Singers','bank-'+a.sha256),d=path.join(profile,'Dependencies','fixture-vocoder');await mkdir(bank,{recursive:true});await mkdir(d,{recursive:true});await writeFile(path.join(bank,'voice.bin'),payloads[new URL(a.url).pathname]);await writeFile(path.join(d,'vocoder.bin'),dep);return {id:'bank-'+a.sha256+'/Fixture',label:'fixture',expressions:[],probeSha256:a.sha256};};
+ const installNative=async({model:m,profile})=>{const a=m.assets.find(a=>a.kind==='voice'),bank=path.join(profile,'Singers','bank-'+a.sha256),d=path.join(profile,'Dependencies','fixture-vocoder');await mkdir(bank,{recursive:true});await mkdir(d,{recursive:true});await writeFile(path.join(bank,'voice.bin'),payloads[new URL(a.url).pathname]);await writeFile(path.join(d,'vocoder.bin'),dep);return {id:'bank-'+a.sha256+(m.releaseOrder===1?'\\Fixture':'/Fixture'),label:'fixture',expressions:[],probeSha256:a.sha256};};
  const options={data,registry,catalog:[old,next],fetcher:async u=>new Response(payloads[u.pathname]),installNative,freeSpace:async()=>({bavail:10000000,bsize:4096})};
  const oldDir=path.join(data,'Singers','bank-'+hash(body)),newDir=path.join(data,'Singers','bank-'+hash(nextBody));
  try{

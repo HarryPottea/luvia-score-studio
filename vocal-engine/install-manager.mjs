@@ -198,9 +198,9 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   let deregistered=false;
   try{
    const r=await readRegistry(registry),v=r.voices.find(x=>x.catalogId===model.id),bank='bank-'+asset.sha256;
-   if(!v||v.archiveSha256!==asset.sha256||!v.id.replaceAll('\\\\','/').startsWith(bank+'/'))fail('REGISTERED_BANK_MISMATCH');
+   if(!v||v.archiveSha256!==asset.sha256||!v.id.replaceAll('\\','/').startsWith(bank+'/'))fail('REGISTERED_BANK_MISMATCH');
    const target=path.join(data,'Singers',bank),present=await exists(target);
-   const shared=r.voices.some(x=>x!==v&&(x.archiveSha256===asset.sha256||x.id.replaceAll('\\\\','/').startsWith(bank+'/')));
+   const shared=r.voices.some(x=>x!==v&&(x.archiveSha256===asset.sha256||x.id.replaceAll('\\','/').startsWith(bank+'/')));
    // Fingerprint only immutable banks installed by this manager; never remove
    // unknown or modified files. Older registrations can be removed without
    // claiming physical deletion.
