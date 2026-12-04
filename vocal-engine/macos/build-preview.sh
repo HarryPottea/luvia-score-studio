@@ -71,31 +71,15 @@ if [[ "${JWOO_STAGE0_V17_POC:-0}" = 1 ]]; then
   "$STAGE/runtime/node" "$ROOT/vocal-engine/stage0-chiaki-v17-poc.mjs" "$STAGE/engine/JwooRender" --ci-stage0-official-chiaki
 fi
 # Actual licensed model render on Apple Silicon CI; model is downloaded to a private temp profile and removed.
+# MediaFire's terms prohibit automated retrieval without authorization.
+# Preserve historical compatibility evidence; do not repeat scraping or
+# claim a user-ready male model. Female native acceptance remains required.
 if [[ "$RID" = osx-arm64 ]]; then
-  # Both independent real-model checks must run even when the other fails.
-  female=0; male=0
-  mkdir -m 700 "$WORK/ensemble-real"
-  export JWOO_ENSEMBLE_TEST_DIR="$WORK/ensemble-real"
-  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render || female=$?
-  # The public model is separately downloaded to a disposable profile; not bundled.
-  if python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip" && python3 "$ROOT/vocal-engine/fetch-test-vocoder.py" "$WORK/vocoder"; then
-    "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip" "$WORK/vocoder" || male=$?
-  else
-    male=1
-  fi
-  echo "REAL_MODEL_GATES female=$female male=$male"
-  [[ "$female" = 0 && "$male" = 0 ]] || exit 1
-  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-ensemble-smoke.mjs" "$WORK/ensemble-real"
-  rm -rf "$WORK/ensemble-real"
-  unset JWOO_ENSEMBLE_TEST_DIR
+  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-chiaki-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-chiaki" --ci-licensed-chiaki-render
 fi
-# Extend the existing pinned compatibility test to Intel; ARM already tested above.
-if [[ "$RID" = osx-x64 && "${JWOO_STAGE0_MALE_COMPAT_POC:-0}" = 1 ]]; then
-  [[ "${CI:-}" = true ]] || exit 1
-  python3 "$ROOT/vocal-engine/audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$WORK/AEGAEON.zip"
-  python3 "$ROOT/vocal-engine/fetch-test-vocoder.py" "$WORK/vocoder"
-  "$STAGE/runtime/node" "$ROOT/vocal-engine/real-aegaeon-smoke.mjs" "$STAGE/engine/JwooRender" "$WORK/real-aegaeon" --ci-aegaeon-compatibility-only "$WORK/AEGAEON.zip" "$WORK/vocoder"
-  echo 'PASS_STAGE0_MALE_INTEL_COMPATIBILITY_ONLY'
+if [[ "${JWOO_STAGE0_MALE_COMPAT_POC:-0}" = 1 ]]; then
+  echo 'MALE_SOURCE_AUTHORIZATION_REQUIRED: automated MediaFire retrieval disabled' >&2
+  exit 1
 fi
 if [[ "${JWOO_STAGE1_REAL_INSTALL:-0}" = 1 ]]; then
   "$STAGE/runtime/node" "$ROOT/vocal-engine/stage1-real-install.mjs" "$STAGE/engine/JwooRender" --ci-stage1-managed-install
