@@ -1,9 +1,10 @@
 import JSZip from 'jszip';
+import {saveResultText} from './file-save.js';
 import {mountNoteEditor} from './vocal-note-editor.js';
 import {renderIdentity} from './vocal-workflow.js';
 import {prepareEnsemble,ensembleIdentity,audioIdentity,renderEnsemble,ClipCache,ensembleManifest,MAX_TRACKS} from './vocal-ensemble-core.js';
 const presets=[['neutral','기본'],['musical','뮤지컬'],['soft','부드럽게'],['sad','슬프게'],['strong','힘 있게']];
-export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
+export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile}){
  const root=document.createElement('section');root.className='vocal-ensemble';root.innerHTML='<h3>Ensemble / 멀티 보컬</h3><p>악보 성부별 캐릭터와 보컬 지정 · 최대 8트랙 · 위의 마디 범위와 템포를 공유합니다.</p><div data-ens-rows></div><div class="vocal-actions"><button type="button" data-ens-add>＋ 보컬 트랙</button><button type="button" data-ens-render>전체 가창 생성 / 재시도</button><button type="button" data-ens-cancel disabled>대기열 중단</button></div><p data-ens-status role="status" aria-live="polite">설치된 보컬과 악보 성부를 지정하세요.</p><div class="vocal-actions"><button type="button" data-ens-preview disabled>합창 믹스 듣기</button><button type="button" data-ens-backing disabled>반주 포함 미리 듣기</button><button type="button" data-ens-export disabled>Logic 멀티트랙 ZIP 저장</button></div><audio data-ens-audio controls hidden></audio><p>성부별 원음 스템과 믹스는 같은 시작 위치와 길이로 출력됩니다. 중단은 현재 엔진 요청 종료 후 다음 성부를 시작하지 않습니다.</p>';
  dialog.append(root);
  const q=s=>root.querySelector(s),list=q('[data-ens-rows]'),audio=q('[data-ens-audio]'),cache=new ClipCache();
@@ -92,15 +93,17 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,download}){
   const id=currentFull(),saved=result,b=context().backing,backing=kind==='backing'?b:null;if(kind==='backing'&&!b)return;
   clearPreview();const ticket=previewTicket;stop=false;setActive(true);msg('공통 시간축 오디오 처리 중…');
   try{
-   const a=await worker(rows,{exportStems:kind==='export',backing});
-   const guard=()=>{if(stop||result!==saved||id!==currentFull()||ticket!==previewTicket)throw Error('설정 변경 또는 중단으로 결과를 폐기했습니다.');};
-   guard();
+   const guard=()=>!stop&&result===saved&&id===currentFull()&&ticket===previewTicket;
    if(kind==='export'){
+    const outcome=await saveFile('zip','Ensemble-Logic',async()=>{
+    const a=await worker(rows,{exportStems:true,backing});
     const manifest=ensembleManifest(rows,a),zip=new JSZip();zip.file('00-Ensemble-mix.wav',a.mix);zip.file('02-Tempo-map.mid',a.midi);zip.file('03-Ensemble.json',JSON.stringify(manifest,null,2));
     for(const [i,s] of a.stems.entries())zip.file(manifest.tracks[i].stem,s.wav);
     zip.file('README.txt','J-WOO Ensemble. Import all dry stems at score start. Mix reflects gain/pan/mute/solo. Stems are dry, equal length, and include leading silence. Backing is preview only. Tempo MIDI is optional; meter/pickup and actual Logic alignment must be checked. See credits and terms in 03-Ensemble.json.');
-    const blob=await zip.generateAsync({type:'blob',compression:'STORE'});guard();download(blob,'J-WOO-Ensemble-Logic.zip','application/zip');msg('Logic 멀티트랙 ZIP 저장 완료 · '+rows.length+'개 스템 + 믹스');
+    return zip.generateAsync({type:'blob',compression:'STORE'});
+    },guard);msg(saveResultText(outcome));
    }else{
+    const a=await worker(rows,{exportStems:false,backing});if(!guard())throw Error('설정 변경 또는 중단으로 결과를 폐기했습니다.');
     url=URL.createObjectURL(new Blob([a.mix],{type:'audio/wav'}));audio.src=url;audio.hidden=false;msg((kind==='backing'?'반주 포함 ':'')+'앙상블 믹스 준비 · '+a.activeIds.length+'개 활성 트랙');
    }
   }catch(e){msg(e.message);}finally{setActive(false);}
