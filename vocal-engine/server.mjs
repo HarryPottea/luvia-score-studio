@@ -16,6 +16,7 @@ const key=process.env.JWOO_VOCAL_KEY||'',backendKey=process.env.OPENUTAU_API_KEY
 const origin=process.env.JWOO_ORIGIN||'';
 const port=Number(process.env.JWOO_PORT||19470);if(![19470,19473].includes(port))throw Error('Invalid local engine port');
 const renderer=process.env.JWOO_RENDERER||'', pairing=process.env.JWOO_PAIRING==='1';
+const reviewOrigin=renderer&&process.env.JWOO_MANAGED_INSTALL==='1'&&process.env.JWOO_SESSION_FILE&&origin==='https://j-woo.production-cew.com'&&process.env.JWOO_REVIEW_ORIGIN==='http://127.0.0.1:19474'?'http://127.0.0.1:19474':null;
 const run=promisify(execFile);
 const backend=new URL(process.env.OPENUTAU_URL||'http://127.0.0.1:19471');
 if(key.length<24||(!renderer&&!backendKey)||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)||backend.protocol!=='http:'||backend.hostname!=='127.0.0.1'||backend.port==='19470'||backend.pathname!=='/'||backend.username||backend.password||backend.search||backend.hash)throw Error('Configure JWOO_VOCAL_KEY (24+ chars), JWOO_ORIGIN, OPENUTAU_API_KEY and a separate loopback OPENUTAU_URL.');
@@ -71,11 +72,11 @@ async function renderNative(ustx,plan){
 }
 const server=http.createServer(async(req,res)=>{
  const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};
- if(req.headers.host!==('127.0.0.1:'+port)||req.headers.origin!==origin){json(403,{error:'Origin denied'});return;}
+ if(req.headers.host!==('127.0.0.1:'+port)||(req.headers.origin!==origin&&(!reviewOrigin||req.headers.origin!==reviewOrigin))){json(403,{error:'Origin denied'});return;}
  if(closing){json(503,{error:'Engine stopping'});return;}
- res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
+ res.setHeader('Access-Control-Allow-Origin',req.headers.origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;}
- if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId});return;}
+ if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId,releaseVersion:'5.2',reviewSite:!!reviewOrigin});return;}
  if(req.method==='POST'&&req.url==='/pair'&&pairing){
   if(pairBusy||Date.now()-lastPair<15000){json(429,{error:'Pairing busy'});return;}
   pairBusy=true;lastPair=Date.now();
