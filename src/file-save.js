@@ -9,7 +9,7 @@ const types=Object.freeze({
 });
 const reserved=/^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i;
 export function safeSaveName(title,kind,suffix=''){
- const t=types[kind];if(!t)throw Error('지원하지 않는 저장 형식');
+ const t=Object.hasOwn(types,kind)?types[kind]:null;if(!t)throw Error('지원하지 않는 저장 형식');
  const clean=v=>String(v??'').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');
  let stem=clean(title).replace(/\.(musicxml|xml|mxl|wav|midi?|zip|ustx|json)$/i,'').replace(/[. ]+$/g,'')||'J-WOO';
  const tag=clean(suffix);
@@ -25,6 +25,7 @@ export function saveResultText(r){
  if(r.state==='saved')return '저장 및 내용 검증 완료 · '+r.name;
  if(r.state==='download-requested')return '다운로드 요청 완료 · '+r.name+' · 브라우저 다운로드 목록에서 저장 여부와 위치를 확인하세요.';
  if(r.state==='cancelled')return '저장을 취소했습니다. 자동으로 다시 다운로드하지 않습니다.';
+ if(r.state==='write-uncertain')return '파일 저장 결과를 확인할 수 없습니다 · '+r.name+' · 선택한 위치를 확인하세요. 자동 재시도하지 않습니다.';
  if(r.state==='verification-failed')return '파일 쓰기는 종료되었으나 저장 내용 검증 실패 · '+r.name+' · 파일을 확인한 후 다시 저장하세요.';
  return '저장 실패 · '+r.message;
 }
@@ -43,7 +44,7 @@ export function createFileSaver(env=globalThis){
  // so browsers that require transient user activation can grant a destination.
  async function save({title,kind,suffix='',mode='download',produce,guard=()=>true}){
   if(busy)return {state:'failed',message:'다른 저장 작업이 진행 중입니다.'};
-  busy=true;let writable=null,committed=false,name='파일';
+  busy=true;let writable=null,committed=false,closing=false,name='파일';
   try{
    const t=types[kind];name=safeSaveName(title,kind,suffix);
    if(typeof produce!=='function'||!['download','choose'].includes(mode))throw Error('저장 요청 오류');
@@ -65,7 +66,7 @@ export function createFileSaver(env=globalThis){
     if(!guard())throw Error('작업 내용이 변경되었습니다.');
     await writable.write(blob);
     if(!guard())throw Error('작업 내용이 변경되었습니다.');
-    await writable.close();committed=true;writable=null;
+    closing=true;await writable.close();committed=true;writable=null;
     if(!await verifyBlob(blob,await handle.getFile()))return {state:'verification-failed',name,bytes:blob.size};
     return {state:'saved',name,bytes:blob.size};
    }
@@ -76,6 +77,7 @@ export function createFileSaver(env=globalThis){
   }catch(e){
    if(writable)try{await writable.abort();}catch{}
    if(committed)return {state:'verification-failed',name};
+   if(closing)return {state:'write-uncertain',name};
    if(e?.name==='AbortError')return {state:'cancelled'};
    return {state:'failed',message:e?.message||'알 수 없는 오류'};
   }finally{busy=false;}
