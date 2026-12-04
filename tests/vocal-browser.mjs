@@ -49,7 +49,7 @@ try{
  await dialog.locator('[data-download]').waitFor({state:'visible'});
  assert.equal(requests.length,1);assert.deepEqual(requests[0].plan.notes.map(n=>[n.position,n.tone,n.lyric]),[[480,60,'빛'],[1440,64,'나']]);
  assert.equal(requests[0].plan.duration,1920);
- const downloaded=page.waitForEvent('download');await dialog.locator('[data-download]').click();assert.equal((await downloaded).suggestedFilename(),'J-WOO-vocal-guide.wav');
+ const downloaded=page.waitForEvent('download');await dialog.locator('[data-download]').click();assert.equal((await downloaded).suggestedFilename(),'vocal-stage1-vocal-guide.wav');
  // Stage 2: open a real two-bar score, choose the second bar and render a
  // deterministic synthetic clip through the same authenticated transport.
  await dialog.locator('[data-close]').click();
@@ -75,12 +75,15 @@ try{
  const mixedBytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(document.querySelector('.jwoo-vocal-dialog audio').src)).arrayBuffer())));
  const mixed=readPcmWav(new Uint8Array(mixedBytes));assert.equal(mixed.channels,2);assert.equal(mixed.frames,32000);assert.ok(Math.abs(mixed.sample(0,0)-.08125)<.0001);assert.ok(Math.abs(mixed.sample(0,1)+.08125)<.0001);
  const pkg=page.waitForEvent('download');await dialog.locator('[data-logic]').click();const file=await pkg;
- assert.equal(file.suggestedFilename(),'J-WOO-Logic-guide.zip');
+ assert.equal(file.suggestedFilename(),'vocal-stage2-Logic-guide.zip');
  const z=await JSZip.loadAsync(await readFile(await file.path()));
  assert.deepEqual(Object.keys(z.files).sort(),['01-Vocal-from-score-start.wav','02-Tempo-map.mid','03-Timeline.json','README.txt']);
  const manifest=JSON.parse(await z.file('03-Timeline.json').async('string'));assert.equal(manifest.timeline.offsetSeconds,2);assert.equal(manifest.timeline.clipSeconds,4);assert.equal(manifest.audio.offsetFrames,16000);
  const aligned=readPcmWav(await z.file('01-Vocal-from-score-start.wav').async('uint8array'));assert.equal(aligned.frames,48000);assert.equal(aligned.sample(19999),0);assert.equal(aligned.sample(20000),.25);
  assert.equal((await z.file('02-Tempo-map.mid').async('uint8array'))[0],77);
+ const midiEvent=page.waitForEvent('download');await dialog.locator('[data-midi]').click();const mf=await midiEvent;assert.equal(mf.suggestedFilename(),'vocal-stage2-tempo-map.mid');assert.deepEqual(await readFile(await mf.path()),Buffer.from(await z.file('02-Tempo-map.mid').async('uint8array')));
+ await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('다운로드 요청 완료'));
+
  await dialog.locator('[data-tempo-scale]').fill('150');assert.equal(await dialog.locator('[data-logic]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);assert.equal(await dialog.locator('[data-backing-confirm]').isChecked(),false);
  console.log('PASS_STAGE2_SYNTHETIC_BROWSER: score range, actual WAV preview mix, Logic ZIP contents/offset, stale export blocked');
  // Stage 3: independent score parts, intentional failure and cache retry,
@@ -122,7 +125,7 @@ try{
  await panel.locator('[data-ens-preview]').click();
  await page.waitForFunction(()=>document.querySelector('[data-ens-status]')?.textContent.includes('1개 활성 트랙'));
  const epkg=page.waitForEvent('download');await panel.locator('[data-ens-export]').click();const ef=await epkg;
- assert.equal(ef.suggestedFilename(),'J-WOO-Ensemble-Logic.zip');
+ assert.equal(ef.suggestedFilename(),'vocal-stage3-Ensemble-Logic.zip');
  const ez=await JSZip.loadAsync(await readFile(await ef.path()));
  const em=JSON.parse(await ez.file('03-Ensemble.json').async('string'));
  assert.deepEqual(em.tracks.map(t=>t.name),['Lead','Harmony']);assert.equal(em.audio.offsetFrames,88200);
@@ -187,7 +190,7 @@ try{
  assert.ok(await project.locator('[data-library-download]').count()>0);
  const pd=page.waitForEvent('download');await project.locator('[data-save-project]').click();const pf=await pd;
  const savedBytes=await readFile(await pf.path()),saved=JSON.parse(savedBytes.toString('utf8'));
- assert.equal(pf.suggestedFilename(),'J-WOO-Vocal-Project.json');
+ assert.equal(pf.suggestedFilename(),'Rehearsal revision A-Vocal-Project.json');
  assert.equal(saved.schema,'jwoo-vocal-project-v1');assert.equal(saved.title,'Rehearsal revision A');assert.equal(saved.tracks.length,2);
  assert.equal(saved.singleEdits[0].edits[0].edit.lyric,'나');assert.equal(saved.ensembleEdits[0].id,'track-2');assert.equal(saved.ensembleEdits[0].edits[0].edit.lyric,'라');
  assert.equal(saved.settings.tempoScale,100);assert.ok(!savedBytes.toString().includes('x'.repeat(32)));
