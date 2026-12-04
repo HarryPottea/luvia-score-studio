@@ -206,6 +206,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     const ticket=connectionEpoch,r=await request('/voices');if(!r.ok)throw Error('모델 목록 갱신 실패');
     const data=await r.json();if(ticket!==connectionEpoch||!guard())return;
     const previous=currentModel()?.id;models=data.voices.filter(v=>v&&typeof v.id==='string'&&Array.isArray(v.expressions));fillModels();
+    if(previous&&!models.some(v=>v.id===previous)){singleCache.clear();audioLibrary.clear();noteEditor?.clear();invalidate('선택한 보컬이 제거되었습니다. 다른 보컬을 선택하세요.');}
     const match=model?models.find(v=>v.catalogId===model.id&&v.gender===model.gender):null;
     if(model&&!match)throw Error('설치 모델 확인 실패');
     if(match&&(select||!previous)){
