@@ -5,8 +5,12 @@ if os.environ.get("CI") != "true":
     raise SystemExit("Disposable CI inspection only")
 owner_repo = "spicytigermeat/tiger_diffsinger"
 tag = "v106"
-api = "https://api.github.com/repos/" + owner_repo + "/releases/tags/" + tag
-allowed = {"api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+# Exact public release metadata independently retrieved on 2026-12-04.
+# The release API reported digest=null. Do not invent a publisher digest.
+expected_name = "TIGER_DS_v106_PACK.zip"
+expected_size = 555302285
+url = "https://github.com/" + owner_repo + "/releases/download/" + tag + "/" + expected_name
+allowed = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 def safe(url):
     p = urllib.parse.urlsplit(url)
     return p.scheme == "https" and p.hostname in allowed and not p.username and not p.password and not p.port
@@ -20,26 +24,8 @@ def get(url):
     if not safe(url):
         raise ValueError("Unexpected release source")
     return opener.open(urllib.request.Request(url, headers={"User-Agent": "J-WOO-private-model-review/1.0"}), timeout=60)
-with get(api) as response:
-    raw = response.read(1024 * 1024 + 1)
-    if len(raw) > 1024 * 1024:
-        raise ValueError("Metadata limit")
-    release = json.loads(raw)
-if release["tag_name"] != tag or release["draft"]:
-    raise ValueError("Wrong release")
-assets = release["assets"]
-print(json.dumps({"release": release["html_url"], "assets": [{"name": a["name"], "bytes": a["size"], "digest": a.get("digest"), "url": a["browser_download_url"]} for a in assets]}))
-# Identity confirmed from the official release API, not a fuzzy archive match.
-expected_name = "TIGER_DS_v106_PACK.zip"
-expected_size = 555302285
-packs = [a for a in assets if a["name"] == expected_name]
-if len(packs) != 1:
-    raise ValueError("Expected exact published asset")
-a = packs[0]
-url = a["browser_download_url"]
-expected_url = "https://github.com/" + owner_repo + "/releases/download/" + tag + "/" + expected_name
-if url != expected_url or a["size"] != expected_size:
-    raise ValueError("Published asset identity or size changed")
+# The metadata is already known; no redundant unauthenticated REST request.
+print(json.dumps({"release": "https://github.com/" + owner_repo + "/releases/tag/" + tag, "asset": expected_name, "bytes": expected_size, "url": url, "metadataApiCalls": 0, "publisherDigestAvailable": False}), flush=True)
 with tempfile.TemporaryDirectory(prefix="jwoo-tiger-audit-") as directory:
     p = pathlib.Path(directory) / "archive.zip"
     h = hashlib.sha256()
@@ -50,13 +36,13 @@ with tempfile.TemporaryDirectory(prefix="jwoo-tiger-audit-") as directory:
             if not data:
                 break
             count += len(data)
-            if count > a["size"]:
+            if count > expected_size:
                 raise ValueError("Asset exceeds expected size")
             h.update(data)
             output.write(data)
-    if count != a["size"] or a.get("digest") and a["digest"] != "sha256:" + h.hexdigest():
-        raise ValueError("Asset mismatch")
-    print(json.dumps({"status":"OFFICIAL_RELEASE_BYTES_REVIEWED","name":a["name"],"bytes":count,"sha256":h.hexdigest(),"publisherDigestVerified":bool(a.get("digest"))}))
+    if count != expected_size:
+        raise ValueError("Asset size mismatch")
+    print(json.dumps({"status":"OFFICIAL_RELEASE_BYTES_REVIEWED","name":expected_name,"bytes":count,"sha256":h.hexdigest(),"publisherDigestVerified":False,"reviewOnly":True}), flush=True)
     # Inspect nested archives in private temporary files, not by extracting
     # arbitrary archive member paths. Report independent hashes of components
     # needed for a future immutable install catalog. No repacking of weights.
