@@ -226,8 +226,8 @@ export function buildUstx(plan,model,style){
     return {position:n.position,duration:n.duration,tone:n.tone,lyric:e.lyric??n.lyric,pitch,vibrato:{length:style.vibrato,period:175,depth:25,in:10,out:10,...e.vibrato,shift:0,drift:0,vol_link:0},phoneme_expressions:[],phoneme_overrides:[]};
   });
   const phonemizer=model.phonemizer??'korean-legacy';
-  if(!['korean-legacy','korean-g2p'].includes(phonemizer))fail('지원하지 않는 한국어 음소 변환기');
-  const track={singer:model.id,phonemizer:phonemizer==='korean-g2p'?'OpenUtau.Core.DiffSinger.DiffSingerKoreanG2PPhonemizer':'OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer',renderer_settings:{renderer:'DIFFSINGER'},track_name:'J-WOO Vocal',volume:0,pan:0,mute:false,solo:false};
+  if(!['korean-legacy','korean-g2p','diffsinger-dictionary'].includes(phonemizer))fail('지원하지 않는 한국어 음소 변환기');
+  const track={singer:model.id,phonemizer:phonemizer==='diffsinger-dictionary'?'OpenUtau.Core.DiffSinger.DiffSingerPhonemizer':phonemizer==='korean-g2p'?'OpenUtau.Core.DiffSinger.DiffSingerKoreanG2PPhonemizer':'OpenUtau.Core.DiffSinger.DiffSingerKoreanPhonemizer',renderer_settings:{renderer:'DIFFSINGER'},track_name:'J-WOO Vocal',volume:0,pan:0,mute:false,solo:false};
   // YAML block header, JSON flow values (valid YAML). No wave parts or external paths.
   const obj={ustx_version:'0.6',name:'J-WOO Vocal Guide',expressions,time_signatures:[{bar_position:0,beat_per_bar:4,beat_unit:4}],tempos:plan.tempos.map(({position,bpm})=>({position,bpm})),tracks:[track],voice_parts:[{name:'Vocal',track_no:0,position:0,duration:plan.duration,notes,curves}],wave_parts:[]};
   return Object.entries(obj).map(([key,value])=>key+': '+JSON.stringify(value)).join('\n')+'\n';

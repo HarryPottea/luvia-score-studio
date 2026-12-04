@@ -76,6 +76,33 @@ static class Program {
             Directory.Move(staging,target);
         } finally { if(Directory.Exists(staging))Directory.Delete(staging,true); }
     }
+    // Only the reviewed official nested voice archive is copied; bundled plugin
+    // DLLs, shortcuts and other pack members are never extracted or loaded.
+    const string TigerPackHash = "b19d498f46f05f58f049ec2ec0ee2b569a01a4fbda41667922d7c773f1196c19";
+    const string TigerVoiceHash = "2d02e8151da6f3367c27fcfb53a45ad2b3299c5dbfa66b7ea8240975f8f47afe";
+    static void ExtractTigerVoice(string archive, string output) {
+        if(!Path.IsPathFullyQualified(archive)||!Path.IsPathFullyQualified(output))throw new Exception("Absolute staging paths required.");
+        using var input=File.OpenRead(archive);
+        if(input.Length!=555302285L||!Convert.ToHexString(SHA256.HashData(input)).Equals(TigerPackHash,StringComparison.OrdinalIgnoreCase))throw new Exception("TIGER pack digest mismatch.");
+        input.Position=0;
+        using var zip=new ZipArchive(input,ZipArchiveMode.Read,true);
+        var members=zip.Entries.Where(e=>e.FullName=="TIGER_DS_v106_PACK/Voice Library/TIGER_DS_v106.zip").ToArray();
+        if(members.Length!=1||members[0].Length!=550048303L||((members[0].ExternalAttributes>>16)&0xF000)==0xA000)throw new Exception("TIGER voice component mismatch.");
+        bool created=false;
+        try {
+            using(var source=members[0].Open())
+            using(var dest=new FileStream(output,FileMode.CreateNew,FileAccess.Write)) {
+                created=true; var buffer=new byte[1024*1024]; long size=0; int read;
+                while((read=source.Read(buffer,0,buffer.Length))>0){
+                    size=checked(size+read);if(size>550048303L)throw new Exception("TIGER component size limit.");
+                    dest.Write(buffer,0,read);
+                }
+                if(size!=550048303L)throw new Exception("Incomplete TIGER component.");
+            }
+            using var verified=File.OpenRead(output);
+            if(!Convert.ToHexString(SHA256.HashData(verified)).Equals(TigerVoiceHash,StringComparison.OrdinalIgnoreCase))throw new Exception("TIGER component digest mismatch.");
+        } catch { if(created)File.Delete(output);throw; }
+    }
     static int Main(string[] args) {
         try {
             if (args.Length < 1) throw new Exception("Specify list, install-chiaki or render.");
@@ -95,6 +122,7 @@ static class Program {
                 Console.WriteLine("PASS_ORT_NATIVE_LOAD "+JsonSerializer.Serialize(new{version,architecture=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString()}));
                 return 0;
             }
+            if(args[0]=="extract-tiger-voice"&&args.Length==3){ExtractTigerVoice(args[1],args[2]);return 0;}
             if(args[0]=="install-vocoder"&&args.Length==2){InstallVocoder(args[1],paths.DependencyPath);return 0;}
             if((args[0]=="install-chiaki" && args.Length==2)||(args[0]=="install-voice" && args.Length==3)) {
                 var expected=args[0]=="install-chiaki"?ChiakiHash:args[2];
@@ -144,7 +172,7 @@ static class Program {
             var project=Ustx.Load(args[1]);
             if(project.tracks.Count!=1 || project.parts.Count!=1 || project.parts[0] is not UVoicePart part) throw new Exception("Only one vocal track is allowed.");
             var track=project.tracks[0];
-            if(track.Singer==null || track.Singer.SingerType!=USingerType.DiffSinger || !track.Singer.Found || (track.Phonemizer is not DiffSingerKoreanPhonemizer && track.Phonemizer is not DiffSingerKoreanG2PPhonemizer) || track.RendererSettings.Renderer?.ToString()!="DIFFSINGER") throw new Exception("Real Korean DiffSinger renderer unavailable.");
+            if(track.Singer==null || track.Singer.SingerType!=USingerType.DiffSinger || !track.Singer.Found || (track.Phonemizer is not DiffSingerKoreanPhonemizer && track.Phonemizer is not DiffSingerKoreanG2PPhonemizer && track.Phonemizer.GetType()!=typeof(DiffSingerPhonemizer)) || track.RendererSettings.Renderer?.ToString()!="DIFFSINGER") throw new Exception("Real Korean DiffSinger renderer unavailable.");
             doc.ExecuteCmd(new LoadProjectNotification(project));
             project.ValidateFull();
             var watch=Stopwatch.StartNew();

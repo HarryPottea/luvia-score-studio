@@ -12,6 +12,8 @@ import {buildUstx,validatePlan,secondsAt,STYLES} from '../src/vocal-core.js';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {VOICE_CATALOG} from './voice-catalog.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex');
+const bankHash=asset=>asset.component?.sha256??asset.sha256;
+const validComponent=a=>a.component===undefined||(a.kind==='voice'&&a.component.kind==='tiger-v106'&&a.sha256==='b19d498f46f05f58f049ec2ec0ee2b569a01a4fbda41667922d7c773f1196c19'&&a.bytes===555302285&&a.component.bytes===550048303&&a.component.sha256==='2d02e8151da6f3367c27fcfb53a45ad2b3299c5dbfa66b7ea8240975f8f47afe');
 export class InstallError extends Error {constructor(code,status=422){super(code);this.code=code;this.status=status;}}
 const fail=(code,status)=>{throw new InstallError(code,status);};
 // Retain the conservative workspace reserve until native extraction peaks are measured.
@@ -78,10 +80,12 @@ export function nativeInstaller(renderer){
   // Each archive was pinned, downloaded into this job and verified by native extraction.
   // Release its disk allocation before the WAV probe/cache and later publication.
   for(const a of archives.filter(x=>x.asset.kind==='vocoder')){await call(['install-vocoder',a.file]);await rm(a.file);}
-  const voice=archives.find(x=>x.asset.kind==='voice');await call(['install-voice',voice.file,voice.asset.sha256]);await rm(voice.file);
+  const voice=archives.find(x=>x.asset.kind==='voice');let voiceFile=voice.file;
+  if(voice.asset.component){voiceFile=path.join(workspace,'tiger-component.zip');await call(['extract-tiger-voice',voice.file,voiceFile]);await rm(voice.file);}
+  await call(['install-voice',voiceFile,bankHash(voice.asset)]);await rm(voiceFile);
   const list=JSON.parse((await call(['list'],120000)).stdout);
   if(list.length!==1||list[0].singerType!=='DiffSinger'||!model.namePattern.test(list[0].name))fail('MODEL_DISCOVERY_FAILED');
-  const v=list[0],prefix='bank-'+voice.asset.sha256;
+  const v=list[0],prefix='bank-'+bankHash(voice.asset);
   if(typeof v.id!=='string'||!v.id.replaceAll('\\','/').startsWith(prefix+'/'))fail('MODEL_DISCOVERY_FAILED');
   progress('probing');
   const plan=validatePlan({duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone:model.tone,lyric:'빛'},{position:960,duration:480,tone:model.tone+2,lyric:'이'},{position:1440,duration:480,tone:model.tone+4,lyric:'나'}]});
@@ -110,14 +114,14 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
   const model=catalog.find(x=>x.id===req.modelId);if(!model)fail('UNKNOWN_MODEL',404);
   if(model.availability!=='available')fail('SOURCE_NOT_AUTHORIZED',409);
   if(req.accepted!==true||req.termsRevision!==model.termsRevision)fail('TERMS_REQUIRED',400);
-  if(!model.assets.length||model.assets.filter(a=>a.kind==='voice').length!==1||model.assets.some(a=>!['voice','vocoder'].includes(a.kind)||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>2*1024**3||!/^[a-f0-9]{64}$/.test(a.sha256)||!safeHost(new URL(a.url),a.hosts)||(a.kind==='vocoder'&&!/^[a-zA-Z0-9_.-]{1,100}$/.test(a.packageId))))fail('INVALID_CATALOG');
+  if(!model.assets.length||model.assets.filter(a=>a.kind==='voice').length!==1||model.assets.some(a=>!['voice','vocoder'].includes(a.kind)||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>2*1024**3||!/^[a-f0-9]{64}$/.test(a.sha256)||!safeHost(new URL(a.url),a.hosts)||!validComponent(a)||(a.kind==='vocoder'&&!/^[a-zA-Z0-9_.-]{1,100}$/.test(a.packageId))))fail('INVALID_CATALOG');
   return model;
  }
  async function list(){const r=await readRegistry(registry);return Promise.all(catalog.map(async m=>{
   const bytes=m.assets.reduce((n,a)=>n+a.bytes,0),installed=r.voices.some(v=>v.catalogId===m.id);
   const newer=m.family&&Number.isSafeInteger(m.releaseOrder)?catalog.filter(v=>v.family===m.family&&v.availability==='available'&&Number.isSafeInteger(v.releaseOrder)&&v.releaseOrder>m.releaseOrder).sort((a,b)=>b.releaseOrder-a.releaseOrder)[0]:null;
   const storage=!installed&&m.availability==='available'?await inspectInstallStorage(data,bytes,freeSpace):null;
-  return {id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes,installed,storage,version:m.version||null,updateId:installed&&newer&&!r.voices.some(v=>v.catalogId===newer.id)?newer.id:null,removable:installed&&m.assets.some(a=>a.kind==='voice')};
+  return {id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes,installed,storage,usageScope:m.usageScope||null,characterTermsUrl:m.characterTermsUrl||null,version:m.version||null,updateId:installed&&newer&&!r.voices.some(v=>v.catalogId===newer.id)?newer.id:null,removable:installed&&m.assets.some(a=>a.kind==='voice')};
  }));}
  function start(req){
   if(active())fail('INSTALL_BUSY',409);
@@ -133,7 +137,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    const before=await readRegistry(registry);
    const old=before.voices.find(v=>v.catalogId===model.id);
    signal.throwIfAborted();
-   if(old){const bank=path.join(data,'Singers','bank-'+model.assets.find(a=>a.kind==='voice').sha256);if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');signal.throwIfAborted();finish('installed',{received:current.total,alreadyInstalled:true});return;}
+   if(old){const bank=path.join(data,'Singers','bank-'+bankHash(model.assets.find(a=>a.kind==='voice')));if(!(await exists(bank))?.isDirectory())fail('REGISTERED_BANK_MISSING');signal.throwIfAborted();finish('installed',{received:current.total,alreadyInstalled:true});return;}
    signal.throwIfAborted();
    const storage=await inspectInstallStorage(data,current.total,freeSpace);
    signal.throwIfAborted();
@@ -152,7 +156,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    set('installing',{received:completed});
    const result=await native({model,archives,profile,workspace,signal,progress:s=>set(s)});
    signal.throwIfAborted();
-   const voice=model.assets.find(a=>a.kind==='voice'),bank='bank-'+voice.sha256;
+   const voice=model.assets.find(a=>a.kind==='voice'),bank='bank-'+bankHash(voice);
    if(typeof result.id!=='string'||!result.id.replaceAll('\\','/').startsWith(bank+'/')||!result.label||!/^[a-f0-9]{64}$/.test(result.probeSha256))fail('INVALID_NATIVE_RESULT');
    const latest=await readRegistry(registry);
    if(JSON.stringify(latest)!==JSON.stringify(before))fail('REGISTRY_CHANGED');
@@ -166,7 +170,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    const rel=path.join('Singers',bank),to=path.join(data,rel);
    await publish(path.join(profile,rel),to);
    const bankTreeSha256=digest(await tree(to));
-   latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:voice.sha256,bankTreeSha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
+   latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:bankHash(voice),...(voice.component?{sourceArchiveSha256:voice.sha256}:{}),...(model.usageScope?{usageScope:model.usageScope}:{}),bankTreeSha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
    await atomicRegistry(registry,latest);committed=true;
    finish('installed',{received:current.total,alreadyInstalled:false,...(result.releasedArchiveBytes===current.total?{releasedArchiveBytes:result.releasedArchiveBytes}:{})});
    try{notify();}catch{}
@@ -197,10 +201,10 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
  async function removeBank(model,asset){
   let deregistered=false;
   try{
-   const r=await readRegistry(registry),v=r.voices.find(x=>x.catalogId===model.id),bank='bank-'+asset.sha256;
-   if(!v||v.archiveSha256!==asset.sha256||!v.id.replaceAll('\\','/').startsWith(bank+'/'))fail('REGISTERED_BANK_MISMATCH');
+   const r=await readRegistry(registry),v=r.voices.find(x=>x.catalogId===model.id),bank='bank-'+bankHash(asset);
+   if(!v||v.archiveSha256!==bankHash(asset)||!v.id.replaceAll('\\','/').startsWith(bank+'/'))fail('REGISTERED_BANK_MISMATCH');
    const target=path.join(data,'Singers',bank),present=await exists(target);
-   const shared=r.voices.some(x=>x!==v&&(x.archiveSha256===asset.sha256||x.id.replaceAll('\\','/').startsWith(bank+'/')));
+   const shared=r.voices.some(x=>x!==v&&(x.archiveSha256===bankHash(asset)||x.id.replaceAll('\\','/').startsWith(bank+'/')));
    // Fingerprint only immutable banks installed by this manager; never remove
    // unknown or modified files. Older registrations can be removed without
    // claiming physical deletion.

@@ -37,7 +37,7 @@ export function mountVoiceLibrary({host,request,isLocked,onBusy,onInstalled,onSe
   for(const m of models.filter(m=>filter==='all'||m.gender===filter)){
    const card=el('article','voice-library-card');card.dataset.voiceId=m.id;
    const info=el('div','voice-library-info'),gender=el('span','voice-library-gender',m.gender),title=el('h4','',m.label),meta=el('p','',m.credit+(m.version?' · '+m.version:'')+(m.bytes?' · '+mb(m.bytes):'')),tag=el('span','voice-library-tag',m.installed?'설치됨':m.availability==='available'?'설치 가능':'준비 중');
-   tag.dataset.state=m.installed?'installed':m.availability;info.append(gender,title,meta,tag);if(!m.installed&&m.availability==='available')info.append(el('p','voice-library-storage',storageText(m.storage)));card.append(info);
+   tag.dataset.state=m.installed?'installed':m.availability;info.append(gender,title,meta,tag);if(m.usageScope==='private-noncommercial')info.append(el('p','voice-library-unavailable','개인·비상업적 사용 전용 · 상업적 작업 및 모델 재배포 금지'));if(!m.installed&&m.availability==='available')info.append(el('p','voice-library-storage',storageText(m.storage)));card.append(info);
    const a=el('a','voice-library-terms','이용약관 ↗');a.href=m.termsUrl;a.target='_blank';a.rel='noopener noreferrer';card.append(a);
    if(m.installed){const use=el('button','','사용');use.type='button';use.dataset.libraryUse=m.id;use.onclick=()=>{if(!busy()&&!isLocked())void onSelect(m);};card.append(use);
     if(m.removable===true){const remove=el('button','voice-library-secondary','제거');remove.type='button';remove.dataset.libraryRemove=m.id;remove.onclick=()=>{if(busy()||isLocked()||!connected)return;if(!window.confirm(m.label+' 등록과 검증된 모델 파일을 제거할까요? 공유 의존성과 변경된 파일은 보존합니다.'))return;void action('/install/remove',{modelId:m.id,confirmed:true});};card.append(remove);}
@@ -54,10 +54,11 @@ export function mountVoiceLibrary({host,request,isLocked,onBusy,onInstalled,onSe
  function openConsent(m,card){
   q('[data-library-consent-panel]')?.remove();consent=m.id;
   const panel=el('div','voice-library-consent');panel.dataset.libraryConsentPanel='';
-  const label=el('label','vocal-check'),check=el('input');check.type='checkbox';check.dataset.libraryConsent='';label.append(check,document.createTextNode('공식 이용약관과 크레딧 표기 조건을 확인했으며, 사용할 목적에 동의합니다.'));
+  const label=el('label','vocal-check'),check=el('input');check.type='checkbox';check.dataset.libraryConsent='';label.append(check,document.createTextNode(m.usageScope==='private-noncommercial'?'라이선스·캐릭터 조건·크레딧을 확인했으며 비상업적 개인 용도로만 사용합니다.':'공식 이용약관과 크레딧 표기 조건을 확인했으며, 사용할 목적에 동의합니다.'));
   const confirm=el('button','','동의하고 설치');confirm.type='button';confirm.dataset.libraryConfirm='';confirm.disabled=true;
   const dismiss=el('button','voice-library-secondary','취소');dismiss.type='button';dismiss.onclick=()=>{panel.remove();consent=null;};
   check.onchange=sync;confirm.onclick=()=>{if(!check.checked||busy()||isLocked()||!connected)return;panel.remove();consent=null;void action('/install',{modelId:m.id,termsRevision:m.termsRevision,accepted:true});};
+  if(m.usageScope==='private-noncommercial'){panel.append(el('p','voice-library-unavailable','비상업적 개인 작업만 허용됩니다. 상업적 사용은 별도 라이선스가 필요하며 모델 재배포·파생 모델 생성은 금지됩니다.'));if(typeof m.characterTermsUrl==='string'&&/^https:\/\/github\.com\/spicytigermeat\/tiger_diffsinger\//.test(m.characterTermsUrl)){const a=el('a','voice-library-terms','캐릭터 이용조건 ↗');a.href=m.characterTermsUrl;a.target='_blank';a.rel='noopener noreferrer';panel.append(a);}}
   panel.append(el('p','',m.label+' · '+mb(m.bytes)+' · 로컬 저장'),el('p','voice-library-storage',storageText(m.storage)),label,confirm,dismiss);card.append(panel);check.focus();sync();
  }
  async function json(route,body){
