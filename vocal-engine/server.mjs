@@ -92,7 +92,7 @@ const server=http.createServer(async(req,res)=>{
  if(installer){
   if(req.method==='GET'&&req.url==='/catalog'){json(200,{models:await installer.list()});return;}
   if(req.method==='GET'&&req.url==='/install/status'){json(200,{job:installer.status()});return;}
-  if(req.method==='POST'&&['/install','/install/cancel','/install/retry'].includes(req.url)){
+  if(req.method==='POST'&&['/install','/install/cancel','/install/retry','/install/remove'].includes(req.url)){
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'JSON_REQUIRED'});return;}
    const x=await body(req);
@@ -100,8 +100,8 @@ const server=http.createServer(async(req,res)=>{
    if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
    // A render can begin while the request body is streaming.
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
-   if(req.url!=='/install'&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
-   const job=req.url==='/install'?installer.start(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
+   if(!['/install','/install/remove'].includes(req.url)&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
+   const job=req.url==='/install'?installer.start(x):req.url==='/install/remove'?installer.remove(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
    json(202,{job});return;
   }
  }
