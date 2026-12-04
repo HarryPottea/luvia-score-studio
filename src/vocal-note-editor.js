@@ -1,16 +1,17 @@
 // Session-only note editor; score and render-note identities are deliberately separate.
 import {applyNoteEdits,validateNoteEdit,secondsAt} from './vocal-core.js';
+import {directingPreset,vibratoPreview,DirectingHistory} from './vocal-directing.js';
 const defaults={length:0,period:175,depth:25,in:10,out:10};
 const sig=(plan,model)=>JSON.stringify({plan,model:model.id,phonemizer:model.phonemizer??'korean-legacy',caps:model.expressions,editVersion:model.noteEditVersion??0});
 export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>{}}){
  const root=document.createElement('details');root.className='vocal-note-editor';
- root.innerHTML='<summary>Expression Studio · 음표별 가창 편집</summary><p>원본 악보를 수정하지 않습니다. 현재 선택한 구간과 모델에만 적용됩니다.</p><button type="button" data-note-refresh>음표 불러오기</button><label>편집할 트랙<select data-note-track></select></label><label>음표<select data-note-index></select></label><p data-note-info></p><label>가창 발음 (한글, 원문은 유지)<input data-note-lyric maxlength="80"></label><div data-note-pitch><p>피치 조절 · 점을 드래그하거나 두 번 클릭해 추가 · 적용 버튼으로 확정 (100 cents = 반음)</p><svg data-note-graph viewBox="0 0 300 100" width="100%" height="100" aria-label="편집 피치 곡선"><path d="M0 50H300" stroke="#aaa"/><polyline points="0,50 300,50" fill="none" stroke="#765c45" stroke-width="2"/></svg><div data-note-points></div><button type="button" data-note-add-point>＋ 피치 점</button><label><input type="checkbox" data-note-use-pitch>피치 곡선 적용</label></div><div class="vocal-fields"><label>비브라토 적용<input type="checkbox" data-note-use-vib></label><label>길이 %<input data-note-vib="length" type="number" min="0" max="100" value="0"></label><label>주기 ms<input data-note-vib="period" type="number" min="5" max="500" value="175"></label><label>깊이 cents<input data-note-vib="depth" type="number" min="5" max="200" value="25"></label><label>Fade in %<input data-note-vib="in" type="number" min="0" max="100" value="10"></label><label>Fade out %<input data-note-vib="out" type="number" min="0" max="100" value="10"></label><label>호흡감 (−100~100)<input data-note-param="breath" type="number" min="-100" max="100" placeholder="기본"></label><label>발성 강도 (−100~100)<input data-note-param="power" type="number" min="-100" max="100" placeholder="기본"></label><label>피치 표현력 (0~100)<input data-note-param="expression" type="number" min="0" max="100" placeholder="기본"></label></div><div class="vocal-actions"><button type="button" data-note-apply>음표 적용</button><button type="button" data-note-reset>음표 초기화</button><button type="button" data-note-reset-all>트랙 편집 초기화</button></div><p data-note-status role="status" aria-live="polite"></p>';
+ root.innerHTML='<summary>Expression Studio · 음표별 가창 편집</summary><p>원본 악보를 수정하지 않습니다. 현재 선택한 구간과 모델에만 적용됩니다.</p><button type="button" data-note-refresh>음표 불러오기</button><label>편집할 트랙<select data-note-track></select></label><label>음표<select data-note-index></select></label><p data-note-info></p><label>가창 발음 (한글, 원문은 유지)<input data-note-lyric maxlength="80"></label><div class="directing-presets" data-directing-advanced><span>음표 표현 프리셋 · 적용 전 미리 설정</span><div class="vocal-actions"><button type="button" data-directing-preset="neutral">중립</button><button type="button" data-directing-preset="gentle">부드럽게</button><button type="button" data-directing-preset="musical">뮤지컬</button><button type="button" data-directing-preset="firm">힘 있게</button></div></div><div data-note-pitch><p>피치 조절 · 점을 드래그하거나 두 번 클릭해 추가 · 적용 버튼으로 확정 (100 cents = 반음)</p><svg data-note-graph viewBox="0 0 300 100" width="100%" height="100" aria-label="편집 피치 곡선"><path d="M0 50H300" stroke="#aaa"/><polyline points="0,50 300,50" fill="none" stroke="#765c45" stroke-width="2"/></svg><div data-note-points></div><button type="button" data-note-add-point>＋ 피치 점</button><label><input type="checkbox" data-note-use-pitch>피치 곡선 적용</label></div><div class="vocal-fields"><label>비브라토 적용<input type="checkbox" data-note-use-vib></label><label>길이 %<input data-note-vib="length" type="number" min="0" max="100" value="0"></label><label>주기 ms<input data-note-vib="period" type="number" min="5" max="500" value="175"></label><label>깊이 cents<input data-note-vib="depth" type="number" min="5" max="200" value="25"></label><label>Fade in %<input data-note-vib="in" type="number" min="0" max="100" value="10"></label><label>Fade out %<input data-note-vib="out" type="number" min="0" max="100" value="10"></label><label>호흡감 (−100~100)<input data-note-param="breath" type="number" min="-100" max="100" placeholder="기본"></label><label>발성 강도 (−100~100)<input data-note-param="power" type="number" min="-100" max="100" placeholder="기본"></label><label>피치 표현력 (0~100)<input data-note-param="expression" type="number" min="0" max="100" placeholder="기본"></label></div><div data-directing-advanced class="directing-panel"><p>비브라토 입력 파형 · 실제 음원의 측정값이 아닙니다.</p><svg data-vibrato-preview viewBox="0 0 300 100" aria-label="비브라토 입력 파형"><path d="M10 50H290" stroke="#a9b7ad"/><polyline fill="none" stroke="#44786a" stroke-width="2"/></svg><label>다이내믹 · 음량 변화 (dB)<input data-dynamics-slider type="range" min="-120" max="60" step="5" value="0"><output data-dynamics-value>기본</output></label><label><input type="checkbox" data-dynamics-use>음표별 음량 변화 적용</label><label>첫 음소 타이밍 · 앞당김 / 늦춤<input data-onset-slider type="range" min="-60" max="60" step="1" value="0"><output data-onset-value>0 tick</output></label><p data-onset-hint>첫 음소의 시작 위치만 변경합니다. 원본 악보는 유지되며, 다른 음소와 겹치는 설정은 엔진이 거부합니다.</p></div><div class="vocal-actions"><button type="button" data-note-undo>↶ 실행 취소</button><button type="button" data-note-redo>↷ 다시 실행</button></div><div class="vocal-actions"><button type="button" data-note-apply>음표 적용</button><button type="button" data-note-reset>음표 초기화</button><button type="button" data-note-reset-all>트랙 편집 초기화</button></div><p data-note-status role="status" aria-live="polite"></p>';
  host.append(root);
  const q=s=>root.querySelector(s),track=q('[data-note-track]'),index=q('[data-note-index]'),pointList=q('[data-note-points]'),status=q('[data-note-status]');
  const stores=new Map();let rows=[],selected=null,points=[],lastSource=null,drag=null;
  const say=s=>status.textContent=s;
  function current(){return rows.find(r=>r.id===track.value);}
- function store(r){const key=sig(r.plan,r.model);let x=stores.get(r.id);if(!x||x.key!==key){x={key,edits:new Map()};stores.set(r.id,x);}return x;}
+ function store(r){const key=sig(r.plan,r.model);let x=stores.get(r.id);if(!x||x.key!==key){x={key,edits:new Map(),history:new DirectingHistory()};stores.set(r.id,x);}return x;}
  function apply(plan,model,id){const s=stores.get(id);if(!s||s.key!==sig(plan,model)||!s.edits.size)return plan;return applyNoteEdits(plan,[...s.edits].map(([index,edit])=>({index,edit})),model);}
  function graph(){
   const svg=q('[data-note-graph]'),ns='http://www.w3.org/2000/svg';
@@ -50,6 +51,12 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
   }
   q('[data-note-use-vib]').disabled=locked||!n||!caps.has('vibrato');for(const el of root.querySelectorAll('[data-note-vib]'))el.disabled=locked||!n||!caps.has('vibrato');
   for(const [key,cap] of [['breath','brec'],['power','tenc'],['expression','pexp']])q('[data-note-param="'+key+'"]').disabled=locked||!n||!caps.has(cap);
+  const canDyn=!locked&&!!n&&caps.has('dyn'),canTiming=!locked&&!!n&&n.lyric!=='+'&&caps.has('phoneme-timing')&&n.duration>=4;
+  q('[data-dynamics-use]').disabled=!canDyn;q('[data-dynamics-slider]').disabled=!canDyn||!q('[data-dynamics-use]').checked;
+  q('[data-onset-slider]').disabled=!canTiming;
+  for(const b of root.querySelectorAll('[data-directing-preset]'))b.disabled=locked||!n||!['pitch','vibrato','brec','tenc','pexp','dyn'].some(c=>caps.has(c));
+  const history=r&&n?store(r).history:null;
+  q('[data-note-undo]').disabled=locked||!history?.undo.length;q('[data-note-redo]').disabled=locked||!history?.redo.length;
  }
  function load(){
   const r=current();if(!r){selected=null;onSelection(null);controls();return;}
@@ -60,7 +67,9 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
   q('[data-note-lyric]').value=e.lyric??n.lyric;q('[data-note-use-pitch]').checked=!!e.pitch;points=(e.pitch||[{at:0,cents:0,shape:'io'},{at:100,cents:0,shape:'io'}]).map(p=>({...p}));
   q('[data-note-use-vib]').checked=!!e.vibrato;for(const key of Object.keys(defaults))q('[data-note-vib="'+key+'"]').value=e.vibrato?.[key]??defaults[key];
   for(const k of ['breath','power','expression'])q('[data-note-param="'+k+'"]').value=e[k]??'';
-  say(store(r).edits.size+'개 음표 편집됨');drawPoints();
+  q('[data-dynamics-use]').checked=e.dynamics!==undefined;q('[data-dynamics-slider]').value=e.dynamics??0;
+  const max=Math.min(60,Math.floor(n.duration/4));q('[data-onset-slider]').min=String(-Math.min(max,n.position));q('[data-onset-slider]').max=String(max);q('[data-onset-slider]').value=e.onsetTicks??0;
+  updateDirecting();say(store(r).edits.size+'개 음표 편집됨');drawPoints();
  }
  function refresh(){
   try{rows=context();const previous=track.value;track.replaceChildren();for(const r of rows)track.add(new Option(r.name,r.id));if(rows.some(r=>r.id===previous))track.value=previous;selectTrack();}
@@ -68,20 +77,41 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
  }
  function selectTrack(){const r=current(),prev=index.value;index.replaceChildren();if(r){for(const [i,n] of r.plan.notes.entries())index.add(new Option((i+1)+' · '+n.lyric+' · MIDI '+n.tone,String(i)));if(prev!==''&&index.options[Number(prev)])index.value=prev;}load();}
  function checkedRow(){const r=current(),fresh=context().find(x=>x.id===selected?.id);if(!r||!fresh||fresh.model.noteEditVersion!==1||isLocked()||sig(fresh.plan,fresh.model)!==selected?.key)throw Error('악보·구간·모델이 변경되었습니다. 음표를 다시 불러오세요.');return fresh;}
+ function updateDirecting(){
+  const r=current(),n=r?.plan.notes[Number(index.value)],v=Object.fromEntries(Object.keys(defaults).map(k=>[k,Number(q('[data-note-vib="'+k+'"]').value)]));
+  const ms=n?1000*(secondsAt(r.plan,n.position+n.duration)-secondsAt(r.plan,n.position)):0;
+  const wave=vibratoPreview({...v,length:q('[data-note-use-vib]').checked?v.length:0},ms);
+  q('[data-vibrato-preview] polyline').setAttribute('points',wave.map(p=>(10+p.at*2.8)+','+(50-p.cents/5)).join(' '));
+  q('[data-dynamics-value]').textContent=q('[data-dynamics-use]').checked?(Number(q('[data-dynamics-slider]').value)/10).toFixed(1)+' dB':'기본';
+  const ticks=Number(q('[data-onset-slider]').value),dt=n?1000*(secondsAt(r.plan,n.position+ticks)-secondsAt(r.plan,n.position)):0;
+  q('[data-onset-value]').textContent=ticks+' tick · '+Math.round(dt)+' ms (악보 템포 기준)';
+ }
+ function changeEdits(r,mutate){const s=store(r),before=new Map(s.edits);mutate(s.edits);const changed=s.history.record(before,s.edits);if(changed)onChange();controls();return s;}
+ for(const key of ['undo','redo'])q('[data-note-'+key+']').onclick=()=>{try{const r=checkedRow(),s=store(r),next=s.history.step(key,s.edits);if(!next)return;s.edits=next;onChange();load();say(key==='undo'?'실행 취소 완료 · 다시 생성하세요.':'다시 실행 완료 · 다시 생성하세요.');}catch(e){say(e.message);}};
+ for(const b of root.querySelectorAll('[data-directing-preset]'))b.onclick=()=>{try{const r=checkedRow(),e=directingPreset(b.dataset.directingPreset,r.model.expressions);
+  if(e.pitch){q('[data-note-use-pitch]').checked=true;points=e.pitch;}
+  if(e.vibrato){q('[data-note-use-vib]').checked=true;for(const k of Object.keys(defaults))q('[data-note-vib="'+k+'"]').value=e.vibrato[k];}
+  for(const k of ['breath','power','expression'])if(e[k]!==undefined)q('[data-note-param="'+k+'"]').value=e[k];
+  if(e.dynamics!==undefined){q('[data-dynamics-use]').checked=true;q('[data-dynamics-slider]').value=e.dynamics;}
+  updateDirecting();drawPoints();say('프리셋 준비 완료 · 음표 적용 버튼으로 확정하세요.');}catch(e){say(e.message);}};
+ root.addEventListener('input',e=>{if(e.target.matches('[data-note-vib],[data-note-use-vib],[data-dynamics-slider],[data-dynamics-use],[data-onset-slider]')){updateDirecting();controls();}});
+ root.addEventListener('change',e=>{if(e.target.matches('[data-note-use-vib],[data-dynamics-use]')){updateDirecting();controls();}});
  q('[data-note-refresh]').onclick=refresh;track.onchange=selectTrack;index.onchange=load;
  q('[data-note-add-point]').onclick=()=>{if(points.length>=16)return;let i=0;for(let j=1;j<points.length-1;j++)if(points[j+1].at-points[j].at>points[i+1].at-points[i].at)i=j;const a=points[i],b=points[i+1];if(b.at-a.at<2)return;points.splice(i+1,0,{at:Math.round((a.at+b.at)/2),cents:Math.round((a.cents+b.cents)/2),shape:'io'});drawPoints();};
  q('[data-note-apply]').onclick=()=>{try{const r=checkedRow(),n=r.plan.notes[selected.index],e={};const lyric=q('[data-note-lyric]').value.trim();if(lyric!==n.lyric)e.lyric=lyric;
   if(q('[data-note-use-pitch]').checked)e.pitch=points.map(p=>({...p}));
   if(q('[data-note-use-vib]').checked)e.vibrato=Object.fromEntries(Object.keys(defaults).map(k=>[k,Number(q('[data-note-vib="'+k+'"]').value)]));
   for(const k of ['breath','power','expression']){const el=q('[data-note-param="'+k+'"]');if(!el.disabled&&el.value!=='')e[k]=Number(el.value);}
-  validateNoteEdit(e,n,r.model);const s=store(r);if(Object.keys(e).length)s.edits.set(selected.index,e);else s.edits.delete(selected.index);
-  onChange();say('적용 완료 · '+s.edits.size+'개 음표 편집됨 · 다시 생성하세요.');
+  if(!q('[data-dynamics-use]').disabled&&q('[data-dynamics-use]').checked)e.dynamics=Number(q('[data-dynamics-slider]').value);
+  if(!q('[data-onset-slider]').disabled&&Number(q('[data-onset-slider]').value)!==0)e.onsetTicks=Number(q('[data-onset-slider]').value);
+  validateNoteEdit(e,n,r.model);const s=changeEdits(r,edits=>{if(Object.keys(e).length)edits.set(selected.index,e);else edits.delete(selected.index);});
+  say('적용 완료 · '+s.edits.size+'개 음표 편집됨 · 다시 생성하세요.');
  }catch(e){say(e.message);}};
- q('[data-note-reset]').onclick=()=>{try{const r=checkedRow();store(r).edits.delete(selected.index);onChange();load();}catch(e){say(e.message);}};
- q('[data-note-reset-all]').onclick=()=>{try{const r=checkedRow();store(r).edits.clear();onChange();load();}catch(e){say(e.message);}};
+ q('[data-note-reset]').onclick=()=>{try{const r=checkedRow();changeEdits(r,edits=>edits.delete(selected.index));load();}catch(e){say(e.message);}};
+ q('[data-note-reset-all]').onclick=()=>{try{const r=checkedRow();changeEdits(r,edits=>edits.clear());load();}catch(e){say(e.message);}};
  root.addEventListener('toggle',()=>{if(root.open&&(!selected||!current()))refresh();});
  function sync(){if(!root.open)return;let next;try{next=context();}catch{next=[];}
   const nextSig=JSON.stringify(next.map(r=>[r.id,sig(r.plan,r.model)]));if(nextSig!==lastSource){lastSource=nextSig;refresh();}else controls();
  }
- return {apply,sync,selectNote:i=>{if(isLocked())return false;root.open=true;refresh();if(!current()||!index.options[i])return false;index.value=String(i);load();return true;},snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)]))});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
+ return {apply,sync,selectNote:i=>{if(isLocked())return false;root.open=true;refresh();if(!current()||!index.options[i])return false;index.value=String(i);load();return true;},snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)])),history:new DirectingHistory()});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
 }

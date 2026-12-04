@@ -172,12 +172,14 @@ export function validatePlan(p){
   return p;
 }
 // Expression edits are part of the render plan, never the score source.
-export const NOTE_CAPS=['pitch','vibrato','brec','tenc','pexp'];
+export const NOTE_CAPS=['pitch','vibrato','brec','tenc','pexp','dyn','phoneme-timing'];
 const neutralVibrato={length:0,period:175,depth:25,in:10,out:10};
 const bounded=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
 export function validateNoteEdit(edit,n,model){
- if(!edit||typeof edit!=='object'||Array.isArray(edit)||Object.keys(edit).some(k=>!['lyric','pitch','vibrato','breath','power','expression'].includes(k)))fail('잘못된 음표 표현 편집');
+ if(!edit||typeof edit!=='object'||Array.isArray(edit)||Object.keys(edit).some(k=>!['lyric','pitch','vibrato','breath','power','expression','dynamics','onsetTicks'].includes(k)))fail('잘못된 음표 표현 편집');
  const caps=new Set(model?.expressions||[]);
+ if(edit.onsetTicks!==undefined&&(!caps.has('phoneme-timing')||n.lyric==='+'||!int(edit.onsetTicks,-Math.min(60,Math.floor(n.duration/4)),Math.min(60,Math.floor(n.duration/4)))||n.position+edit.onsetTicks<0))fail('첫 음소 타이밍 미지원 또는 범위 오류');
+ if(edit.dynamics!==undefined&&(!caps.has('dyn')||!int(edit.dynamics,-120,60)))fail('다이내믹 미지원 또는 범위 오류');
  if(edit.lyric!==undefined&&(n.lyric==='+'||typeof edit.lyric!=='string'||!/^[가-힣]{1,80}$/.test(edit.lyric)))fail('발음은 한글 가창 음절만 수정할 수 있습니다.');
  if(edit.pitch!==undefined){
   if(!caps.has('pitch')||!Array.isArray(edit.pitch)||edit.pitch.length<2||edit.pitch.length>16)fail('피치 곡선 미지원 또는 점 개수 오류');
@@ -210,7 +212,7 @@ export function buildUstx(plan,model,style){
   // OpenUtau curves use ticks. Generate step boundaries with a one-tick
   // transition, retaining the global preset outside edited notes.
   const curves=[];
-  for(const [key,abbr,base,def] of [['power','tenc',style.power,0],['breath','brec',style.breath,0],['expression','pexp',style.expression,100]]){
+  for(const [key,abbr,base,def] of [['power','tenc',style.power,0],['breath','brec',style.breath,0],['expression','pexp',style.expression,100],['dynamics','dyn',0,0]]){
    if(!supported.has(abbr))continue;
    const points=new Map([[0,base],[plan.duration,base]]);
    let used=base!==def;
@@ -223,7 +225,7 @@ export function buildUstx(plan,model,style){
   const expressions={pexp:{name:'pitch expressiveness (curve)',abbr:'pexp',type:'Curve',min:0,max:100,default_value:100,is_flag:false}};
   const notes=plan.notes.map(n=>{
     const e=n.edit||{},pitch=e.pitch?{data:e.pitch.map(p=>({x:(secondsAt(plan,n.position+n.duration*p.at/100)-secondsAt(plan,n.position))*1000,y:p.cents/10,shape:p.shape})),snap_first:false}:{data:[{x:-40,y:0,shape:'io'},{x:40,y:0,shape:'io'}],snap_first:true};
-    return {position:n.position,duration:n.duration,tone:n.tone,lyric:e.lyric??n.lyric,pitch,vibrato:{length:style.vibrato,period:175,depth:25,in:10,out:10,...e.vibrato,shift:0,drift:0,vol_link:0},phoneme_expressions:[],phoneme_overrides:[]};
+    return {position:n.position,duration:n.duration,tone:n.tone,lyric:e.lyric??n.lyric,pitch,vibrato:{length:style.vibrato,period:175,depth:25,in:10,out:10,...e.vibrato,shift:0,drift:0,vol_link:0},phoneme_expressions:[],phoneme_overrides:e.onsetTicks?[{index:0,offset:e.onsetTicks}]:[]};
   });
   const phonemizer=model.phonemizer??'korean-legacy';
   if(!['korean-legacy','korean-g2p','diffsinger-dictionary'].includes(phonemizer))fail('지원하지 않는 한국어 음소 변환기');
