@@ -72,7 +72,10 @@ try{
  assert.equal(await dialog.locator('[data-mix-preview]').isDisabled(),true);
  await dialog.locator('[data-backing-confirm]').check();await dialog.locator('[data-mix-preview]').click();
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('보컬 + 반주 미리 듣기'));
- const mixedBytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(document.querySelector('.jwoo-vocal-dialog audio').src)).arrayBuffer())));
+ assert.equal(await dialog.locator('[data-vocal-audio]').count(),1);
+ assert.equal(await dialog.locator('[data-ens-audio]').count(),1);
+ assert.equal(await dialog.locator('[data-ens-audio]').getAttribute('src'),null,'Single vocal preview must not change the ensemble player');
+ const mixedBytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(document.querySelector('.jwoo-vocal-dialog [data-vocal-audio]').src)).arrayBuffer())));
  const mixed=readPcmWav(new Uint8Array(mixedBytes));assert.equal(mixed.channels,2);assert.equal(mixed.frames,32000);assert.ok(Math.abs(mixed.sample(0,0)-.08125)<.0001);assert.ok(Math.abs(mixed.sample(0,1)+.08125)<.0001);
  const pkg=page.waitForEvent('download');await dialog.locator('[data-logic]').click();const file=await pkg;
  assert.equal(file.suggestedFilename(),'vocal-stage2-Logic-guide.zip');

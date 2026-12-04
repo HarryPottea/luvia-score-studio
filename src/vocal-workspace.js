@@ -27,7 +27,7 @@ export function mountVocalWorkspace({dialog,libraryHost,project,getPlan,canEdit,
  function size(){if(!plan)return;const w=Math.max(view.clientWidth||600,Math.ceil(plan.duration*scale)+keyW+24),h=rulerH+(max-min+1)*rowH;content.style.width=w+'px';content.style.height=h+'px';grid.style.width=(w-keyW)+'px';grid.style.height=(h-rulerH)+'px';ruler.style.width=(w-keyW)+'px';keys.style.height=(h-rulerH)+'px';}
  function focusNote(i){if(!plan||!plan.notes[i])return;const n=plan.notes[i];view.scrollLeft=Math.max(0,n.position*scale-view.clientWidth*.25);view.scrollTop=Math.max(0,(max-n.tone)*rowH-view.clientHeight*.35);paint();activate(i);}
  function activate(i){if(!canEdit()){onMessage('보컬을 연결하고 선택한 후 편집하세요. 작업 중에는 편집할 수 없습니다.');return;}if(selectNote(i)){chosen=i;paint();q('.vocal-note-editor')?.scrollIntoView({block:'nearest'});}}
- function paint(){if(!plan||!open)return;const offset=view.scrollLeft,lo=Math.max(0,(offset-keyW-150)/scale),hi=(offset+view.clientWidth+150)/scale;const focused=document.activeElement?.dataset.rollNote;
+ function paint(){if(!plan||!open)return;const offset=view.scrollLeft,lo=Math.max(0,(offset-keyW-150)/scale),hi=(offset+view.clientWidth+150)/scale;const focused=document.activeElement?.dataset?.rollNote;
   grid.replaceChildren();ruler.replaceChildren();keys.replaceChildren();
   for(let n=max;n>=min;n--){const row=el('div','vw-pitch-row');row.style.top=((max-n)*rowH)+'px';if([1,3,6,8,10].includes(n%12))row.classList.add('is-sharp');grid.append(row);const k=el('div','vw-key',noteName(n));k.style.top=((max-n)*rowH)+'px';if(row.classList.contains('is-sharp'))k.classList.add('is-sharp');keys.append(k);}
   for(const [i,m] of plan.measures.entries()){if(m.end<lo||m.start>hi)continue;const x=el('span','vw-bar',String(plan.startMeasure+i));x.style.left=(m.start*scale)+'px';x.style.width=Math.max(1,(m.end-m.start)*scale)+'px';ruler.append(x);const line=el('div','vw-bar-line');line.style.left=(m.start*scale)+'px';grid.append(line);for(let p=m.start+480;p<m.end;p+=480){if(p<lo||p>hi)continue;const beat=el('div','vw-beat-line');beat.style.left=(p*scale)+'px';grid.append(beat);}}
@@ -41,7 +41,7 @@ export function mountVocalWorkspace({dialog,libraryHost,project,getPlan,canEdit,
  view.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key)||!e.altKey||!plan)return;e.preventDefault();focusNote(clamp((chosen??0)+(e.key==='ArrowRight'?1:-1),0,plan.notes.length-1));});
  const resize=new ResizeObserver(()=>{if(open&&plan){size();paint();}});resize.observe(view);
  move(edit,roller,q('.vocal-note-editor'));move(mix,q('.vocal-backing'),q('.vocal-ensemble'));
- move(exports,q('audio:not([data-ens-audio])'),q('[data-position]'),q('[data-preview-actions]'),q('[data-download]'),q('[data-midi]'),q('[data-logic]'),q('[data-logic-info]'),q('[data-save-settings]'));
+ move(exports,q('[data-vocal-audio]'),q('[data-position]'),q('[data-preview-actions]'),q('[data-download]'),q('[data-midi]'),q('[data-logic]'),q('[data-logic-info]'),q('[data-save-settings]'));
  move(projects,project);move(left,score,engine,lib);move(center,edit,mix);move(right,voice,exports,projects);body.append(left,center,right);
  const footer=el('footer','vw-footer');move(footer,q('[data-status]'),q('[data-render]').closest('.vocal-actions'));
  dialog.replaceChildren(header,body,footer);
@@ -49,5 +49,5 @@ export function mountVocalWorkspace({dialog,libraryHost,project,getPlan,canEdit,
  function setMode(mode){dialog.dataset.workspaceMode=mode;for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.workspaceMode===mode));}
  setMode('basic');
  function sync(){if(!open)return;try{const p=getPlan(),k=JSON.stringify(p),l=locked()+'|'+canEdit();if(k!==key){const old=plan;plan=p;key=k;if(!old||old.duration!==p.duration||old.startMeasure!==p.startMeasure){chosen=null;view.scrollLeft=0;view.scrollTop=0;}min=127;max=0;for(const n of p.notes){min=Math.min(min,n.tone);max=Math.max(max,n.tone);}min=Math.max(0,min-4);max=Math.min(127,max+4);if(max-min<15){min=Math.max(0,min-4);max=Math.min(127,max+4);}hint.textContent=p.startMeasure+'–'+(p.startMeasure+p.measures.length-1)+'마디 · '+p.notes.length+'개 음표 · 표시 곡선은 편집 입력값이며 실제 합성 피치가 아닙니다.';size();paint();}else if(l!==lockedState)paint();lockedState=l;}catch(e){plan=null;key='';chosen=null;grid.replaceChildren();ruler.replaceChildren();keys.replaceChildren();content.style.width='100%';content.style.height='100%';hint.textContent=e.message;prev.disabled=next.disabled=true;}}
- return {open:()=>{open=true;sync();},close:()=>{open=false;cancelAnimationFrame(paintId);},sync,select:i=>{chosen=i;paint();}};
+ return {open:()=>{open=true;sync();if(plan){size();paint();}},close:()=>{open=false;cancelAnimationFrame(paintId);},sync,select:i=>{chosen=i;paint();}};
 }
