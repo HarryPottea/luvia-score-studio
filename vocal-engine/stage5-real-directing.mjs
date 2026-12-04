@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {applyNoteEdits,buildUstx,validatePlan,STYLES,secondsAt} from '../src/vocal-core.js';
+import {readPcmWav} from '../src/vocal-workflow.js';
+import {validateRenderedWav} from './wav-gate.mjs';
+import {verifyActualExpression} from './real-expression-smoke.mjs';
+const run=promisify(execFile);
+const hash=b=>createHash('sha256').update(b).digest('hex');
+function rms(bytes,start,end){const a=readPcmWav(bytes),lo=Math.round(start*a.rate),hi=Math.min(a.frames,Math.round(end*a.rate));let s=0;assert.ok(hi>lo);for(let i=lo;i<hi;i++)s+=a.sample(i)**2;return Math.sqrt(s/(hi-lo));}
+export async function verifyManagedDirecting({renderer,data,root,model,host,key,origin}){
+ assert.equal(process.env.CI,'true');
+ assert.ok(model.expressions.includes('dyn')&&model.expressions.includes('phoneme-timing'));
+ const work=path.join(root,'directing-'+model.catalogId);await mkdir(work);
+ const opts={env:{...process.env,JWOO_ENGINE_DATA:data,JWOO_ENGINE_CACHE:path.join(work,'cache')},maxBuffer:1024*1024,timeout:550000};
+ const headers={Authorization:'Bearer '+key,Origin:origin};
+ // Existing real pitch/vibrato/variance and pronunciation gate on the actual
+ // managed model version, not the old v1.5 proof model.
+ await verifyActualExpression({renderer,work,opts,run,model,host,headers});
+ const plan=validatePlan({duration:2880,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:1920,tone:model.gender==='남성'?48:60,lyric:'나'}]});
+ const variants={base:{},timing:{onsetTicks:-24},dynamics:{dynamics:-60}};
+ const results={};
+ for(const [name,edit] of Object.entries(variants)){
+  const p=name==='base'?plan:applyNoteEdits(plan,[{index:0,edit}],model);
+  const input=path.join(work,name+'.ustx'),output=path.join(work,name+'.wav');
+  await writeFile(input,buildUstx(p,model,STYLES.neutral),{flag:'wx',mode:0o600});
+  const r=await run(renderer,['render',input,output],{...opts,env:{...opts.env,JWOO_EXPRESSION_TEST:'1',JWOO_ENGINE_CACHE:path.join(work,'cache-'+name)}});
+  const line=r.stderr.split(/\r?\n/).find(l=>l.startsWith('EXPRESSION_EVIDENCE '));assert.ok(line,'Native expression evidence missing');
+  const evidence=JSON.parse(line.slice('EXPRESSION_EVIDENCE '.length));
+  const wav=validateRenderedWav(await readFile(output),secondsAt(p,2400),secondsAt(p,2880));
+  results[name]={evidence,sha256:hash(wav),rms:rms(wav,.85,2.1),bytes:wav.length};
+ }
+ const a=results.base,b=results.timing,d=results.dynamics;
+ assert.equal(a.evidence.phones.filter(p=>p.index===0).length,1);
+ const ap=a.evidence.phones.find(p=>p.index===0),bp=b.evidence.phones.find(p=>p.index===0);
+ assert.equal(ap.phoneme,bp.phoneme);assert.equal(bp.raw,ap.raw);assert.equal(bp.position-ap.position,-24);assert.notEqual(a.sha256,b.sha256);
+ assert.ok(Math.abs(d.evidence.dynamicsMin-Math.pow(10,-6/20))<.03,JSON.stringify(d.evidence));
+ assert.ok(a.rms>0&&d.rms/a.rms>.28&&d.rms/a.rms<.75,JSON.stringify({base:a.rms,dynamics:d.rms}));
+ assert.notEqual(a.sha256,d.sha256);
+ const p=applyNoteEdits(plan,[{index:0,edit:{onsetTicks:-24,dynamics:-60}}],model);
+ const r=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan:p,modelId:model.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
+ assert.equal(r.status,200,model.catalogId+' combined bridge edit failed');
+ const bridge=validateRenderedWav(new Uint8Array(await r.arrayBuffer()),secondsAt(p,2400),secondsAt(p,2880));
+ const bad={...p,notes:p.notes.map(n=>({...n,edit:{onsetTicks:-61}}))};
+ const rejected=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan:bad,modelId:model.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
+ assert.ok(!rejected.ok);
+ console.log(JSON.stringify({status:'PASS_STAGE5_REAL_MANAGED_DIRECTING',model:model.catalogId,platform:process.platform,arch:process.arch,caps:model.expressions,phonemeDeltaTicks:bp.position-ap.position,dynamicsDb:-6,rmsRatio:d.rms/a.rms,baseHash:a.sha256,timingHash:b.sha256,dynamicsHash:d.sha256,bridgeBytes:bridge.length,invalidOffsetRejected:true,audition:'NOT_VERIFIED'}));
+}

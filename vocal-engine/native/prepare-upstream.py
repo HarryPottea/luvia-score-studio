@@ -60,7 +60,7 @@ namespace OpenUtau.Core.DiffSinger {
     public static class JwooExpressionCapabilities {
         public static string[] Get(USinger singer) {
             if(singer is not DiffSingerSinger ds || ds.dsConfig==null || ds.Errors.Count>0)return Array.Empty<string>();
-            var caps=new List<string>{"pitch","vibrato"};
+            var caps=new List<string>{"pitch","vibrato","dyn","phoneme-timing"};
             if(ds.HasPitchPredictor)caps.Add("pexp");
             if(ds.HasVariancePredictor && ds.dsConfig.useBreathinessEmbed)caps.Add("brec");
             if(ds.HasVariancePredictor && ds.dsConfig.useTensionEmbed)caps.Add("tenc");

@@ -11,6 +11,7 @@ import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {VOICE_CATALOG} from './voice-catalog.mjs';
 import {validateRenderedWav} from './wav-gate.mjs';
+import {verifyManagedDirecting} from './stage5-real-directing.mjs';
 import {validatePlan,STYLES,secondsAt} from '../src/vocal-core.js';
 const [renderer,flag]=process.argv.slice(2);
 if(process.env.CI!=='true'||flag!=='--ci-stage1-managed-install'||!path.isAbsolute(renderer||''))throw Error('CI-only real install');
@@ -57,6 +58,9 @@ try{
   assert.equal(maleResponse.status,200);
   const maleWav=validateRenderedWav(Buffer.from(await maleResponse.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));
   assert.notDeepEqual(maleWav,wav);
+  if(process.env.JWOO_STAGE5_DIRECTING==='1'){
+   for(const model of duo)await verifyManagedDirecting({renderer,data,root,model,host,key,origin});
+  }
   const maleRegistry=JSON.parse(await readFile(registry,'utf8')).voices.find(v=>v.catalogId===male.id);
   assert.equal(maleRegistry.archiveSha256,male.assets[0].component.sha256);assert.equal(maleRegistry.sourceArchiveSha256,male.assets[0].sha256);
   await stop();await launch();assert.deepEqual((await(await req('/voices')).json()).voices,duo);

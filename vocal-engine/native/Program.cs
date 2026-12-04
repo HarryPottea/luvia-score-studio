@@ -182,6 +182,16 @@ static class Program {
             }
             if(Environment.GetEnvironmentVariable("JWOO_STAGE0_DIAGNOSTICS")=="1")Console.Error.WriteLine("STAGE0_PHONEME_STATE "+JsonSerializer.Serialize(new{architecture=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),elapsedMs=watch.ElapsedMilliseconds,upToDate=part.PhonemesUpToDate,phonemes=part.phonemes.Count,phrases=part.renderPhrases.Count,phonemeErrors=part.phonemes.Count(p=>p.Error),noteErrors=part.notes.Count(n=>n.Error),phonemizer=track.Phonemizer.GetType().FullName}));
             if(!part.PhonemesUpToDate || part.phonemes.Count==0 || part.renderPhrases.Count==0 || part.phonemes.Any(p=>p.Error) || part.notes.Any(n=>n.Error)) throw new Exception("Korean phoneme or phrase validation failed.");
+            // A timing edit must have a real, exact native phoneme target.
+            // Upstream clamps crossing phonemes; reject rather than silently claim an edit.
+            foreach(var note in part.notes) {
+                foreach(var o in note.phonemeOverrides) {
+                    if(!o.offset.HasValue || o.offset.Value==0) continue;
+                    var target=part.phonemes.Where(p=>p.Parent==note && p.index==o.index).ToArray();
+                    if(target.Length!=1 || target[0].position-target[0].rawPosition!=o.offset.Value)
+                        throw new Exception("Requested phoneme timing unavailable or overlaps another phoneme.");
+                }
+            }
             // Single dry vocal guide: render all native DiffSinger phrases directly.
             // Desktop RenderMixdown catches exceptions internally and can export a silent mix.
             // Preserve OpenUtau's phrase sample rate and exact position-minus-leading placement.
@@ -194,7 +204,9 @@ static class Program {
                 var breath=phrases.SelectMany(p=>p.breathiness??Array.Empty<float>()).Where(float.IsFinite).ToArray();
                 var tension=phrases.SelectMany(p=>p.tension??Array.Empty<float>()).Where(float.IsFinite).ToArray();
                 if(pitches.Length==0)throw new Exception("Missing pitch evidence");
-                Console.Error.WriteLine("EXPRESSION_EVIDENCE "+JsonSerializer.Serialize(new{median=pitches[pitches.Length/2],min=pitches[0],max=pitches[^1],breathMax=breath.Length==0?0:breath.Max(),powerMax=tension.Length==0?0:tension.Max()}));
+                var dyn=phrases.SelectMany(p=>p.dynamics??Array.Empty<float>()).Where(float.IsFinite).ToArray();
+                var phones=part.phonemes.Select(p=>new{index=p.index,raw=p.rawPosition,position=p.position,phoneme=p.phoneme}).ToArray();
+                Console.Error.WriteLine("EXPRESSION_EVIDENCE "+JsonSerializer.Serialize(new{median=pitches[pitches.Length/2],min=pitches[0],max=pitches[^1],breathMax=breath.Length==0?0:breath.Max(),powerMax=tension.Length==0?0:tension.Max(),dynamicsMin=dyn.Length==0?1:dyn.Min(),dynamicsMax=dyn.Length==0?1:dyn.Max(),phones}));
             }
             const int rate=44100, limit=610*rate;
             using var cancel=new CancellationTokenSource();
