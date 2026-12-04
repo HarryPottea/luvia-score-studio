@@ -59,3 +59,26 @@ test('native command waits for exit and aborts a disposable child, without autom
  try{await assert.rejects(pending,e=>e.name==='AbortError'||e.code==='ABORT_ERR');}finally{clearTimeout(timer);}
  await assert.rejects(runInstallCommand(process.execPath,['-e','process.exit(0)'],{env:process.env,timeout:10000,signal:abort.signal}),e=>e.name==='AbortError');
 });
+
+test('versioned voice lifecycle: Windows separator normalization, install next before remove old, immutable deletion and modified bank preservation',async()=>{
+ const root=await mkdtemp(path.join(tmpdir(),'jwoo-lifecycle-')),data=path.join(root,'ManagedData'),registry=path.join(root,'models.managed.json');
+ const nextBody=Buffer.from('synthetic next version'),next={...model,id:'fixture-male-v2',family:'fixture',version:'2',releaseOrder:2,termsRevision:'r2',assets:[model.assets[0],{...model.assets[1],url:'https://fixture.invalid/voice-v2',bytes:nextBody.length,sha256:hash(nextBody)}]};
+ const old={...model,family:'fixture',version:'1',releaseOrder:1};
+ const payloads={'/voice':body,'/voice-v2':nextBody,'/dependency':dep};
+ const installNative=async({model:m,profile})=>{const a=m.assets.find(a=>a.kind==='voice'),bank=path.join(profile,'Singers','bank-'+a.sha256),d=path.join(profile,'Dependencies','fixture-vocoder');await mkdir(bank,{recursive:true});await mkdir(d,{recursive:true});await writeFile(path.join(bank,'voice.bin'),payloads[new URL(a.url).pathname]);await writeFile(path.join(d,'vocoder.bin'),dep);return {id:'bank-'+a.sha256+(m.releaseOrder===1?'\\Fixture':'/Fixture'),label:'fixture',expressions:[],probeSha256:a.sha256};};
+ const options={data,registry,catalog:[old,next],fetcher:async u=>new Response(payloads[u.pathname]),installNative,freeSpace:async()=>({bavail:10000000,bsize:4096})};
+ const oldDir=path.join(data,'Singers','bank-'+hash(body)),newDir=path.join(data,'Singers','bank-'+hash(nextBody));
+ try{
+  const m=await createInstallManager(options);m.start(req);await m.wait();assert.equal(m.status().state,'installed');assert.equal((await m.list())[0].updateId,next.id);
+  assert.throws(()=>m.remove({modelId:old.id,confirmed:false}),/INVALID_REQUEST/);assert.throws(()=>m.remove({modelId:'../outside',confirmed:true}),/UNKNOWN_MODEL/);
+  assert.throws(()=>m.start({...req,modelId:next.id}),/TERMS_REQUIRED/);
+  m.start({modelId:next.id,termsRevision:'r2',accepted:true});await m.wait();assert.equal(m.status().state,'installed');assert.equal((await m.list())[0].updateId,null);assert.deepEqual(await readFile(path.join(oldDir,'voice.bin')),body);
+  const j=m.remove({modelId:old.id,confirmed:true});assert.throws(()=>m.start(req),/INSTALL_BUSY/);assert.throws(()=>m.cancel(j.jobId),/NOT_CANCELLABLE/);await m.wait();assert.equal(m.status().state,'removed');assert.equal(m.status().cleanup,'BANK_REMOVED');await assert.rejects(readFile(path.join(oldDir,'voice.bin')),e=>e.code==='ENOENT');assert.deepEqual(await readFile(path.join(newDir,'voice.bin')),nextBody);
+  assert.deepEqual(await readFile(path.join(data,'Dependencies','fixture-vocoder','vocoder.bin')),dep);
+  assert.throws(()=>m.retry(j.jobId),/NOT_RETRYABLE/);
+  const restored=await createInstallManager(options);assert.equal((await restored.list())[0].installed,false);assert.equal((await restored.list())[1].installed,true);
+  await writeFile(path.join(newDir,'user-note.txt'),'keep');restored.remove({modelId:next.id,confirmed:true});await restored.wait();assert.equal(restored.status().state,'removed');assert.equal(restored.status().cleanup,'UNVERIFIED_BANK_PRESERVED');assert.equal(await readFile(path.join(newDir,'user-note.txt'),'utf8'),'keep');assert.equal((await restored.list())[1].installed,false);
+  assert.deepEqual(JSON.parse(await readFile(registry,'utf8')).voices,[]);
+  console.log('PASS_STAGE3_VOICE_LIFECYCLE_SYNTHETIC sideBySide=true explicitConsent=true exactBankRemoved=true modifiedPreserved=true dependencyPreserved=true restart=true');
+ }finally{await rm(root,{recursive:true,force:true});}
+});

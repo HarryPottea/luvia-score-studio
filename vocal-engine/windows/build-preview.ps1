@@ -43,11 +43,7 @@ try {
   }
   # Existing pinned compatibility-only test; never add downloaded assets to stage.
   if ($env:JWOO_STAGE0_MALE_COMPAT_POC -eq '1') {
-    if ($env:CI -ne 'true') { throw 'Male compatibility proof requires disposable CI' }
-    python "$root\vocal-engine\audit-aegaeon.py" --retain-pinned-for-ci-compatibility "$work\AEGAEON.zip"; Check
-    python "$root\vocal-engine\fetch-test-vocoder.py" "$work\vocoder"; Check
-    & "$stage\runtime\node.exe" "$root\vocal-engine\real-aegaeon-smoke.mjs" "$stage\engine\JwooRender.exe" "$work\real-aegaeon" --ci-aegaeon-compatibility-only "$work\AEGAEON.zip" "$work\vocoder"; Check
-    Write-Output 'PASS_STAGE0_MALE_WINDOWS_COMPATIBILITY_ONLY'
+    throw 'MALE_SOURCE_AUTHORIZATION_REQUIRED: automated MediaFire retrieval disabled'
   }
   if ($env:JWOO_STAGE1_REAL_INSTALL -eq '1') {
     & "$stage\runtime\node.exe" "$root\vocal-engine\stage1-real-install.mjs" "$stage\engine\JwooRender.exe" --ci-stage1-managed-install; Check

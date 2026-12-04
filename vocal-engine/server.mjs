@@ -22,8 +22,8 @@ if(key.length<24||(!renderer&&!backendKey)||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i
 async function registry(){const config=JSON.parse(await readFile(process.env.JWOO_MODELS||'vocal-engine/models.local.json','utf8'));
 const allowed=new Map();
 for(const m of config.voices||[]){
- if(!['korean-legacy','korean-g2p'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['pitch','tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
- allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,noteEditVersion:1,phonemizer:m.phonemizer??'korean-legacy',...(typeof m.catalogId==='string'&&m.catalogId.length<=120&&/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(m.catalogId)?{catalogId:m.catalogId}:{})});
+ if(!['korean-legacy','korean-g2p','diffsinger-dictionary'].includes(m.phonemizer??'korean-legacy')||typeof m.id!=='string'||!m.id||allowed.has(m.id)||!['남성','여성','기타'].includes(m.gender)||typeof m.label!=='string'||typeof m.credit!=='string'||!/^https:\/\//.test(m.termsUrl)||m.korean!==true||m.usageAccepted!==true||!Array.isArray(m.expressions)||m.expressions.some(x=>!['pitch','tenc','brec','pexp','vibrato'].includes(x)))throw Error('Invalid or unapproved model configuration');
+ allowed.set(m.id,{id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,expressions:m.expressions,noteEditVersion:1,...(m.usageScope==='private-noncommercial'?{usageScope:m.usageScope}:{}),phonemizer:m.phonemizer??'korean-legacy',...(typeof m.catalogId==='string'&&m.catalogId.length<=120&&/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(m.catalogId)?{catalogId:m.catalogId}:{})});
 }return allowed;}
 let rendering=false,installer=null,closing=false;
 const session=process.env.JWOO_SESSION_FILE?await createSessionStore(process.env.JWOO_SESSION_FILE):null;
@@ -92,7 +92,7 @@ const server=http.createServer(async(req,res)=>{
  if(installer){
   if(req.method==='GET'&&req.url==='/catalog'){json(200,{models:await installer.list()});return;}
   if(req.method==='GET'&&req.url==='/install/status'){json(200,{job:installer.status()});return;}
-  if(req.method==='POST'&&['/install','/install/cancel','/install/retry'].includes(req.url)){
+  if(req.method==='POST'&&['/install','/install/cancel','/install/retry','/install/remove'].includes(req.url)){
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'JSON_REQUIRED'});return;}
    const x=await body(req);
@@ -100,8 +100,8 @@ const server=http.createServer(async(req,res)=>{
    if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
    // A render can begin while the request body is streaming.
    if(rendering){json(409,{error:'RENDER_BUSY'});return;}
-   if(req.url!=='/install'&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
-   const job=req.url==='/install'?installer.start(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
+   if(!['/install','/install/remove'].includes(req.url)&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
+   const job=req.url==='/install'?installer.start(x):req.url==='/install/remove'?installer.remove(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
    json(202,{job});return;
   }
  }

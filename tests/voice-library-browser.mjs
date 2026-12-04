@@ -6,12 +6,12 @@ import {chromium} from 'playwright';
 const site='http://127.0.0.1:4173',local='http://127.0.0.1:19470',key='x'.repeat(32);
 const server=spawn('node',['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4173','--strictPort'],{stdio:'ignore'});
 let browser;
-const female={id:'chiaki-v1.7',label:'Chiaki v1.7',gender:'여성',credit:'Vocal: Chiaki',termsUrl:'https://chiaki.ch/en/character/chiaki',termsRevision:'fixture-r1',availability:'available',bytes:451343533,installed:false};
+const female={id:'chiaki-v1.7',label:'Chiaki v1.7',gender:'여성',credit:'Vocal: Chiaki',termsUrl:'https://chiaki.ch/en/character/chiaki',termsRevision:'fixture-r1',availability:'available',bytes:451343533,installed:false,removable:true,version:'1.7'};
 const reserve=6*1024**3,required=female.bytes+reserve;
 female.storage={state:'sufficient',archiveBytes:female.bytes,reserveBytes:reserve,requiredBytes:required,availableBytes:10*1024**3,shortfallBytes:0};
 const male={id:'aegaeon',label:'AEGAEON (UTAU PLUS)',gender:'남성',credit:'Vocal: AEGAEON',termsUrl:'https://mage-p.weebly.com/aegaeon.html',termsRevision:'pending',availability:'awaiting-source-authorization',bytes:0,installed:false};
 const voice={id:'fixture-installed-chiaki',label:'Chiaki v1.7',gender:'여성',credit:'Vocal: Chiaki',termsUrl:female.termsUrl,expressions:['pitch'],noteEditVersion:1,catalogId:'chiaki-v1.7'};
-let job=null,jobCount=0,startCalls=0,retryCalls=0,cancelCalls=0,mode='normal',polls=0,managed=true,online=true;
+let job=null,jobCount=0,startCalls=0,retryCalls=0,cancelCalls=0,removeCalls=0,mode='normal',polls=0,managed=true,online=true;
 const cors={'access-control-allow-origin':site,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
 const makeJob=()=>({jobId:'job-'+(++jobCount),modelId:female.id,state:'downloading',received:100000000,total:female.bytes,attempt:1,error:null});
 try{
@@ -29,6 +29,7 @@ try{
   if(p==='/voices')return route.fulfill({json:{voices:female.installed?[voice]:[]},headers:cors});
   if(p==='/catalog')return route.fulfill({json:{models:[female,male]},headers:cors});
   if(p==='/install/status'){polls++;if(job&&mode==='finish'){job={...job,state:'installed',received:female.bytes};female.installed=true;}if(job&&mode==='fail'){job={...job,state:'failed',error:'DIGEST_MISMATCH'};}if(job&&mode==='disk'){job={...job,state:'failed',error:'DISK_FULL',storage:{...female.storage,state:'insufficient',availableBytes:4*1024**3,shortfallBytes:required-4*1024**3}};}return route.fulfill({json:{job},headers:cors});}
+  if(p==='/install/remove'){removeCalls++;assert.deepEqual(r.postDataJSON(),{modelId:female.id,confirmed:true});female.installed=false;mode='normal';job={jobId:'job-'+(++jobCount),operation:'remove',modelId:female.id,state:'removed',received:0,total:0,attempt:0,error:null,cleanup:'BANK_REMOVED'};return route.fulfill({status:202,json:{job},headers:cors});}
   if(p==='/install'){startCalls++;assert.deepEqual(r.postDataJSON(),{modelId:female.id,termsRevision:female.termsRevision,accepted:true});job=makeJob();if(mode==='lost')return route.abort();return route.fulfill({status:202,json:{job},headers:cors});}
   if(p==='/install/cancel'){cancelCalls++;assert.deepEqual(r.postDataJSON(),{jobId:job.jobId});job={...job,state:'cancelled',error:'CANCELLED'};return route.fulfill({status:202,json:{job},headers:cors});}
   if(p==='/install/retry'){retryCalls++;assert.deepEqual(r.postDataJSON(),{jobId:job.jobId});job=makeJob();return route.fulfill({status:202,json:{job},headers:cors});}
@@ -58,6 +59,12 @@ try{
  assert.equal(await d.locator('[data-render]').isEnabled(),true);assert.equal(startCalls,1);assert.equal(retryCalls,2);
  await page.reload();await page.locator('.jwoo-vocal-launch').click();await lib.locator('[data-library-use="chiaki-v1.7"]').waitFor();
  assert.equal(startCalls,1);
+ await lib.locator('[data-library-remove="chiaki-v1.7"]').waitFor();
+ page.once('dialog',dialog=>dialog.dismiss());await lib.locator('[data-library-remove="chiaki-v1.7"]').click();assert.equal(removeCalls,0);
+ page.once('dialog',dialog=>dialog.accept());await lib.locator('[data-library-remove="chiaki-v1.7"]').click();await lib.locator('[data-library-install="chiaki-v1.7"]').waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-library-job-state]')?.textContent==='모델 등록 제거 완료'&&document.querySelector('[data-render]').disabled);
+ assert.equal(removeCalls,1);assert.match(await lib.locator('[data-library-error]').textContent(),/검증된 모델 파일 제거 완료/);assert.equal(await lib.locator('[data-library-retry]').isVisible(),false);
+ console.log('PASS_STAGE3_VOICE_REMOVAL_UI consent=true cancel=true registryRefresh=true noStaleRender=true syntheticAPI=true');
  // Lost request response: query existing job, never auto-resubmit.
  female.installed=false;job=null;mode='lost';await lib.locator('[data-library-refresh]').click();await lib.locator('[data-library-install="chiaki-v1.7"]').click();
  await lib.locator('[data-library-consent]').check();await lib.locator('[data-library-confirm]').click();
