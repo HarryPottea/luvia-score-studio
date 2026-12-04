@@ -119,3 +119,6 @@
 .directing-panel output{display:block;font-size:12px;color:#365a49;font-variant-numeric:tabular-nums}
 .jwoo-vocal-dialog .directing-panel input[type=range]{accent-color:#44786a}
 .jwoo-vocal-dialog .directing-panel input[type=checkbox]{width:auto;display:inline-block}
+
+/* Stage 6: independent review transport, no stale export affordance. */
+.vocal-iteration{min-width:0;max-width:100%;margin:15px 0 0;padding:12px;border:1px solid #ccd7ca;background:#f4f6f0;border-radius:8px}.vocal-iteration h4{font-size:12px;letter-spacing:.04em;color:#385c48;margin:0 0 8px}.vocal-iteration p{overflow-wrap:anywhere}.vocal-iteration audio{width:100%;max-width:100%}.vocal-iteration [data-compare-info],.vocal-iteration [data-review-cache]{font-size:11px;color:#4f6358;font-variant-numeric:tabular-nums}.vocal-iteration .vocal-actions{flex-wrap:wrap}.vocal-iteration [data-compare-pin],.vocal-iteration [data-compare-play]{background:#dce8df;color:#2b4a39;border:1px solid #bbcfbf}

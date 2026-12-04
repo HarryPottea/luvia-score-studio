@@ -222,11 +222,13 @@ try{
  await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});
  assert.equal(requests.length,calls5);assert.match(await dialog.locator('[data-status]').textContent(),/캐시 재사용/);
  assert.ok(await project.locator('[data-library-download]').count()>0);
+ await dialog.locator('[data-region-from]').fill('2');await dialog.locator('[data-region-to]').fill('2');
  const pd=page.waitForEvent('download');await project.locator('[data-save-project]').click();const pf=await pd;
  const savedBytes=await readFile(await pf.path()),saved=JSON.parse(savedBytes.toString('utf8'));
  assert.equal(pf.suggestedFilename(),'Rehearsal revision A-Vocal-Project.json');
  assert.equal(saved.schema,'jwoo-vocal-project-v1');assert.equal(saved.title,'Rehearsal revision A');assert.equal(saved.tracks.length,2);
  assert.equal(saved.singleEdits[0].edits[0].edit.lyric,'나');assert.equal(saved.ensembleEdits[0].id,'track-2');assert.equal(saved.ensembleEdits[0].edits[0].edit.lyric,'라');
+ assert.deepEqual(saved.workflow.region,{from:2,to:2});
  assert.equal(saved.settings.tempoScale,100);assert.ok(!savedBytes.toString().includes('x'.repeat(32)));
  await project.locator('[data-checkpoint]').click();await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('로컬 이력 저장 완료'));
  assert.equal(await project.locator('[data-history-load]').count(),1);
@@ -254,6 +256,7 @@ try{
  await project.locator('[data-load-project]').setInputFiles({name:'saved.json',mimeType:'application/json',buffer:savedBytes});
  await project.locator('[data-project-restore]').click();await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('프로젝트 복원 완료'));
  assert.equal(await panel.locator('[data-ens-track]').count(),2);assert.equal(await dialog.locator('[data-from]').inputValue(),'2');assert.equal(await dialog.locator('[data-tempo-scale]').inputValue(),'100');
+ assert.equal(await dialog.locator('[data-region-from]').inputValue(),'2');assert.equal(await dialog.locator('[data-region-to]').inputValue(),'2');
  const restoredRevision=await page.locator('#score-container').getAttribute('data-render-revision');
  const afterReload=requests.length;await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});
  assert.equal(requests.length,afterReload+1);assert.equal(requests.at(-1).plan.notes[0].edit.lyric,'나');
@@ -268,8 +271,31 @@ try{
   await dialog.locator('[data-save-mode]').selectOption('download');
  }
  console.log('PASS_STAGE5_SYNTHETIC_BROWSER: exact single-render cache, portable full score/settings restore, persistent history across reload, tampered-file rejection, independent expression restoration');
+ // Stage 6: compare two exact score-aligned snapshots and do not promote
+ // preview clips to the current exportable full-range result.
+ const alignedDownload=page.waitForEvent('download');await dialog.locator('[data-aligned-wav]').click();const alignedFile=await alignedDownload;
+ assert.match(alignedFile.suggestedFilename(),/score-start-aligned\.wav$/);const aligned6=readPcmWav(new Uint8Array(await readFile(await alignedFile.path())));assert.equal(aligned6.sample(0),0);assert.ok(aligned6.frames>=48000);
+ await page.waitForFunction(()=>!document.querySelector('[data-region-render]').disabled);
+ const initialReview=requests.length;await dialog.locator('[data-region-render]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-region-info]').textContent.includes('구간 캐시 재사용'));
+ assert.equal(requests.length,initialReview);
+ await dialog.locator('[data-compare-pin=A]').click();
+ await dialog.locator('[data-style]').selectOption('soft');
+ assert.equal(await dialog.locator('[data-download]').isVisible(),false);
+ await dialog.locator('[data-region-render]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-region-info]').textContent.includes('구간 생성 완료'));
+ assert.equal(requests.length,initialReview+1);assert.equal(requests.at(-1).plan.notes[0].edit.lyric,'나');
+ await dialog.locator('[data-compare-pin=B]').click();
+ assert.ok(await dialog.locator('[data-compare-play=A]').isEnabled());assert.ok(await dialog.locator('[data-compare-play=B]').isEnabled());
+ await dialog.locator('[data-compare-play=A]').click();const srcA=await dialog.locator('[data-review-audio]').getAttribute('src');
+ await dialog.locator('[data-compare-play=B]').click();assert.notEqual(await dialog.locator('[data-review-audio]').getAttribute('src'),srcA);
+ assert.equal(await dialog.locator('[data-download]').isVisible(),false);
+ await dialog.locator('[data-region-render]').click();await page.waitForFunction(()=>document.querySelector('[data-region-info]').textContent.includes('구간 캐시 재사용'));assert.equal(requests.length,initialReview+1);
+ assert.ok(Number(await dialog.getAttribute('data-plan-memo-hits'))>Number(await dialog.getAttribute('data-plan-memo-misses')));
+ console.log('PASS_STAGE6_WORKFLOW_UI region=true exactCache=true compareAB=true noStaleExport=true projectRestore=true alignedWav=true planMemoHits='+await dialog.getAttribute('data-plan-memo-hits')+' planMemoMisses='+await dialog.getAttribute('data-plan-memo-misses'));
  discovery=false;await dialog.locator('[data-connect]').click();await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('연결 실패'));
  assert.equal(await dialog.locator('[data-render]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);
+ assert.equal(await dialog.locator('[data-review-audio]').isVisible(),false);assert.equal(await dialog.locator('[data-compare-play=A]').isDisabled(),true);
  await dialog.locator('[data-close]').click();assert.equal(await page.locator('#score-container').getAttribute('data-render-revision'),restoredRevision);
  await page.setViewportSize({width:390,height:844});
  if(!await dialog.isVisible())await page.locator('.jwoo-vocal-launch').click();
