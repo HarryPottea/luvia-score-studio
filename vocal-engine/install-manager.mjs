@@ -102,7 +102,7 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
  await readRegistry(registry);
  const native=installNative||nativeInstaller(renderer);
  let current=null,controller=null,done=Promise.resolve();
- const active=()=>!!current&&!['installed','failed','cancelled'].includes(current.state);
+ const active=()=>!!current&&!['installed','failed','cancelled','removed'].includes(current.state);
  const snapshot=()=>current?{...current}:null;
  const set=(state,props={})=>{if(current.state==='cancelling'&&!['cancelled','failed'].includes(state))return;Object.assign(current,{state,...props,updatedAt:new Date().toISOString()});};
  function validate(req){
@@ -115,14 +115,15 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
  }
  async function list(){const r=await readRegistry(registry);return Promise.all(catalog.map(async m=>{
   const bytes=m.assets.reduce((n,a)=>n+a.bytes,0),installed=r.voices.some(v=>v.catalogId===m.id);
+  const newer=m.family&&Number.isSafeInteger(m.releaseOrder)?catalog.filter(v=>v.family===m.family&&v.availability==='available'&&Number.isSafeInteger(v.releaseOrder)&&v.releaseOrder>m.releaseOrder).sort((a,b)=>b.releaseOrder-a.releaseOrder)[0]:null;
   const storage=!installed&&m.availability==='available'?await inspectInstallStorage(data,bytes,freeSpace):null;
-  return {id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes,installed,storage};
+  return {id:m.id,label:m.label,gender:m.gender,credit:m.credit,termsUrl:m.termsUrl,termsRevision:m.termsRevision,availability:m.availability,bytes,installed,storage,version:m.version||null,updateId:installed&&newer&&!r.voices.some(v=>v.catalogId===newer.id)?newer.id:null,removable:installed&&m.assets.some(a=>a.kind==='voice')};
  }));}
  function start(req){
   if(active())fail('INSTALL_BUSY',409);
   const model=validate(req);
   controller=new AbortController();const signal=controller.signal;
-  current={jobId:randomUUID(),modelId:model.id,termsRevision:model.termsRevision,state:'queued',received:0,total:model.assets.reduce((n,a)=>n+a.bytes,0),attempt:0,error:null,createdAt:new Date().toISOString()};
+  current={jobId:randomUUID(),operation:'install',modelId:model.id,termsRevision:model.termsRevision,state:'queued',received:0,total:model.assets.reduce((n,a)=>n+a.bytes,0),attempt:0,error:null,createdAt:new Date().toISOString()};
   done=execute(model,signal);return snapshot();
  }
  async function execute(model,signal){
@@ -164,7 +165,8 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    }
    const rel=path.join('Singers',bank),to=path.join(data,rel);
    await publish(path.join(profile,rel),to);
-   latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:voice.sha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
+   const bankTreeSha256=digest(await tree(to));
+   latest.voices.push({id:result.id,label:result.label,gender:model.gender,credit:model.credit,termsUrl:model.termsUrl,korean:true,usageAccepted:true,phonemizer:model.phonemizer,expressions:result.expressions||[],catalogId:model.id,archiveSha256:voice.sha256,bankTreeSha256,termsRevision:model.termsRevision,acceptedAt:current.createdAt,renderProbe:{status:'WAV_GATE_PASS',sha256:result.probeSha256,pronunciation:'NOT_VERIFIED'}});
    await atomicRegistry(registry,latest);committed=true;
    finish('installed',{received:current.total,alreadyInstalled:false,...(result.releasedArchiveBytes===current.total?{releasedArchiveBytes:result.releasedArchiveBytes}:{})});
    try{notify();}catch{}
@@ -179,7 +181,45 @@ export async function createInstallManager({data,registry,renderer,catalog=VOICE
    if(terminal){if(signal.aborted&&!committed) set('cancelled',{error:'CANCELLED'});else set(terminal.state,terminal.props);}
   }
  }
- function cancel(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(!active()||current.state==='committing')fail('NOT_CANCELLABLE',409);controller.abort();set('cancelling');return snapshot();}
- function retry(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(!['failed','cancelled'].includes(current.state))fail('NOT_RETRYABLE',409);return start({modelId:current.modelId,termsRevision:current.termsRevision,accepted:true});}
- return {list,start,cancel,retry,status:snapshot,busy:active,wait:()=>done};
+ function cancel(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(!active()||current.operation==='remove'||current.state==='committing')fail('NOT_CANCELLABLE',409);controller.abort();set('cancelling');return snapshot();}
+ function retry(jobId){if(!current||jobId!==current.jobId)fail('UNKNOWN_JOB',404);if(current.operation==='remove'||!['failed','cancelled'].includes(current.state))fail('NOT_RETRYABLE',409);return start({modelId:current.modelId,termsRevision:current.termsRevision,accepted:true});}
+ // Explicit removal of a versioned, catalog-owned bank only. Registry first:
+ // a crash or failed cleanup leaves an unregistered bank, never a broken active
+ // reference. Existing legacy/modified banks and shared dependencies are preserved.
+ function remove(req){
+  if(active())fail('INSTALL_BUSY',409);
+  if(!req||Object.keys(req).sort().join(',')!=='confirmed,modelId'||req.confirmed!==true||typeof req.modelId!=='string')fail('INVALID_REQUEST',400);
+  const model=catalog.find(x=>x.id===req.modelId),asset=model?.assets.find(a=>a.kind==='voice');
+  if(!model||!asset||!/^[a-f0-9]{64}$/.test(asset.sha256))fail('UNKNOWN_MODEL',404);
+  current={jobId:randomUUID(),operation:'remove',modelId:model.id,termsRevision:model.termsRevision,state:'removing',received:0,total:0,attempt:0,error:null,createdAt:new Date().toISOString()};
+  controller=null;done=removeBank(model,asset);return snapshot();
+ }
+ async function removeBank(model,asset){
+  let deregistered=false;
+  try{
+   const r=await readRegistry(registry),v=r.voices.find(x=>x.catalogId===model.id),bank='bank-'+asset.sha256;
+   if(!v||v.archiveSha256!==asset.sha256||!v.id.replaceAll('\\\\','/').startsWith(bank+'/'))fail('REGISTERED_BANK_MISMATCH');
+   const target=path.join(data,'Singers',bank),present=await exists(target);
+   const shared=r.voices.some(x=>x!==v&&(x.archiveSha256===asset.sha256||x.id.replaceAll('\\\\','/').startsWith(bank+'/')));
+   // Fingerprint only immutable banks installed by this manager; never remove
+   // unknown or modified files. Older registrations can be removed without
+   // claiming physical deletion.
+   let cleanup=shared?'SHARED_BANK_PRESERVED':!present?'BANK_ALREADY_ABSENT':'UNVERIFIED_BANK_PRESERVED';
+   const verified=!shared&&present?.isDirectory()&&!present.isSymbolicLink()&&/^[a-f0-9]{64}$/.test(v.bankTreeSha256||'')&&digest(await tree(target))===v.bankTreeSha256;
+   r.voices=r.voices.filter(x=>x!==v);await atomicRegistry(registry,r);deregistered=true;try{notify();}catch{}
+   if(verified){
+    // Move the exact bank into a private isolated removal area before deleting.
+    // Verify again after move; if changed or cleanup fails, preserve the remainder.
+    const retired=path.join(data,'.removed-banks');await directory(retired);
+    const isolated=path.join(retired,bank+'-'+randomUUID());await rename(target,isolated);
+    if(digest(await tree(isolated))===v.bankTreeSha256){await rm(isolated,{recursive:true});cleanup='BANK_REMOVED';}
+    else cleanup='MODIFIED_BANK_PRESERVED';
+   }
+   set('removed',{cleanup,dependenciesPreserved:true});
+  }catch(e){
+   if(deregistered)set('removed',{cleanup:'CLEANUP_UNCONFIRMED',dependenciesPreserved:true});
+   else set('failed',{error:e instanceof InstallError?e.code:'REMOVE_FAILED'});
+  }
+ }
+ return {list,start,cancel,retry,remove,status:snapshot,busy:active,wait:()=>done};
 }
