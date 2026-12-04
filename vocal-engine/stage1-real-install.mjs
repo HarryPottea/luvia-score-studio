@@ -44,4 +44,17 @@ try{
  const before=await readFile(registry);assert.equal((await req('/install',{method:'POST',body:input})).status,202);assert.equal((await finish()).alreadyInstalled,true);assert.deepEqual(await readFile(registry),before);
  await stop();await launch();const restored=await (await req('/voices')).json();assert.deepEqual(restored,found);assert.equal((await (await req('/catalog')).json()).models[0].installed,true);
  console.log(JSON.stringify({status:'PASS_STAGE1_REAL_MANAGED_INSTALL',platform:process.platform,arch:process.arch,bytes:job.received,releasedArchiveBytes:job.releasedArchiveBytes,wavBytes:wav.length,termsGate:true,authGate:true,duplicatePreserved:true,restartDiscovery:true,maleBlockedPendingSource:true,audition:'NOT_VERIFIED',releaseAuthorized:false}));
+ if(process.env.JWOO_STAGE3_VOICE_LIFECYCLE==='1'){
+  const bank='bank-'+model.assets[0].sha256;
+  assert.equal((await req('/install/remove',{method:'POST',body:{modelId:model.id,confirmed:true},token:null})).status,401);
+  assert.equal((await req('/install/remove',{method:'POST',body:{modelId:model.id,confirmed:true},from:'https://untrusted.invalid'})).status,403);
+  assert.equal((await req('/install/remove',{method:'POST',body:{modelId:model.id,confirmed:false}})).status,400);
+  assert.equal((await req('/install/remove',{method:'POST',body:{modelId:model.id,confirmed:true}})).status,202);
+  let removed;for(let i=0;i<300;i++){removed=(await(await req('/install/status')).json()).job;if(['removed','failed'].includes(removed.state))break;await sleep(1000);}
+  assert.equal(removed.state,'removed',JSON.stringify(removed));assert.equal(removed.cleanup,'BANK_REMOVED',JSON.stringify(removed));assert.ok(!(await readdir(path.join(data,'Singers'))).includes(bank));
+  assert.deepEqual((await(await req('/voices')).json()).voices,[]);assert.equal((await(await req('/catalog')).json()).models[0].installed,false);
+  await stop();await launch();assert.deepEqual((await(await req('/voices')).json()).voices,[]);
+  console.log('PASS_STAGE3_REAL_MANAGED_REMOVAL platform='+process.platform+' arch='+process.arch+' native=true bankRemoved=true auth=true restart=true maleStillBlocked=true');
+ }
+
 }finally{measurementStop=true;await measurement?.catch(()=>{});await stop();await rm(root,{recursive:true,force:true});}
