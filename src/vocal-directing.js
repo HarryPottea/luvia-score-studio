@@ -18,7 +18,7 @@ export function directingPreset(key,caps){
 export function vibratoPreview(v,ms,samples=161){
  if(!Number.isFinite(ms)||ms<=0||!v||!Number.isFinite(v.period)||v.period<5||!Number.isFinite(v.length)||v.length<0||v.length>100||!Number.isFinite(v.depth)||v.depth<5||v.depth>200||!Number.isFinite(v.in)||!Number.isFinite(v.out)||v.in<0||v.out<0||v.in+v.out>100)return [];
  const begin=1-v.length/100;
- return Array.from({length:samples},(_,i)=>{const x=i/(samples-1),r=v.length?(x-begin)/(1-begin):-1;const fade=r<0?0:Math.min(1,v.in?r/(v.in/100):1,v.out?(1-r)/(v.out/100):1);return {at:x*100,cents:Math.max(0,fade)*v.depth*Math.sin(2*Math.PI*Math.max(0,x-begin)*ms/v.period)};});
+ return Array.from({length:samples},(_,i)=>{const x=i/(samples-1),r=v.length?(x-begin)/(1-begin):-1;const fade=r<0?0:Math.min(1,v.in?r/(v.in/100):1,v.out?(1-r)/(v.out/100):1);return {at:x*100,cents:fade<=0?0:Math.max(0,fade)*v.depth*Math.sin(2*Math.PI*Math.max(0,x-begin)*ms/v.period)};});
 }
 // Per-source/track edit history. Bounded by both entries and serialized size.
 // An oversized reset still applies but clears history instead of retaining
