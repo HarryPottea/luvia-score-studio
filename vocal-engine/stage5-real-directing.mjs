@@ -5,7 +5,8 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {applyNoteEdits,buildUstx,validatePlan,STYLES,secondsAt} from '../src/vocal-core.js';
-import {readPcmWav} from '../src/vocal-workflow.js';
+import {readPcmWav,alignedVocal,timelineFor} from '../src/vocal-workflow.js';
+import {regionPlan} from '../src/vocal-iteration.js';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {verifyActualExpression} from './real-expression-smoke.mjs';
 const run=promisify(execFile);
@@ -47,5 +48,13 @@ export async function verifyManagedDirecting({renderer,data,root,model,host,key,
  const bad={...p,notes:p.notes.map(n=>({...n,edit:{onsetTicks:-61}}))};
  const rejected=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan:bad,modelId:model.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});
  assert.ok(!rejected.ok);
+ if(process.env.JWOO_STAGE6_WORKFLOW==='1'){
+  const full={duration:3840,startMeasure:1,measures:[{start:0,end:1920},{start:1920,end:3840}],tempos:[{position:0,bpm:120}],timeline:{startTick:0,endTick:3840,totalTicks:3840,tempos:[{position:0,bpm:120}]},notes:[{position:480,duration:960,tone:model.gender==='남성'?48:60,lyric:'빛'},{position:2400,duration:960,tone:model.gender==='남성'?50:62,lyric:'나',edit:{dynamics:-30}}]};
+  const before=JSON.stringify(full),region=regionPlan(full,2,2);assert.equal(JSON.stringify(full),before);assert.equal(region.notes.length,1);assert.equal(region.notes[0].position,480);assert.equal(region.notes[0].edit.dynamics,-30);assert.equal(timelineFor(region).offsetSeconds,2);
+  const res=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan:region,modelId:model.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});assert.equal(res.status,200);
+  const wav=validateRenderedWav(new Uint8Array(await res.arrayBuffer()),1.5,2),clip=readPcmWav(wav),aligned=alignedVocal(wav,region),pcm=readPcmWav(aligned.wav);assert.equal(aligned.offsetFrames,2*clip.rate);assert.equal(pcm.sample(aligned.offsetFrames-1),0);
+  for(let i=0;i<clip.frames;i+=97)assert.ok(Math.abs(pcm.sample(aligned.offsetFrames+i)-clip.sample(i))<=1/32768);
+  console.log(JSON.stringify({status:'PASS_STAGE6_REAL_REGION_ALIGNMENT',model:model.catalogId,platform:process.platform,arch:process.arch,notes:region.notes.length,sourceUnchanged:true,offsetFrames:aligned.offsetFrames,rate:clip.rate,clipBytes:wav.length,alignedBytes:aligned.wav.length,audition:'NOT_VERIFIED'}));
+ }
  console.log(JSON.stringify({status:'PASS_STAGE5_REAL_MANAGED_DIRECTING',model:model.catalogId,platform:process.platform,arch:process.arch,caps:model.expressions,phonemeDeltaTicks:bp.position-ap.position,dynamicsDb:-6,rmsRatio:d.rms/a.rms,baseHash:a.sha256,timingHash:b.sha256,dynamicsHash:d.sha256,bridgeBytes:bridge.length,invalidOffsetRejected:true,audition:'NOT_VERIFIED'}));
 }

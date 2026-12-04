@@ -15,7 +15,7 @@ const laneKey=l=>JSON.stringify([l.partId,l.voice,l.staff]);
 const chords=['lyric-high','highest','lowest','strict'],missing=['silence','ah'];
 export async function sha256(s){const bytes=typeof s==='string'?new TextEncoder().encode(s):s;return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 export function validateProjectShape(p){
- if(!exact(p,['schema','savedAt','title','score','settings','tracks','singleEdits','ensembleEdits'])||p.schema!=='jwoo-vocal-project-v1'||!str(p.title,160)||!str(p.savedAt,40)||!Number.isFinite(Date.parse(p.savedAt)))fail('지원하지 않는 가창 프로젝트');
+ if(!exact(p,['schema','savedAt','title','score','settings','tracks','singleEdits','ensembleEdits',...(Object.hasOwn(p??{},'workflow')?['workflow']:[])])||p.schema!=='jwoo-vocal-project-v1'||!str(p.title,160)||!str(p.savedAt,40)||!Number.isFinite(Date.parse(p.savedAt)))fail('지원하지 않는 가창 프로젝트');
  if(!exact(p.score,['filename','xml','sha256'])||!str(p.score.filename,180)||/[\\/\x00-\x1f]/.test(p.score.filename)||!str(p.score.xml,PROJECT_LIMIT)||!/^[a-f0-9]{64}$/.test(p.score.sha256)||/<!ENTITY\b|<!DOCTYPE[^>]*\[/i.test(p.score.xml))fail('악보 파일 또는 해시 오류');
  const s=p.settings;
  if(!exact(s,['lane','verse','defaultBpm','tempoScale','startMeasure','endMeasure','chordMode','missingLyric','gender','modelId','preset','style','backingOffset','vocalGain','backingGain'])||!laneOk(s.lane)||!str(s.verse,12)||!num(s.defaultBpm,20,400)||!num(s.tempoScale,50,200)||!int(s.startMeasure,1,100000)||(s.endMeasure!==null&&!int(s.endMeasure,s.startMeasure,100000))||!opts(s.chordMode,chords)||!opts(s.missingLyric,missing)||!opts(s.gender,['남성','여성','기타'])||!str(s.modelId,300)||!Object.hasOwn(STYLES,s.preset)||!num(s.backingOffset,-600,600)||!num(s.vocalGain,0,100)||!num(s.backingGain,0,100))fail('프로젝트 기본 설정 오류');
@@ -28,6 +28,7 @@ export function validateProjectShape(p){
   for(const g of groups){if(!exact(g,['id','edits'])||!allowed.has(g.id)||seen.has(g.id)||!Array.isArray(g.edits)||g.edits.length>6000)fail('편집 그룹 오류');seen.add(g.id);count+=g.edits.length;if(count>48000)fail('편집 수 한도');for(const e of g.edits)if(!exact(e,['index','edit'])||!int(e.index,0,5999)||!object(e.edit))fail('잘못된 음표 편집');}
  }
  editGroups(p.singleEdits,new Set(['single']));editGroups(p.ensembleEdits,ids);
+ if(p.workflow!==undefined&&(!exact(p.workflow,['region'])||!exact(p.workflow.region,['from','to'])||!int(p.workflow.region.from,1,400)||!int(p.workflow.region.to,p.workflow.region.from,400)))fail('구간 미리 듣기 설정 오류');
  return p;
 }
 export async function encodeProject(p){validateProjectShape(p);if(await sha256(p.score.xml)!==p.score.sha256)fail('악보 해시 불일치');const text=JSON.stringify(p);if(new TextEncoder().encode(text).length>PROJECT_LIMIT)fail('프로젝트 8 MiB 한도');return text;}

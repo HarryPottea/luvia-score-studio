@@ -42,7 +42,7 @@ export class ClipCache{
  set(key,b){
   if(!(b instanceof Uint8Array)||b.byteLength>this.limit)fail('보컬 캐시 한도 초과');
   if(this.items.has(key)){this.size-=this.items.get(key).byteLength;this.items.delete(key);}
-  while(this.size+b.byteLength>this.limit&&this.items.size){const k=this.items.keys().next().value;this.size-=this.items.get(k).byteLength;this.items.delete(k);}
+  while((this.size+b.byteLength>this.limit||this.items.size>=64)&&this.items.size){const k=this.items.keys().next().value;this.size-=this.items.get(k).byteLength;this.items.delete(k);}
   this.items.set(key,b);this.size+=b.byteLength;
  }
  clear(){this.items.clear();this.size=0;}
