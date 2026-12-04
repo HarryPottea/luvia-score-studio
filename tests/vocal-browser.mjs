@@ -49,7 +49,7 @@ try{
  await dialog.locator('[data-download]').waitFor({state:'visible'});
  assert.equal(requests.length,1);assert.deepEqual(requests[0].plan.notes.map(n=>[n.position,n.tone,n.lyric]),[[480,60,'빛'],[1440,64,'나']]);
  assert.equal(requests[0].plan.duration,1920);
- const downloaded=page.waitForEvent('download');await dialog.locator('[data-download]').click();assert.equal((await downloaded).suggestedFilename(),'vocal-stage1-vocal-guide.wav');
+ const downloaded=page.waitForEvent('download');await dialog.locator('[data-download]').click();const firstWav=await downloaded;assert.equal(firstWav.suggestedFilename(),'vocal-stage1-vocal-guide.wav');const firstBytes=await readFile(await firstWav.path());assert.equal(readPcmWav(firstBytes).frames,16000);
  // Stage 2: open a real two-bar score, choose the second bar and render a
  // deterministic synthetic clip through the same authenticated transport.
  await dialog.locator('[data-close]').click();
@@ -225,6 +225,14 @@ try{
  assert.equal(requests.length,afterReload+1);assert.equal(requests.at(-1).plan.notes[0].edit.lyric,'나');
  await panel.locator('[data-ens-render]').click();await page.waitForFunction(()=>document.querySelector('[data-ens-status]')?.textContent.includes('전체 2트랙 생성 완료'));
  assert.equal(requests.at(-1).plan.notes[0].edit.lyric,'라');
+ // The actual studio connects the shared destination choice to the WAV action.
+ await page.evaluate(()=>{window.pickerCalls=0;Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async()=>{window.pickerCalls++;throw new DOMException('cancel','AbortError');}});});
+ if(await dialog.locator('[data-save-mode] option[value=choose]').isEnabled()){
+  await dialog.locator('[data-save-mode]').selectOption('choose');await dialog.locator('[data-download]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('저장을 취소했습니다'));
+  assert.equal(await page.evaluate(()=>window.pickerCalls),1);assert.equal(await dialog.locator('[data-download]').isVisible(),true);
+  await dialog.locator('[data-save-mode]').selectOption('download');
+ }
  console.log('PASS_STAGE5_SYNTHETIC_BROWSER: exact single-render cache, portable full score/settings restore, persistent history across reload, tampered-file rejection, independent expression restoration');
  discovery=false;await dialog.locator('[data-connect]').click();await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('연결 실패'));
  assert.equal(await dialog.locator('[data-render]').isDisabled(),true);assert.equal(await dialog.locator('[data-download]').isVisible(),false);
