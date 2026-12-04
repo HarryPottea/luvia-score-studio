@@ -9,7 +9,7 @@ export function mountIterationPanel({host,cache,getInputs,getFull,getDoc,getSour
  function inputs(){const x=getInputs(),s=settings();const plan=regionPlan(x.plan,s.from,s.to);return {...x,plan,identity:renderIdentity({...x,plan}),doc:getDoc(),source:getSource()};}
  function fresh(){if(!clip)return false;try{const x=inputs();return x.identity===clip.identity&&x.doc===clip.doc&&x.source===clip.source&&cache.items.has(clip.identity);}catch{return false;}}
  function stop(){audio.pause();audio.hidden=true;audio.removeAttribute('src');audio.load();if(url)URL.revokeObjectURL(url);url=null;active=null;}
- function clear(){epoch++;clip=null;slots.clear();stop();say('미리 듣기 및 비교 음원을 비웠습니다.');}
+ function clear(){epoch++;clip=null;slots.clear();stop();for(const e of root.querySelectorAll('[data-compare-play],[data-compare-pin],[data-compare-clear],[data-region-listen]'))e.disabled=true;q('[data-compare-info]').textContent='A · 비어 있음   |   B · 비어 있음';say('미리 듣기 및 비교 음원을 비웠습니다.');}
  function sync(){
   const doc=getDoc(),source=getSource();slots.prune();
   if(Object.values(slots.slots).some(s=>s&&(s.doc!==doc||s.source!==source))||clip&&(clip.doc!==doc||clip.source!==source)){clear();}
