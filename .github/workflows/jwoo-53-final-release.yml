@@ -1,0 +1,134 @@
+name: J-WOO 5.3 final release candidate
+on:
+  push:
+    branches: [feature/jwoo-5-3-stage5-release-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-53-final-${{ github.sha }}-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  male-source-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 vocal-engine/audit-tiger-release.py
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: node --test tests/install-manager.test.mjs
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build
+      - run: node tests/file-save-browser.mjs
+      - run: node tests/voice-library-browser.mjs
+      - run: node tests/vocal-browser.mjs
+      - run: node tests/vocal-53-final-browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J-WOO-5.3-web-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+  native-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE1_PRIVATE_MAC: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE5_DIRECTING: '1'
+          JWOO_STAGE6_WORKFLOW: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_STAGE53_FINAL: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J-WOO-5.3-Setup-${{ matrix.os }}
+          path: |
+            artifacts/vocal-mac/J-WOO-5.3-Setup-*-candidate.dmg
+            artifacts/vocal-mac/J-WOO-5.3-Setup-*-candidate.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - name: Install pinned NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS toolchain install failed' }
+      - run: ./vocal-engine/windows/build-preview.ps1
+        shell: pwsh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE5_DIRECTING: '1'
+          JWOO_STAGE6_WORKFLOW: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_STAGE53_FINAL: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J-WOO-5.3-Setup-win-x64
+          path: |
+            artifacts/vocal-windows/J-WOO-5.3-Setup-win-x64-candidate.exe
+            artifacts/vocal-windows/J-WOO-5.3-Setup-win-x64-candidate.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
