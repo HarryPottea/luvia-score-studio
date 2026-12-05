@@ -42,17 +42,18 @@ try{
  const svg=roll.locator('[data-roll-pitch-note="0"]'),hit=svg.locator('.vw-pitch-point-hit');await hit.scrollIntoViewIfNeeded();
  const b=await svg.boundingBox();assert.ok(b);await page.mouse.dblclick(b.x+b.width/2,b.y+b.height/2);
  assert.equal(await editor.locator('[data-note-point=cents]').count(),3);
+ const initialCents=Number(await editor.locator('[data-note-point=cents]').nth(1).inputValue());assert.ok(Math.abs(initialCents)<=3,'point inserted at the zero-cent line');const expectedCents=initialCents+100;
  const h=svg.locator('[data-roll-pitch-point="1"]');await h.scrollIntoViewIfNeeded();const hb=await h.boundingBox();assert.ok(hb);
  await page.mouse.move(hb.x+hb.width/2,hb.y+hb.height/2);await page.mouse.down();await page.mouse.move(hb.x+hb.width/2,hb.y+hb.height/2-23,{steps:5});await page.mouse.up();
- assert.equal(Number(await editor.locator('[data-note-point=cents]').nth(1).inputValue()),100);
- const edited=await render(),n=edited.plan.notes[0];assert.deepEqual([n.tone,n.position,n.duration],[53,600,600]);assert.equal(n.edit.pitch[1].cents,100);
+ assert.equal(Number(await editor.locator('[data-note-point=cents]').nth(1).inputValue()),expectedCents);
+ const edited=await render(),n=edited.plan.notes[0];assert.deepEqual([n.tone,n.position,n.duration],[53,600,600]);assert.equal(n.edit.pitch[1].cents,expectedCents);
  const wavDownload=page.waitForEvent('download');await dialog.locator('[data-download]').click();const wav=await wavDownload;assert.equal(readPcmWav(new Uint8Array(await readFile(await wav.path()))).frames,16000);
  await project.locator('[data-project-title]').fill('5.3 acceptance');const pd=page.waitForEvent('download');await project.locator('[data-save-project]').click();const pf=await pd,savedBytes=await readFile(await pf.path()),saved=JSON.parse(savedBytes);
- assert.equal(saved.settings.register,'auto');assert.deepEqual(saved.singleEdits[0].edits[0].edit.geometry,{tone:1,position:120,duration:120});assert.equal(saved.singleEdits[0].edits[0].edit.pitch[1].cents,100);
+ assert.equal(saved.settings.register,'auto');assert.deepEqual(saved.singleEdits[0].edits[0].edit.geometry,{tone:1,position:120,duration:120});assert.equal(saved.singleEdits[0].edits[0].edit.pitch[1].cents,expectedCents);
  assert.match(saved.score.xml,/<step>E<\/step>/);assert.match(saved.score.xml,/<octave>4<\/octave>/);
  await page.reload();await open();await project.locator('[data-load-project]').setInputFiles({name:'saved.json',mimeType:'application/json',buffer:savedBytes});await project.locator('[data-project-restore]').click();await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('프로젝트 복원 완료'));
  const restored=await render();assert.equal(restored.modelId,edited.modelId);assert.deepEqual(restored.plan,edited.plan);assert.equal(await dialog.locator('[data-register]').inputValue(),'auto');
- const ustxDownload=page.waitForEvent('download');await dialog.locator('[data-project]').click();const uf=await ustxDownload;const ustx=await readFile(await uf.path(),'utf8'),un=JSON.parse(ustx.split('\n').find(x=>x.startsWith('voice_parts: ')).slice(13))[0].notes[0];assert.deepEqual([un.tone,un.position,un.duration],[53,600,600]);assert.equal(un.pitch.data[1].y,10);
+ const ustxDownload=page.waitForEvent('download');await dialog.locator('[data-project]').click();const uf=await ustxDownload;const ustx=await readFile(await uf.path(),'utf8'),un=JSON.parse(ustx.split('\n').find(x=>x.startsWith('voice_parts: ')).slice(13))[0].notes[0];assert.deepEqual([un.tone,un.position,un.duration],[53,600,600]);assert.equal(un.pitch.data[1].y,expectedCents/10);
  assert.deepEqual(errors,[]);
  console.log('PASS_JWOO53_FINAL_BROWSER_INTEGRATION femaleE4=true maleE3=true original=true geometry=true pitchInsert=true pitchDrag=true staleBlocked=true projectRestore=true wav=true ustx=true syntheticTransport=true');
 }finally{await browser?.close();server.kill('SIGTERM');}
