@@ -28,3 +28,10 @@ export function drawPitchStroke(samples){
  return [{at:0,cents:first.cents,shape:'l'},...reduced,{at:100,cents:last.cents,shape:'l'}];
 }
 export function pitchCoordinates(n,scale,rowHeight,max,p){return {x:n.duration*scale*p.at/100,y:(max-n.tone)*rowHeight+rowHeight/2-p.cents*rowHeight/100};}
+
+// Preserve the grabbed point's initial offset. Screen-pixel rounding and clicking
+// the edge of a handle must not jump the stored pitch on the first movement.
+export function dragPitchPoint(points,i,dx,dy,width,rowHeight){
+ if(!points[i]||!Number.isFinite(width)||width<=0||!Number.isFinite(rowHeight)||rowHeight<=0)throw Error('피치 드래그 범위 오류');
+ return movePitchPoint(points,i,points[i].at+finite(dx)*100/width,points[i].cents-finite(dy)*100/rowHeight);
+}
