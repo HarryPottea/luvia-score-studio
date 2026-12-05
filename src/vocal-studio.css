@@ -122,3 +122,5 @@
 
 /* Stage 6: independent review transport, no stale export affordance. */
 .vocal-iteration{min-width:0;max-width:100%;margin:15px 0 0;padding:12px;border:1px solid #ccd7ca;background:#f4f6f0;border-radius:8px}.vocal-iteration h4{font-size:12px;letter-spacing:.04em;color:#385c48;margin:0 0 8px}.vocal-iteration p{overflow-wrap:anywhere}.vocal-iteration audio{width:100%;max-width:100%}.vocal-iteration [data-compare-info],.vocal-iteration [data-review-cache]{font-size:11px;color:#4f6358;font-variant-numeric:tabular-nums}.vocal-iteration .vocal-actions{flex-wrap:wrap}.vocal-iteration [data-compare-pin],.vocal-iteration [data-compare-play]{background:#dce8df;color:#2b4a39;border:1px solid #bbcfbf}
+
+.jwoo-vocal-dialog .vw-note{touch-action:none;cursor:grab;user-select:none}.jwoo-vocal-dialog .vw-note:active{cursor:grabbing}.vw-snap{max-width:100px;font-size:11px}.vw-note-curve{pointer-events:none}
