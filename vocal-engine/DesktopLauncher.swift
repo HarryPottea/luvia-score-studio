@@ -19,14 +19,14 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate{
  var window:NSWindow!,child:Process?,input:Pipe?,buffer="",closing=false,ready=false
  let status=NSTextField(wrappingLabelWithString:"가창 엔진 시작 중…")
  let web=NSButton(title:"J-WOO 웹사이트 열기",target:nil,action:nil)
- let review=NSButton(title:"J-WOO 5.2 로컬 작업 공간 열기",target:nil,action:nil)
+ let review=NSButton(title:"J-WOO 5.3 로컬 작업 공간 열기",target:nil,action:nil)
  let quit=NSButton(title:"엔진 종료",target:nil,action:nil)
  let login=NSButton(checkboxWithTitle:"Mac 로그인 시 자동 실행",target:nil,action:nil)
  func applicationDidFinishLaunching(_ notification:Notification){
   let existing=NSRunningApplication.runningApplications(withBundleIdentifier:"com.jwoo.vocal-engine.51").filter{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier}
   if !existing.isEmpty{NSApplication.shared.terminate(nil);return}
   window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:310),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
-  window.title="J-WOO Vocal Engine 5.2";window.center();window.delegate=self
+  window.title="J-WOO Vocal Engine 5.3";window.center();window.delegate=self
   let header=NSTextField(labelWithString:"J-WOO / VOCAL ENGINE");header.font=NSFont.boldSystemFont(ofSize:15)
   status.maximumNumberOfLines=3;web.target=self;web.action=#selector(openSite);web.isEnabled=false;review.target=self;review.action=#selector(openReview);review.isEnabled=false;quit.target=self;quit.action=#selector(stopApp)
   login.target=self;login.action=#selector(toggleLogin);if #available(macOS 13.0,*){login.state=SMAppService.mainApp.status == .enabled ? .on : .off}else{login.isEnabled=false}
