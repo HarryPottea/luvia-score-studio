@@ -7,6 +7,8 @@ import {createHash} from 'node:crypto';
 import {applyNoteEdits,buildUstx,validatePlan,STYLES,secondsAt} from '../src/vocal-core.js';
 import {readPcmWav,alignedVocal,timelineFor} from '../src/vocal-workflow.js';
 import {regionPlan} from '../src/vocal-iteration.js';
+import {registerShift,applyVocalRegister} from '../src/vocal-register.js';
+import {drawPitchStroke} from '../src/vocal-pitch-roll.js';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {verifyActualExpression} from './real-expression-smoke.mjs';
 const run=promisify(execFile);
@@ -55,6 +57,32 @@ export async function verifyManagedDirecting({renderer,data,root,model,host,key,
   const wav=validateRenderedWav(new Uint8Array(await res.arrayBuffer()),1.5,2),clip=readPcmWav(wav),aligned=alignedVocal(wav,region),pcm=readPcmWav(aligned.wav);assert.equal(aligned.offsetFrames,2*clip.rate);assert.equal(pcm.sample(aligned.offsetFrames-1),0);
   for(let i=0;i<clip.frames;i+=97)assert.ok(Math.abs(pcm.sample(aligned.offsetFrames+i)-clip.sample(i))<=1/32768);
   console.log(JSON.stringify({status:'PASS_STAGE6_REAL_REGION_ALIGNMENT',model:model.catalogId,platform:process.platform,arch:process.arch,notes:region.notes.length,sourceUnchanged:true,offsetFrames:aligned.offsetFrames,rate:clip.rate,clipBytes:wav.length,alignedBytes:aligned.wav.length,audition:'NOT_VERIFIED'}));
+ }
+ if(process.env.JWOO_STAGE53_FINAL==='1'){
+  const source=validatePlan({duration:2880,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:1920,tone:64,lyric:'나'}]});
+  const snapshot=JSON.stringify(source),shift=registerShift(source,model,'auto');
+  assert.equal(shift,model.gender==='남성'?-12:0);
+  const pitch=drawPitchStroke([{at:0,cents:100},{at:25,cents:100},{at:50,cents:100},{at:75,cents:100},{at:100,cents:100}]);
+  const expected={tone:65+shift,position:600,duration:1680};
+  const changed=applyVocalRegister(applyNoteEdits(source,[{index:0,edit:{geometry:{tone:1,position:120,duration:-240},pitch}}],model),model,String(shift));
+  assert.equal(JSON.stringify(source),snapshot);
+  assert.deepEqual(({tone:changed.notes[0].tone,position:changed.notes[0].position,duration:changed.notes[0].duration}),expected);
+  const ustx=buildUstx(changed,model,STYLES.neutral);
+  const note=JSON.parse(ustx.split('\n').find(x=>x.startsWith('voice_parts: ')).slice(13))[0].notes[0];
+  assert.equal(note.tone,expected.tone);assert.equal(note.position,expected.position);assert.equal(note.duration,expected.duration);
+  assert.equal(note.pitch.data[2].y,10);
+  const input=path.join(work,'jwoo53-final.ustx'),output=path.join(work,'jwoo53-final.wav');
+  await writeFile(input,ustx,{flag:'wx',mode:0o600});
+  const native=await run(renderer,['render',input,output],{...opts,env:{...opts.env,JWOO_EXPRESSION_TEST:'1',JWOO_ENGINE_CACHE:path.join(work,'cache-jwoo53-final')}});
+  const evidenceLine=native.stderr.split(/\r?\n/).find(x=>x.startsWith('EXPRESSION_EVIDENCE '));assert.ok(evidenceLine);
+  const proof=JSON.parse(evidenceLine.slice('EXPRESSION_EVIDENCE '.length));
+  assert.ok(Math.abs(proof.median-(expected.tone*100+100))<=50,JSON.stringify(proof));
+  assert.ok(proof.phones.some(p=>p.index===0&&p.raw===expected.position),JSON.stringify(proof));
+  const end=secondsAt(changed,expected.position+expected.duration),total=secondsAt(changed,changed.duration);
+  const nativeWav=validateRenderedWav(await readFile(output),end,total);
+  const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan:changed,modelId:model.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});assert.equal(response.status,200);
+  const httpWav=validateRenderedWav(new Uint8Array(await response.arrayBuffer()),end,total);
+  console.log(JSON.stringify({status:'PASS_JWOO53_REAL_EDIT_PIPELINE',model:model.catalogId,platform:process.platform,arch:process.arch,registerShift:shift,...expected,pitchMedianCents:proof.median,sourceUnchanged:true,nativeWavBytes:nativeWav.length,httpWavBytes:httpWav.length,actualNative:true,audition:'NOT_VERIFIED'}));
  }
  console.log(JSON.stringify({status:'PASS_STAGE5_REAL_MANAGED_DIRECTING',model:model.catalogId,platform:process.platform,arch:process.arch,caps:model.expressions,phonemeDeltaTicks:bp.position-ap.position,dynamicsDb:-6,rmsRatio:d.rms/a.rms,baseHash:a.sha256,timingHash:b.sha256,dynamicsHash:d.sha256,bridgeBytes:bridge.length,invalidOffsetRejected:true,audition:'NOT_VERIFIED'}));
 }
