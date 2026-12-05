@@ -126,12 +126,19 @@ jobs:
           }
           if (!$ok) { throw 'Official NSIS download unavailable' }
           Expand-Archive -LiteralPath $zip -DestinationPath $dest
-          $compiler = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Filter makensis.exe)
-          if ($compiler.Count -ne 1) { throw 'NSIS compiler layout mismatch' }
-          $exe = $compiler[0].FullName
+          # NSIS distributions can contain both the root compiler launcher
+          # and Bin/makensis.exe. Select the distribution root explicitly.
+          $rootCandidates = @($dest, (Join-Path $dest 'nsis-3.13'))
+          $roots = @($rootCandidates | Where-Object { (Test-Path (Join-Path $_ 'makensis.exe') -PathType Leaf) -and (Test-Path (Join-Path $_ 'Include') -PathType Container) })
+          if ($roots.Count -ne 1) {
+            Get-ChildItem -LiteralPath $dest -Recurse -File -Filter makensis.exe | ForEach-Object { Write-Output ('Compiler archive path: ' + $_.FullName.Substring($dest.Length)) }
+            throw 'NSIS distribution root mismatch'
+          }
+          $exe = Join-Path $roots[0] 'makensis.exe'
           $version = (& $exe /VERSION | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $version -notin @('v3.13','3.13','v3.13.0','3.13.0')) { throw "Unexpected NSIS version: $version" }
-          $compiler[0].Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $roots[0] | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $roots[0] | ForEach-Object { "NSISDIR=$_" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
       - run: ./vocal-engine/windows/build-preview.ps1
         shell: pwsh
         env:
