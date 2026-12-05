@@ -1,3 +1,4 @@
+import {REGISTER_OPTIONS,applyVocalRegister} from './vocal-register.js';
 import JSZip from 'jszip';
 import {saveResultText} from './file-save.js';
 import {mountNoteEditor} from './vocal-note-editor.js';
@@ -11,8 +12,8 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile}){
  let noteEditor=null,tracks=[],serial=0,active=false,stop=false,result=null,url=null,sourceSignature='',seenDoc=null,seenName=null,modelSignature='',lastRange='',previewTicket=0;
  const msg=s=>q('[data-ens-status]').textContent=s;
  const safe=(fn)=>{try{return fn();}catch{return null;}};
- const baseInputs=()=>{const c=context();return prepareEnsemble(c.doc,tracks,c.models,c.range);};
- const inputs=()=>baseInputs().map(r=>{const plan=noteEditor?.apply(r.plan,r.model,r.id)||r.plan;return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};});
+ const baseInputs=()=>{const c=context();return prepareEnsemble(c.doc,tracks,c.models,c.range,{register:false});};
+ const inputs=()=>baseInputs().map(r=>{const plan=applyVocalRegister(noteEditor?.apply(r.plan,r.model,r.id)||r.plan,r.model,tracks.find(t=>t.id===r.id)?.register??'0');return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};});
  const currentAudio=()=>safe(()=>audioIdentity(inputs()));
  const currentFull=()=>safe(()=>ensembleIdentity(inputs()));
  function clearPreview(){previewTicket++;audio.pause();audio.hidden=true;audio.removeAttribute('src');audio.load();if(url)URL.revokeObjectURL(url);url=null;}
@@ -50,6 +51,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile}){
    input(fields,'캐릭터 / 트랙 이름','name',track.name,'text',{maxLength:80},v=>set('name',v));
    select(fields,'악보 파트 · 성부','lane',JSON.stringify(track.lane),c.lanes.map(x=>[x.value,x.label]),v=>set('lane',v));
    select(fields,'보컬 모델','modelId',track.modelId,c.models.map(m=>[m.id,m.label+' · '+m.gender]),v=>set('modelId',v));
+   select(fields,'가창 음역','register',track.register??'0',REGISTER_OPTIONS,v=>set('register',v));
    select(fields,'가창 스타일','preset',track.preset,presets,v=>set('preset',v));
    input(fields,'가사 번호','verse',track.verse,'text',{maxLength:12},v=>set('verse',v));
    select(fields,'화음 음 선택','chordMode',track.chordMode,[['lyric-high','가사 우선'],['highest','최고음'],['lowest','최저음'],['strict','단선율만']],v=>set('chordMode',v));
@@ -73,7 +75,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile}){
  q('[data-ens-add]').onclick=()=>{
   const c=context();if(active||isLocked()||tracks.length>=MAX_TRACKS||!c.lanes.length||!c.models.length)return;
   const lane=c.lanes.find(l=>!tracks.some(t=>JSON.stringify(t.lane)===l.value))||c.lanes[0];
-  tracks.push({id:'track-'+(++serial),name:'Vocal '+(tracks.length+1),lane:JSON.parse(lane.value),modelId:c.models[tracks.length%c.models.length].id,preset:'neutral',verse:'1',chordMode:'lyric-high',missingLyric:'silence',gain:.8,pan:0,mute:false,solo:false});invalidate();draw();
+  tracks.push({id:'track-'+(++serial),name:'Vocal '+(tracks.length+1),lane:JSON.parse(lane.value),modelId:c.models[tracks.length%c.models.length].id,preset:'neutral',register:'auto',verse:'1',chordMode:'lyric-high',missingLyric:'silence',gain:.8,pan:0,mute:false,solo:false});invalidate();draw();
  };
  function setActive(value){active=value;lock(value);controls();}
  function worker(rows,options){return new Promise((resolve,reject)=>{const w=new Worker(new URL('./vocal-ensemble-worker.js',import.meta.url),{type:'module'});let done=false;const finish=(fn,v)=>{if(done)return;done=true;clearTimeout(timer);w.terminate();fn(v);};const timer=setTimeout(()=>finish(reject,Error('오디오 처리 시간 한도')),120000);w.onmessage=e=>e.data.ok?finish(resolve,e.data.result):finish(reject,Error(e.data.error));w.onerror=()=>finish(reject,Error('앙상블 오디오 처리 실패'));w.onmessageerror=()=>finish(reject,Error('앙상블 오디오 데이터 오류'));w.postMessage({rows,options});});}

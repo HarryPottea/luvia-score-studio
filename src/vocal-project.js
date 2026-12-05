@@ -1,3 +1,4 @@
+import {validRegister,applyVocalRegister} from './vocal-register.js';
 // Stage 5: portable, explicitly saved vocal project. No credentials, voice weights or audio.
 import {buildVocalPlan,buildUstx,applyNoteEdits,vocalLanes,STYLES} from './vocal-core.js';
 import {prepareEnsemble} from './vocal-ensemble-core.js';
@@ -18,10 +19,10 @@ export function validateProjectShape(p){
  if(!exact(p,['schema','savedAt','title','score','settings','tracks','singleEdits','ensembleEdits',...(Object.hasOwn(p??{},'workflow')?['workflow']:[])])||p.schema!=='jwoo-vocal-project-v1'||!str(p.title,160)||!str(p.savedAt,40)||!Number.isFinite(Date.parse(p.savedAt)))fail('지원하지 않는 가창 프로젝트');
  if(!exact(p.score,['filename','xml','sha256'])||!str(p.score.filename,180)||/[\\/\x00-\x1f]/.test(p.score.filename)||!str(p.score.xml,PROJECT_LIMIT)||!/^[a-f0-9]{64}$/.test(p.score.sha256)||/<!ENTITY\b|<!DOCTYPE[^>]*\[/i.test(p.score.xml))fail('악보 파일 또는 해시 오류');
  const s=p.settings;
- if(!exact(s,['lane','verse','defaultBpm','tempoScale','startMeasure','endMeasure','chordMode','missingLyric','gender','modelId','preset','style','backingOffset','vocalGain','backingGain'])||!laneOk(s.lane)||!str(s.verse,12)||!num(s.defaultBpm,20,400)||!num(s.tempoScale,50,200)||!int(s.startMeasure,1,100000)||(s.endMeasure!==null&&!int(s.endMeasure,s.startMeasure,100000))||!opts(s.chordMode,chords)||!opts(s.missingLyric,missing)||!opts(s.gender,['남성','여성','기타'])||!str(s.modelId,300)||!Object.hasOwn(STYLES,s.preset)||!num(s.backingOffset,-600,600)||!num(s.vocalGain,0,100)||!num(s.backingGain,0,100))fail('프로젝트 기본 설정 오류');
+ if(!exact(s,['lane','verse','defaultBpm','tempoScale','startMeasure','endMeasure','chordMode','missingLyric','gender','modelId','preset','style','backingOffset','vocalGain','backingGain',...(Object.hasOwn(s??{},'register')?['register']:[])])||(Object.hasOwn(s??{},'register')&&!validRegister(s.register))||!laneOk(s.lane)||!str(s.verse,12)||!num(s.defaultBpm,20,400)||!num(s.tempoScale,50,200)||!int(s.startMeasure,1,100000)||(s.endMeasure!==null&&!int(s.endMeasure,s.startMeasure,100000))||!opts(s.chordMode,chords)||!opts(s.missingLyric,missing)||!opts(s.gender,['남성','여성','기타'])||!str(s.modelId,300)||!Object.hasOwn(STYLES,s.preset)||!num(s.backingOffset,-600,600)||!num(s.vocalGain,0,100)||!num(s.backingGain,0,100))fail('프로젝트 기본 설정 오류');
  if(!exact(s.style,['power','breath','expression','vibrato'])||!int(s.style.power,-100,100)||!int(s.style.breath,-100,100)||!int(s.style.expression,0,100)||!int(s.style.vibrato,0,100))fail('프로젝트 표현 설정 오류');
  if(!Array.isArray(p.tracks)||p.tracks.length>8)fail('트랙 수 오류');
- const ids=new Set();for(const t of p.tracks){if(!exact(t,['id','name','lane','modelId','preset','verse','chordMode','missingLyric','gain','pan','mute','solo'])||!/^track-[1-9]\d{0,8}$/.test(t.id)||ids.has(t.id)||!str(t.name,80)||!laneOk(t.lane)||!str(t.modelId,300)||!Object.hasOwn(STYLES,t.preset)||!str(t.verse,12)||!opts(t.chordMode,chords)||!opts(t.missingLyric,missing)||!num(t.gain,0,1)||!num(t.pan,-1,1)||typeof t.mute!=='boolean'||typeof t.solo!=='boolean')fail('잘못된 트랙 설정');ids.add(t.id);}
+ const ids=new Set();for(const t of p.tracks){if(!exact(t,['id','name','lane','modelId','preset','verse','chordMode','missingLyric','gain','pan','mute','solo',...(Object.hasOwn(t??{},'register')?['register']:[])])||(Object.hasOwn(t??{},'register')&&!validRegister(t.register))||!/^track-[1-9]\d{0,8}$/.test(t.id)||ids.has(t.id)||!str(t.name,80)||!laneOk(t.lane)||!str(t.modelId,300)||!Object.hasOwn(STYLES,t.preset)||!str(t.verse,12)||!opts(t.chordMode,chords)||!opts(t.missingLyric,missing)||!num(t.gain,0,1)||!num(t.pan,-1,1)||typeof t.mute!=='boolean'||typeof t.solo!=='boolean')fail('잘못된 트랙 설정');ids.add(t.id);}
  function editGroups(groups,allowed){
   if(!Array.isArray(groups)||groups.length>allowed.size)fail('편집 그룹 오류');
   const seen=new Set();let count=0;
@@ -38,7 +39,7 @@ export function validateProjectForScore(p,doc,models){
  if(!model||!lanes.has(laneKey(s.lane)))fail('저장된 보컬 또는 성부를 먼저 준비하세요.');
  const range={defaultBpm:s.defaultBpm,tempoScale:s.tempoScale,startMeasure:s.startMeasure,endMeasure:s.endMeasure};
  const plan=buildVocalPlan(doc,{...s.lane,...range,lyricVerse:s.verse,chordMode:s.chordMode,missingLyric:s.missingLyric});
- const edited=applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model);timelineFor(edited);buildUstx(edited,model,s.style);
+ const edited=applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model),model,s.register??'0');timelineFor(edited);buildUstx(edited,model,s.style);
  if(p.singleEdits.some(g=>g.edits.length)&&model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');
  for(const t of p.tracks)if(!lanes.has(laneKey(t.lane)))fail('저장된 트랙 성부가 없습니다.');
  const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range):[];

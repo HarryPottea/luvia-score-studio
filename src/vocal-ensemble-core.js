@@ -1,3 +1,4 @@
+import {applyVocalRegister} from './vocal-register.js';
 // Stage 3. Bounded, sequential, independent vocal rendering and common-clock mixing.
 import {buildVocalPlan,buildUstx,STYLES,secondsAt} from './vocal-core.js';
 import {timelineFor,readPcmWav,encodePcm16,renderIdentity,tempoMidi} from './vocal-workflow.js';
@@ -9,7 +10,7 @@ export function compatibleStyle(model,preset){
  if(!Object.hasOwn(STYLES,preset))fail('가창 스타일 오류');
  return Object.fromEntries(Object.keys(caps).map(k=>[k,model.expressions?.includes(caps[k])?STYLES[preset][k]:STYLES.neutral[k]]));
 }
-export function prepareEnsemble(doc,assignments,models,range){
+export function prepareEnsemble(doc,assignments,models,range,{register=true}={}){
  if(!Array.isArray(assignments)||!assignments.length||assignments.length>MAX_TRACKS)fail('보컬 트랙 1~8개를 지정하세요.');
  const ids=new Set();
  const rows=assignments.map(a=>{
@@ -19,6 +20,7 @@ export function prepareEnsemble(doc,assignments,models,range){
   if(!finite(a.gain,0,1)||!finite(a.pan,-1,1)||typeof a.mute!=='boolean'||typeof a.solo!=='boolean')fail('믹서 설정 오류');
   const style=compatibleStyle(model,a.preset);
   let plan;try{plan=buildVocalPlan(doc,{...a.lane,...range,lyricVerse:a.verse,chordMode:a.chordMode,missingLyric:a.missingLyric});}catch(e){fail(a.name+': '+e.message);}
+  if(register)plan=applyVocalRegister(plan,model,a.register??'0');
   buildUstx(plan,model,style);timelineFor(plan);
   return {id:a.id,name:a.name.trim(),lane:a.lane,model,style,plan,key:renderIdentity({plan,model,style}),gain:a.gain,pan:a.pan,mute:a.mute,solo:a.solo};
  });
