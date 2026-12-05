@@ -63,7 +63,7 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
   const i=Number(index.value),n=r.plan.notes[i];if(!n){selected=null;onSelection(null);controls();return;}
   drag=null;selected={id:r.id,key:sig(r.plan,r.model),index:i};onSelection(i);
   const e=store(r).edits.get(i)||{};
-  q('[data-note-info]').textContent='원문 '+n.lyric+' · MIDI '+n.tone+' · '+Math.round((secondsAt(r.plan,n.position+n.duration)-secondsAt(r.plan,n.position))*1000)+'ms · 지원 '+(r.model.expressions.join(', ')||'발음만');
+  q('[data-note-info]').textContent='원문 '+n.lyric+' · 원본 MIDI '+n.tone+' · '+Math.round((secondsAt(r.plan,n.position+n.duration)-secondsAt(r.plan,n.position))*1000)+'ms · 지원 '+(r.model.expressions.join(', ')||'발음만');
   q('[data-note-lyric]').value=e.lyric??n.lyric;q('[data-note-use-pitch]').checked=!!e.pitch;points=(e.pitch||[{at:0,cents:0,shape:'io'},{at:100,cents:0,shape:'io'}]).map(p=>({...p}));
   q('[data-note-use-vib]').checked=!!e.vibrato;for(const key of Object.keys(defaults))q('[data-note-vib="'+key+'"]').value=e.vibrato?.[key]??defaults[key];
   for(const k of ['breath','power','expression'])q('[data-note-param="'+k+'"]').value=e[k]??'';
