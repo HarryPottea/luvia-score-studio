@@ -1,7 +1,7 @@
 name: J-WOO 5.2 stage 7 release candidate
 on:
   push:
-    branches: [feature/jwoo-5-2-stage7-release-20261204, feature/jwoo-5-3-vocal-register-20261205, feature/jwoo-5-3-stage2-piano-roll-20261205, feature/jwoo-5-3-stage3-pitch-editor-20261205]
+    branches: [feature/jwoo-5-2-stage7-release-20261204, feature/jwoo-5-3-vocal-register-20261205, feature/jwoo-5-3-stage2-piano-roll-20261205, feature/jwoo-5-3-stage3-pitch-editor-20261205, feature/jwoo-5-3-stage4-workspace-20261205]
   workflow_dispatch:
 permissions:
   contents: read
