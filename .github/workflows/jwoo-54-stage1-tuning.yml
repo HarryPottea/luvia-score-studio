@@ -1,0 +1,61 @@
+name: J-WOO 5.4 stage 1 actual WAV tuning lab
+on:
+  push:
+    branches: [feature/jwoo-5-4-stage1-tuning-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tuning-lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Research-only Python dependencies
+        shell: bash
+        run: |
+          python -m pip install 'numpy==1.26.4' 'Cython==3.0.12' 'setuptools==75.8.0' 'wheel==0.45.1'
+          python -m pip install --no-build-isolation --no-deps pyworld==0.3.5
+          python -c "import pyworld,numpy; print(pyworld.__version__,numpy.__version__)"
+      - name: Compile pinned Signalsmith lab
+        shell: bash
+        run: |
+          cmake -S research/tuning-stage1 -B build-tuning54 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tuning54 --config Release --parallel 2
+          python -c "import pathlib,os,sys; p=pathlib.Path('build-tuning54'); name='jwoo_stretch_lab.exe' if os.name=='nt' else 'jwoo_stretch_lab'; exe=list(p.rglob(name)); assert len(exe)==1,exe; f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_TUNING_STRETCH='+str(exe[0].resolve())+'\nJWOO_TUNING_PYTHON='+sys.executable+'\nJWOO_TUNING_REPORT='+str(pathlib.Path('tuning54-results').resolve())+'\n'); f.close()"
+      - run: npm ci
+      - name: Actual native dual-model waveform benchmark (Mac)
+        if: runner.os == 'macOS'
+        run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE54_TUNING_LAB: '1'
+      - name: Actual native dual-model waveform benchmark (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./vocal-engine/windows/build-preview.ps1
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE54_TUNING_LAB: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tuning54-report-${{ matrix.os }}
+          path: tuning54-results/*.json
+          if-no-files-found: warn
+          retention-days: 30
