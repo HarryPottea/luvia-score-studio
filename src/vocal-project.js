@@ -1,4 +1,4 @@
-import {validRegister,applyVocalRegister} from './vocal-register.js';
+import {validRegister,applyVocalRegister,registerShift} from './vocal-register.js';
 // Stage 5: portable, explicitly saved vocal project. No credentials, voice weights or audio.
 import {buildVocalPlan,buildUstx,applyNoteEdits,vocalLanes,STYLES} from './vocal-core.js';
 import {prepareEnsemble} from './vocal-ensemble-core.js';
@@ -39,12 +39,12 @@ export function validateProjectForScore(p,doc,models){
  if(!model||!lanes.has(laneKey(s.lane)))fail('저장된 보컬 또는 성부를 먼저 준비하세요.');
  const range={defaultBpm:s.defaultBpm,tempoScale:s.tempoScale,startMeasure:s.startMeasure,endMeasure:s.endMeasure};
  const plan=buildVocalPlan(doc,{...s.lane,...range,lyricVerse:s.verse,chordMode:s.chordMode,missingLyric:s.missingLyric});
- const edited=applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model),model,s.register??'0');timelineFor(edited);buildUstx(edited,model,s.style);
+ const edited=applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model),model,String(registerShift(plan,model,s.register??'0')));timelineFor(edited);buildUstx(edited,model,s.style);
  if(p.singleEdits.some(g=>g.edits.length)&&model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');
  for(const t of p.tracks)if(!lanes.has(laneKey(t.lane)))fail('저장된 트랙 성부가 없습니다.');
- const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range):[];
- for(const g of p.ensembleEdits){const r=rows.find(r=>r.id===g.id);if(g.edits.length&&r.model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');buildUstx(applyNoteEdits(r.plan,g.edits,r.model),r.model,r.style);}
- return {plan,model,rows};
+ const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range,{register:false}):[];
+ for(const g of p.ensembleEdits){const r=rows.find(r=>r.id===g.id);if(g.edits.length&&r.model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');buildUstx(applyVocalRegister(applyNoteEdits(r.plan,g.edits,r.model),r.model,String(registerShift(r.plan,r.model,p.tracks.find(t=>t.id===r.id)?.register??'0'))),r.model,r.style);}
+ return {plan,model,rows:rows.map(r=>({...r,plan:applyVocalRegister(r.plan,r.model,p.tracks.find(t=>t.id===r.id)?.register??'0')}))};
 }
 // Explicit checkpoints only. A failed transaction leaves existing revisions intact.
 export function openHistory(indexedDB=globalThis.indexedDB){return new Promise((resolve,reject)=>{if(!indexedDB){reject(Error('이 브라우저는 로컬 이력을 지원하지 않습니다.'));return;}const req=indexedDB.open('jwoo-vocal-projects-v1',1);req.onupgradeneeded=()=>req.result.createObjectStore('checkpoints');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('다른 창의 프로젝트 저장소를 닫으세요.'));});}
