@@ -10,7 +10,7 @@ $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engi
 $profile=Join-Path $env:LOCALAPPDATA 'J-WOO Vocal Engine 5.1'
 if((Test-Path $target) -or (Test-Path $link) -or (Test-Path $reg) -or (Test-Path $profile)){throw 'Existing user state; refusing package test'}
 New-Item -ItemType Directory -Path $payload | Out-Null
-$setup=Join-Path $Out 'J-WOO-5.2-Setup-win-x64-candidate.exe'
+$setup=Join-Path $Out 'J-WOO-5.3-Setup-win-x64-candidate.exe'
 $nsi=Join-Path $work 'installer.nsi';$ownsInstall=$false
 try{
  foreach($part in 'engine','runtime','src','licenses','vocal-engine','package.json'){Copy-Item -LiteralPath (Join-Path $Stage $part) -Destination $payload -Recurse}
@@ -25,7 +25,7 @@ try{
  function Relative($p){$p.Substring($payload.Length+1)}
  function Safe($s){if($s -match '["$\r\n]'){throw 'Unsafe NSIS path'};return $s}
  $lines=@(
- 'Unicode true','!include "MUI2.nsh"','Name "J-WOO Vocal Engine 5.1"','RequestExecutionLevel user','CRCCheck force','SetCompressor /SOLID lzma',
+ 'Unicode true','!include "MUI2.nsh"','Name "J-WOO Vocal Engine 5.3"','RequestExecutionLevel user','CRCCheck force','SetCompressor /SOLID lzma',
  ('OutFile "'+(Safe $setup)+'"'),'InstallDir "$LOCALAPPDATA\Programs\J-WOO Vocal Engine 5.1"',
  '!define MUI_FINISHPAGE_RUN "$INSTDIR\JwooLauncher.exe"','!define MUI_FINISHPAGE_RUN_TEXT "Start J-WOO Vocal Engine"',
  '!insertmacro MUI_PAGE_WELCOME','!insertmacro MUI_PAGE_INSTFILES','!insertmacro MUI_PAGE_FINISH','!insertmacro MUI_UNPAGE_CONFIRM','!insertmacro MUI_UNPAGE_INSTFILES','!insertmacro MUI_LANGUAGE "English"',
@@ -37,9 +37,9 @@ try{
  ('File /r "'+(Safe $payload)+'\*"'),'IfErrors install_failed','WriteUninstaller "$Pending\uninstall.exe"','IfErrors install_failed',
  'SetOutPath "$LOCALAPPDATA\Programs"','Rename "$Pending" "$INSTDIR"','IfErrors install_failed',
  'CreateShortCut "$SMPROGRAMS\J-WOO Vocal Engine 5.1.lnk" "$INSTDIR\JwooLauncher.exe"',
- 'WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51" "DisplayName" "J-WOO Vocal Engine 5.1"',
+ 'WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51" "DisplayName" "J-WOO Vocal Engine 5.3"',
  'WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""',
- 'WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51" "DisplayVersion" "5.2"',
+ 'WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51" "DisplayVersion" "5.3"',
  'WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\J-WOO-Vocal-Engine-51" "NoModify" 1','Goto install_done',
  'install_failed:','SetOutPath "$LOCALAPPDATA\Programs"','RMDir /r "$Pending"','SetErrorLevel 2','Abort','install_done:','SectionEnd',
  'Function un.onInit','SetShellVarContext current','StrCmp $INSTDIR "$LOCALAPPDATA\Programs\J-WOO Vocal Engine 5.1" +2','Abort',
