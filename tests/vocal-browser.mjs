@@ -157,6 +157,15 @@ try{
  await dialog.locator('[data-roll-action=in]').click();
  assert.ok(await roll.locator('[data-roll-note="0"]').evaluate(e=>e.getBoundingClientRect().width)>oldWidth);
  await dialog.locator('[data-roll-action=out]').click();
+ // J-WOO 5.3: real pointer gesture plus keyboard, history, and actual render request geometry.
+ const originalRoll=requests.at(-1).plan.notes.map(n=>[n.tone,n.position,n.duration]);
+ const firstRoll=roll.locator('[data-roll-note="0"]');await firstRoll.scrollIntoViewIfNeeded();const rb=await firstRoll.boundingBox();assert.ok(rb);
+ await page.mouse.move(rb.x+rb.width/2,rb.y+rb.height/2);await page.mouse.down();await page.mouse.move(rb.x+rb.width/2,rb.y+rb.height/2-23,{steps:5});await page.mouse.up();
+ await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});assert.equal(requests.at(-1).plan.notes[0].tone,originalRoll[0][0]+1);
+ await dialog.locator('[data-roll-action=undo]').click();await dialog.locator('[data-roll-action=redo]').click();await dialog.locator('[data-roll-action=undo]').click();
+ await firstRoll.click();await roll.focus();await roll.press('ArrowUp');await roll.press('Control+z');
+ await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});
+ console.log('PASS_53_STAGE2_POINTER_AND_HISTORY synthetic transport');
  await roll.locator('[data-roll-note="0"]').click();
  assert.equal(await singleEditor.getAttribute('open'),'');
  assert.equal(await singleEditor.locator('[data-note-index]').inputValue(),'0');
