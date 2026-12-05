@@ -126,3 +126,46 @@
 .jwoo-vocal-dialog .vw-note{touch-action:none;cursor:grab;user-select:none}.jwoo-vocal-dialog .vw-note:active{cursor:grabbing}.vw-snap{max-width:100px;font-size:11px}.vw-note-curve{pointer-events:none}
 
 .vw-note-curve{overflow:visible;pointer-events:none;z-index:2}.vw-pitch-line{fill:none;stroke:#325849;stroke-width:1.7;vector-effect:non-scaling-stroke;pointer-events:none}.vw-roll[data-edit-mode=note] .vw-pitch-line{stroke:#f6efd9}.vw-pitch-point-hit{fill:none;stroke:transparent;stroke-width:10;pointer-events:stroke;cursor:crosshair;touch-action:none}.vw-pitch-draw-hit{fill:transparent;pointer-events:all;cursor:crosshair;touch-action:none}.vw-pitch-handle{fill:#fff;stroke:#315e4d;stroke-width:1.5;pointer-events:all;cursor:grab;touch-action:none}.vw-pitch-handle.active{fill:#f2ce87;stroke:#6e4c20;stroke-width:2}.vw-roll-zoom button[aria-pressed=true]{background:#315e4d;color:white;border-color:#315e4d}.vw-roll[data-edit-mode=point] .vw-note,.vw-roll[data-edit-mode=draw] .vw-note{cursor:crosshair}
+
+/* 5.3 Stage 4: roll-first workspace; controls keep their existing bindings. */
+.jwoo-vocal-dialog .vw-body{grid-template-columns:minmax(0,1fr) minmax(245px,285px);gap:12px;padding:12px;align-items:start}
+.jwoo-vocal-dialog .vw-center,.jwoo-vocal-dialog .vw-sidebar{display:grid;min-width:0;gap:12px;align-content:start}
+.jwoo-vocal-dialog .vw-sidebar{grid-column:2;grid-row:1}
+.jwoo-vocal-dialog .vw-center{grid-column:1;grid-row:1}
+.jwoo-vocal-dialog[data-workspace-focus=true] .vw-body{grid-template-columns:minmax(0,1fr)}
+.jwoo-vocal-dialog .vw-roll-view{height:clamp(310px,52dvh,540px);border-radius:6px}
+.jwoo-vocal-dialog .vw-roll-tools{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.jwoo-vocal-dialog .vw-roll-zoom{gap:5px;align-items:center}
+.jwoo-vocal-dialog .vw-tool-group{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%;padding:3px 5px;border:1px solid #d3dbcf;background:#f2f3ed;border-radius:6px}
+.jwoo-vocal-dialog .vw-tool-group button{background:#e7ebdf;color:#374c3f;border:1px solid #c9d5c8;padding:6px 8px;font-size:11px;line-height:1.25}
+.jwoo-vocal-dialog .vw-tool-group button[aria-pressed=true]{background:#315e4d;color:#fff;border-color:#315e4d}
+.jwoo-vocal-dialog .vw-tool-group .vw-snap{width:auto;min-width:62px;max-width:100px;margin:0;padding:5px;font-size:11px;background:#fafbf6}
+.jwoo-vocal-dialog .vw-selection-info{display:block;margin:7px 0 0;padding:8px 10px;background:#e6eee1;border:1px solid #d2dfca;border-radius:5px;font-size:12px;font-weight:600;line-height:1.5;overflow-wrap:anywhere;color:#344c3c}
+.jwoo-vocal-dialog .vw-mode-help{font-size:11px;color:#607165;margin:5px 0 8px}
+.jwoo-vocal-dialog .vw-inspector{padding:10px 12px;margin:12px 0 0;background:#f8f8f3;border:1px solid #d5dbd0;border-radius:7px}
+.jwoo-vocal-dialog .vw-inspector summary{display:list-item;line-height:1.7;overflow-wrap:anywhere}
+.jwoo-vocal-dialog .vw-inspector-title{font-size:12px;letter-spacing:.045em;color:#3c5746}
+.jwoo-vocal-dialog .vw-inspector-value{font-size:11px;font-weight:500;color:#657769;margin-left:12px}
+.jwoo-vocal-dialog .vw-inspector-hint{font-size:11px;color:#657769;margin:6px 0}
+.jwoo-vocal-dialog .vw-inspector [data-note-pitch]{padding:10px;border:1px solid #d6ded0;background:#f2f5ee;border-radius:6px;min-width:0}
+.jwoo-vocal-dialog .vw-inspector .vocal-fields{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))}
+.jwoo-vocal-dialog .vw-sidebar .vw-section{padding:11px}
+@media(min-width:1001px){
+ .jwoo-vocal-dialog .vw-body{overflow:hidden;align-items:stretch}
+ .jwoo-vocal-dialog .vw-center,.jwoo-vocal-dialog .vw-sidebar{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+}
+@media(max-width:1000px){
+ .jwoo-vocal-dialog .vw-body{grid-template-columns:minmax(0,1fr);overflow:auto;align-items:start}
+ .jwoo-vocal-dialog .vw-center{grid-column:1;grid-row:1}
+ .jwoo-vocal-dialog .vw-sidebar{grid-column:1;grid-row:2;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+ .jwoo-vocal-dialog .vw-roll-view{height:clamp(270px,45dvh,460px)}
+}
+@media(max-width:700px){
+ .jwoo-vocal-dialog .vw-body{padding:8px;gap:8px}
+ .jwoo-vocal-dialog .vw-center,.jwoo-vocal-dialog .vw-sidebar{gap:8px}
+ .jwoo-vocal-dialog .vw-section{padding:9px}
+ .jwoo-vocal-dialog .vw-tool-group{padding:3px;gap:3px}
+ .jwoo-vocal-dialog .vw-tool-group button{padding:5px 6px;font-size:10px}
+ .jwoo-vocal-dialog .vw-roll-view{height:clamp(250px,38dvh,350px)}
+ .jwoo-vocal-dialog .vw-inspector-value{display:block;margin-left:16px}
+}
