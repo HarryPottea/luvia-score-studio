@@ -40,7 +40,10 @@ int main(int argc,char **argv) {
   int pos=0,written=0;
   while(pos<n){
    const int end=std::min(n,pos+256),endOut=int(std::llround(end*ratio)),count=endOut-written;
-   const int control=std::clamp(pos+int(ol/ratio),0,n-1);
+   // seek(inputLatency) puts the processing clock at input sample zero.
+   // The raw output already has outputLatency samples of pre-roll, which
+   // are removed below. Adding outputLatency again advances automation.
+   const int control=std::clamp(pos+(end-pos)/2,0,n-1);
    s.setTransposeSemitones(curve[control]/100.f);
    float *src[]={in.data()+il+pos},*dst[]={out.data()+written};
    s.process(src,end-pos,dst,count);pos=end;written=endOut;
