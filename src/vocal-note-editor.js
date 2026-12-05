@@ -1,5 +1,5 @@
 // Session-only note editor; score and render-note identities are deliberately separate.
-import {applyNoteEdits,validateNoteEdit,secondsAt} from './vocal-core.js';
+import {applyNoteEdits,validateNoteEdit,secondsAt,geometryNote} from './vocal-core.js';
 import {directingPreset,vibratoPreview,DirectingHistory} from './vocal-directing.js';
 const defaults={length:0,period:175,depth:25,in:10,out:10};
 const sig=(plan,model)=>JSON.stringify({plan,model:model.id,phonemizer:model.phonemizer??'korean-legacy',caps:model.expressions,editVersion:model.noteEditVersion??0});
@@ -60,7 +60,7 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
  }
  function load(){
   const r=current();if(!r){selected=null;onSelection(null);controls();return;}
-  const i=Number(index.value),n=r.plan.notes[i];if(!n){selected=null;onSelection(null);controls();return;}
+  const i=Number(index.value),original=r.plan.notes[i],g=store(r).edits.get(i)?.geometry,n=original&&g?geometryNote(original,g):original;if(!n){selected=null;onSelection(null);controls();return;}
   drag=null;selected={id:r.id,key:sig(r.plan,r.model),index:i};onSelection(i);
   const e=store(r).edits.get(i)||{};
   q('[data-note-info]').textContent='원문 '+n.lyric+' · 원본 MIDI '+n.tone+' · '+Math.round((secondsAt(r.plan,n.position+n.duration)-secondsAt(r.plan,n.position))*1000)+'ms · 지원 '+(r.model.expressions.join(', ')||'발음만');
@@ -78,7 +78,7 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
  function selectTrack(){const r=current(),prev=index.value;index.replaceChildren();if(r){for(const [i,n] of r.plan.notes.entries())index.add(new Option((i+1)+' · '+n.lyric+' · MIDI '+n.tone,String(i)));if(prev!==''&&index.options[Number(prev)])index.value=prev;}load();}
  function checkedRow(){const r=current(),fresh=context().find(x=>x.id===selected?.id);if(!r||!fresh||fresh.model.noteEditVersion!==1||isLocked()||sig(fresh.plan,fresh.model)!==selected?.key)throw Error('악보·구간·모델이 변경되었습니다. 음표를 다시 불러오세요.');return fresh;}
  function updateDirecting(){
-  const r=current(),n=r?.plan.notes[Number(index.value)],v=Object.fromEntries(Object.keys(defaults).map(k=>[k,Number(q('[data-note-vib="'+k+'"]').value)]));
+  const r=current(),i=Number(index.value),raw=r?.plan.notes[i],g=r&&store(r).edits.get(i)?.geometry,n=raw&&g?geometryNote(raw,g):raw,v=Object.fromEntries(Object.keys(defaults).map(k=>[k,Number(q('[data-note-vib="'+k+'"]').value)]));
   const ms=n?1000*(secondsAt(r.plan,n.position+n.duration)-secondsAt(r.plan,n.position)):0;
   const wave=vibratoPreview({...v,length:q('[data-note-use-vib]').checked?v.length:0},ms);
   q('[data-vibrato-preview] polyline').setAttribute('points',wave.map(p=>(10+p.at*2.8)+','+(50-p.cents/5)).join(' '));
@@ -86,7 +86,7 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
   const ticks=Number(q('[data-onset-slider]').value),dt=n?1000*(secondsAt(r.plan,n.position+ticks)-secondsAt(r.plan,n.position)):0;
   q('[data-onset-value]').textContent=ticks+' tick · '+Math.round(dt)+' ms (악보 템포 기준)';
  }
- function changeEdits(r,mutate){const s=store(r),before=new Map(s.edits);mutate(s.edits);const changed=s.history.record(before,s.edits);if(changed)onChange();controls();return s;}
+ function changeEdits(r,mutate){const s=store(r),before=new Map(s.edits),next=new Map(s.edits);mutate(next);applyNoteEdits(r.plan,[...next].map(([index,edit])=>({index,edit})),r.model);const changed=s.history.record(before,next);s.edits=next;if(changed)onChange();controls();return s;}
  for(const key of ['undo','redo'])q('[data-note-'+key+']').onclick=()=>{try{const r=checkedRow(),s=store(r),next=s.history.step(key,s.edits);if(!next)return;s.edits=next;onChange();load();say(key==='undo'?'실행 취소 완료 · 다시 생성하세요.':'다시 실행 완료 · 다시 생성하세요.');}catch(e){say(e.message);}};
  for(const b of root.querySelectorAll('[data-directing-preset]'))b.onclick=()=>{try{const r=checkedRow(),e=directingPreset(b.dataset.directingPreset,r.model.expressions);
   if(e.pitch){q('[data-note-use-pitch]').checked=true;points=e.pitch;}
@@ -98,13 +98,13 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
  root.addEventListener('change',e=>{if(e.target.matches('[data-note-use-vib],[data-dynamics-use]')){updateDirecting();controls();}});
  q('[data-note-refresh]').onclick=refresh;track.onchange=selectTrack;index.onchange=load;
  q('[data-note-add-point]').onclick=()=>{if(points.length>=16)return;let i=0;for(let j=1;j<points.length-1;j++)if(points[j+1].at-points[j].at>points[i+1].at-points[i].at)i=j;const a=points[i],b=points[i+1];if(b.at-a.at<2)return;points.splice(i+1,0,{at:Math.round((a.at+b.at)/2),cents:Math.round((a.cents+b.cents)/2),shape:'io'});drawPoints();};
- q('[data-note-apply]').onclick=()=>{try{const r=checkedRow(),n=r.plan.notes[selected.index],e={};const lyric=q('[data-note-lyric]').value.trim();if(lyric!==n.lyric)e.lyric=lyric;
+ q('[data-note-apply]').onclick=()=>{try{const r=checkedRow(),original=r.plan.notes[selected.index],geometry=store(r).edits.get(selected.index)?.geometry,n=geometry?geometryNote(original,geometry):original,e={};const lyric=q('[data-note-lyric]').value.trim();if(lyric!==n.lyric)e.lyric=lyric;
   if(q('[data-note-use-pitch]').checked)e.pitch=points.map(p=>({...p}));
   if(q('[data-note-use-vib]').checked)e.vibrato=Object.fromEntries(Object.keys(defaults).map(k=>[k,Number(q('[data-note-vib="'+k+'"]').value)]));
   for(const k of ['breath','power','expression']){const el=q('[data-note-param="'+k+'"]');if(!el.disabled&&el.value!=='')e[k]=Number(el.value);}
   if(!q('[data-dynamics-use]').disabled&&q('[data-dynamics-use]').checked)e.dynamics=Number(q('[data-dynamics-slider]').value);
   if(!q('[data-onset-slider]').disabled&&Number(q('[data-onset-slider]').value)!==0)e.onsetTicks=Number(q('[data-onset-slider]').value);
-  validateNoteEdit(e,n,r.model);const s=changeEdits(r,edits=>{if(Object.keys(e).length)edits.set(selected.index,e);else edits.delete(selected.index);});
+  validateNoteEdit(e,n,r.model);if(geometry)e.geometry=geometry;const s=changeEdits(r,edits=>{if(Object.keys(e).length)edits.set(selected.index,e);else edits.delete(selected.index);});
   say('적용 완료 · '+s.edits.size+'개 음표 편집됨 · 다시 생성하세요.');
  }catch(e){say(e.message);}};
  q('[data-note-reset]').onclick=()=>{try{const r=checkedRow();changeEdits(r,edits=>edits.delete(selected.index));load();}catch(e){say(e.message);}};
@@ -113,5 +113,5 @@ export function mountNoteEditor({host,context,onChange,isLocked,onSelection=()=>
  function sync(){if(!root.open)return;let next;try{next=context();}catch{next=[];}
   const nextSig=JSON.stringify(next.map(r=>[r.id,sig(r.plan,r.model)]));if(nextSig!==lastSource){lastSource=nextSig;refresh();}else controls();
  }
- return {apply,sync,selectNote:i=>{if(isLocked())return false;root.open=true;refresh();if(!current()||!index.options[i])return false;index.value=String(i);load();return true;},snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)])),history:new DirectingHistory()});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
+ return {apply,sync,geometry:(id,indices,delta,guard=()=>{})=>{if(isLocked())throw Error('작업 중에는 편집할 수 없습니다.');const r=context().find(x=>x.id===id);if(!r||r.model.noteEditVersion!==1)throw Error('최신 보컬 엔진을 연결하세요.');if(!Array.isArray(indices)||!indices.length||new Set(indices).size!==indices.length||!indices.every(i=>Number.isInteger(i)&&r.plan.notes[i])||!['tone','position','duration'].every(k=>Number.isSafeInteger(delta[k])))throw Error('음표 선택 또는 이동 오류');changeEdits(r,edits=>{for(const i of indices){const e={...edits.get(i)},g=e.geometry||{tone:0,position:0,duration:0};const next={tone:g.tone+delta.tone,position:g.position+delta.position,duration:g.duration+delta.duration};if(Object.values(next).some(Boolean))e.geometry=next;else delete e.geometry;if(Object.keys(e).length)edits.set(i,e);else edits.delete(i);}guard(applyNoteEdits(r.plan,[...edits].map(([index,edit])=>({index,edit})),r.model));});if(root.open)load();},history:(id,direction,guard=()=>{})=>{if(isLocked())return false;const r=context().find(x=>x.id===id);if(!r)return false;const s=store(r),entries=direction==='undo'?s.history.undo:s.history.redo,entry=entries.at(-1);if(!entry)return false;const candidate=new Map(JSON.parse(direction==='undo'?entry.a:entry.b));guard(applyNoteEdits(r.plan,[...candidate].map(([index,edit])=>({index,edit})),r.model));const next=s.history.step(direction,s.edits);if(!next)return false;s.edits=next;onChange();if(root.open)load();return true;},selectNote:i=>{if(isLocked())return false;root.open=true;refresh();if(!current()||!index.options[i])return false;index.value=String(i);load();return true;},snapshot:()=>context().flatMap(r=>{const s=stores.get(r.id);return s&&s.key===sig(r.plan,r.model)&&s.edits.size?[{id:r.id,edits:[...s.edits].map(([index,edit])=>({index,edit:structuredClone(edit)}))}]:[];}),restore:groups=>{const fresh=context();const next=new Map();for(const g of groups){const r=fresh.find(r=>r.id===g.id);if(!r)throw Error('복원할 음표 트랙 없음');applyNoteEdits(r.plan,g.edits,r.model);next.set(r.id,{key:sig(r.plan,r.model),edits:new Map(g.edits.map(e=>[e.index,structuredClone(e.edit)])),history:new DirectingHistory()});}stores.clear();for(const [id,s] of next)stores.set(id,s);lastSource=null;refresh();},clear:()=>{stores.clear();selected=null;rows=[];lastSource=null;refresh();}};
 }
