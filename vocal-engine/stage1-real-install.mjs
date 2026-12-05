@@ -58,6 +58,10 @@ try{
   assert.equal(maleResponse.status,200);
   const maleWav=validateRenderedWav(Buffer.from(await maleResponse.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));
   assert.notDeepEqual(maleWav,wav);
+  if(process.env.JWOO_STAGE54_TUNING_LAB==='1'){
+   const {runTuningLab}=await import('../research/tuning-stage1/run-real.mjs');
+   await runTuningLab({root,req,models:duo});
+  }
   if(process.env.JWOO_STAGE5_DIRECTING==='1'){
    for(const model of duo)await verifyManagedDirecting({renderer,data,root,model,host,key,origin});
   }
