@@ -192,13 +192,18 @@ export function validateNoteEdit(edit,n,model){
  for(const [k,c,min,max] of [['breath','brec',-100,100],['power','tenc',-100,100],['expression','pexp',0,100]])if(edit[k]!==undefined&&(!caps.has(c)||!int(edit[k],min,max)))fail('지원하지 않는 음표 표현: '+k);
  return edit;
 }
+// Geometry is an index-stable delta from the score note. It never enters the engine expression schema.
+export function geometryNote(n,g){
+ if(!g||typeof g!=='object'||Array.isArray(g)||Object.keys(g).length!==3||!['tone','position','duration'].every(k=>Object.hasOwn(g,k)&&Number.isSafeInteger(g[k]))||Math.abs(g.tone)>127||Math.abs(g.position)>1920000||Math.abs(g.duration)>1920000)fail('가창 음표 이동 값 오류');
+ return {...n,tone:n.tone+g.tone,position:n.position+g.position,duration:n.duration+g.duration};
+}
 export function applyNoteEdits(plan,edits,model){
  validatePlan(plan);
  if(!Array.isArray(edits)||edits.length>6000)fail('음표 편집 수 오류');
  const map=new Map();
- for(const row of edits){if(!row||!int(row.index,0,plan.notes.length-1)||map.has(row.index))fail('중복 또는 잘못된 음표 편집');validateNoteEdit(row.edit,plan.notes[row.index],model);map.set(row.index,row.edit);}
- const out={...plan,notes:plan.notes.map((n,i)=>map.has(i)?{...n,edit:map.get(i)}:{...n})};
- return out;
+ for(const row of edits){if(!row||!int(row.index,0,plan.notes.length-1)||map.has(row.index)||!row.edit||typeof row.edit!=='object'||Array.isArray(row.edit))fail('중복 또는 잘못된 음표 편집');map.set(row.index,row.edit);}
+ const out={...plan,notes:plan.notes.map((n,i)=>{if(!map.has(i))return {...n};const {geometry,...expression}=map.get(i);const edited=Object.hasOwn(map.get(i),'geometry')?geometryNote(n,geometry):{...n};validateNoteEdit(expression,edited,model);return Object.keys(expression).length?{...edited,edit:expression}:edited;})};
+ validatePlan(out);return out;
 }
 export function buildUstx(plan,model,style){
   validatePlan(plan);
