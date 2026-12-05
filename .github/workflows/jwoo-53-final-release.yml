@@ -121,28 +121,7 @@ jobs:
           $exe = if ($cmd) { $cmd.Source } else { Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS\makensis.exe' }
           if (!(Test-Path $exe)) { throw 'NSIS binary missing' }
           $version = (& $exe /VERSION | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v?3\.13(?:\.0)?
-      - run: ./vocal-engine/windows/build-preview.ps1
-        shell: pwsh
-        env:
-          JWOO_STAGE1_REAL_INSTALL: '1'
-          JWOO_STAGE1_PACKAGE_COMPACT: '1'
-          JWOO_STAGE1_CPU_COMPACT: '1'
-          JWOO_STAGE3_PACKAGE_TEST: '1'
-          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
-          JWOO_STAGE5_DIRECTING: '1'
-          JWOO_STAGE6_WORKFLOW: '1'
-          JWOO_STAGE7_RELEASE: '1'
-          JWOO_STAGE53_FINAL: '1'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: J-WOO-5.3-Setup-win-x64
-          path: |
-            artifacts/vocal-windows/J-WOO-5.3-Setup-win-x64-candidate.exe
-            artifacts/vocal-windows/J-WOO-5.3-Setup-win-x64-candidate.exe.sha256
-          if-no-files-found: error
-          retention-days: 30
-) { throw "Unexpected NSIS version: $version" }
+          if ($LASTEXITCODE -ne 0 -or $version -notin @('v3.13','3.13','v3.13.0','3.13.0')) { throw "Unexpected NSIS version: $version" }
       - run: ./vocal-engine/windows/build-preview.ps1
         shell: pwsh
         env:
