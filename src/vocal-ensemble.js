@@ -1,4 +1,4 @@
-import {REGISTER_OPTIONS,applyVocalRegister} from './vocal-register.js';
+import {REGISTER_OPTIONS,applyVocalRegister,registerShift} from './vocal-register.js';
 import JSZip from 'jszip';
 import {saveResultText} from './file-save.js';
 import {mountNoteEditor} from './vocal-note-editor.js';
@@ -13,7 +13,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile}){
  const msg=s=>q('[data-ens-status]').textContent=s;
  const safe=(fn)=>{try{return fn();}catch{return null;}};
  const baseInputs=()=>{const c=context();return prepareEnsemble(c.doc,tracks,c.models,c.range,{register:false});};
- const inputs=()=>baseInputs().map(r=>{const plan=applyVocalRegister(noteEditor?.apply(r.plan,r.model,r.id)||r.plan,r.model,tracks.find(t=>t.id===r.id)?.register??'0');return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};});
+ const inputs=()=>baseInputs().map(r=>{const plan=applyVocalRegister(noteEditor?.apply(r.plan,r.model,r.id)||r.plan,r.model,String(registerShift(r.plan,r.model,tracks.find(t=>t.id===r.id)?.register??'0')));return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};});
  const currentAudio=()=>safe(()=>audioIdentity(inputs()));
  const currentFull=()=>safe(()=>ensembleIdentity(inputs()));
  function clearPreview(){previewTicket++;audio.pause();audio.hidden=true;audio.removeAttribute('src');audio.load();if(url)URL.revokeObjectURL(url);url=null;}
