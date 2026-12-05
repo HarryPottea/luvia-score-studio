@@ -110,8 +110,39 @@ jobs:
       - name: Install pinned NSIS
         shell: pwsh
         run: |
-          choco install nsis --version=3.13.0 --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS toolchain install failed' }
+          $installed = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            choco install nsis --version=3.13.0 --yes --no-progress
+            if ($LASTEXITCODE -eq 0) { $installed = $true; break }
+            if ($attempt -lt 3) { Start-Sleep -Seconds (15 * $attempt) }
+          }
+          if (!$installed) { throw 'Pinned NSIS toolchain install failed after three attempts' }
+          $cmd = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          $exe = if ($cmd) { $cmd.Source } else { Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS\makensis.exe' }
+          if (!(Test-Path $exe)) { throw 'NSIS binary missing' }
+          $version = (& $exe /VERSION | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v?3\.13(?:\.0)?
+      - run: ./vocal-engine/windows/build-preview.ps1
+        shell: pwsh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE5_DIRECTING: '1'
+          JWOO_STAGE6_WORKFLOW: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_STAGE53_FINAL: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J-WOO-5.3-Setup-win-x64
+          path: |
+            artifacts/vocal-windows/J-WOO-5.3-Setup-win-x64-candidate.exe
+            artifacts/vocal-windows/J-WOO-5.3-Setup-win-x64-candidate.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
+) { throw "Unexpected NSIS version: $version" }
       - run: ./vocal-engine/windows/build-preview.ps1
         shell: pwsh
         env:
