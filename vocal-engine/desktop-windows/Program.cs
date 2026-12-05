@@ -22,7 +22,7 @@ static class Program {
  sealed class Launcher:Form{
   readonly Label status=new(){Text="가창 엔진 시작 중…",AutoSize=false,Width=360,Height=66};
   readonly Button web=new(){Text="J-WOO 웹사이트 열기",Enabled=false,Width=360,Height=42};
-  readonly Button review=new(){Text="J-WOO 5.2 로컬 작업 공간 열기",Enabled=false,Width=360,Height=42};
+  readonly Button review=new(){Text="J-WOO 5.3 로컬 작업 공간 열기",Enabled=false,Width=360,Height=42};
   readonly Button quit=new(){Text="엔진 종료",Width=360,Height=36};
   readonly CheckBox login=new(){Text="Windows 로그인 시 자동 실행",AutoSize=true};
   const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run",RunName="J-WOO Vocal Engine 5.1";
@@ -30,7 +30,7 @@ static class Program {
   bool changingLogin;
   Process? child;bool closing=false,ready=false,allowClose=false;
   public Launcher(){
-   Text="J-WOO Vocal Engine 5.2";ClientSize=new Size(420,335);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;BackColor=Color.FromArgb(247,246,240);
+   Text="J-WOO Vocal Engine 5.3";ClientSize=new Size(420,335);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;BackColor=Color.FromArgb(247,246,240);
    var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(24)};
    panel.Controls.Add(new Label{Text="J-WOO / VOCAL ENGINE",Font=new Font("Segoe UI",12,FontStyle.Bold),AutoSize=true});panel.Controls.Add(status);panel.Controls.Add(review);panel.Controls.Add(web);panel.Controls.Add(login);panel.Controls.Add(quit);Controls.Add(panel);
    try{using var k=Registry.CurrentUser.OpenSubKey(RunKey);var value=k?.GetValue(RunName) as string;login.Checked=value==LoginCommand();if(value!=null&&!login.Checked)login.Enabled=false;}catch{login.Enabled=false;}

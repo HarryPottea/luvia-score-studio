@@ -1,4 +1,4 @@
-import {neutralPitch,movePitchPoint,insertPitchPoint,removePitchPoint,drawPitchStroke,pitchPoint,pitchCoordinates} from './vocal-pitch-roll.js';
+import {neutralPitch,movePitchPoint,insertPitchPoint,removePitchPoint,drawPitchStroke,pitchPoint,pitchCoordinates,dragPitchPoint} from './vocal-pitch-roll.js';
 // Score-linked presentation only. All audio and edits still use the existing
 // validated rendering plan, note editor, and engine authorization.
 const el=(tag,cls='',t='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t)n.textContent=t;return n;};
@@ -68,21 +68,22 @@ export function mountVocalWorkspace({dialog,libraryHost,project,getPlan,canEdit,
  }
  function pitchTarget(e){const s=e.target.closest('[data-roll-pitch-note]'),b=e.target.closest('[data-roll-note]');const i=Number(s?.dataset.rollPitchNote??b?.dataset.rollNote??-1);return plan?.notes[i]?i:null;}
  function cancelGesture(){const g=gesture;gesture=null;if(g&&grid.hasPointerCapture(g.id))grid.releasePointerCapture(g.id);paint();}
+ function relativePitchDrag(g,e){const r=grid.getBoundingClientRect();return dragPitchPoint(g.base,g.point,e.clientX-r.left-g.localX,e.clientY-r.top-g.localY,plan.notes[g.note].duration*scale,rowH);}
  function dragDelta(g,e){const dt=Math.round((e.clientX-g.x)/scale/snap)*snap;const pitch=Math.round((g.y-e.clientY)/rowH);if(g.kind==='left')return {tone:0,position:dt,duration:-dt};if(g.kind==='right')return {tone:0,position:0,duration:dt};return {tone:pitch,position:dt,duration:0};}
  grid.addEventListener('pointerdown',e=>{
  if(mode!=='note'){
   if(e.button!==0||!pitchAllowed()||gesture)return;const i=pitchTarget(e);if(i===null)return;
   const h=e.target.closest('[data-roll-pitch-point]'),point=h?Number(h.dataset.rollPitchPoint):null;
   if(mode==='point'&&point===null){if(chosen!==i)activate(i);return;}
-  const p=pointerPitch(i,e),base=curveFor(i).map(x=>({...x}));activePoint=mode==='point'?{note:i,point}:null;
-  gesture={id:e.pointerId,kind:mode==='point'?'pitch-point':'pitch-draw',note:i,point,base,key,context:editContext(),samples:new Map([[p.at,p]]),preview:base,x:e.clientX,y:e.clientY,moved:false};grid.setPointerCapture(e.pointerId);view.focus({preventScroll:true});e.preventDefault();return;
+  const p=pointerPitch(i,e),base=curveFor(i).map(x=>({...x})),rect=grid.getBoundingClientRect();activePoint=mode==='point'?{note:i,point}:null;
+  gesture={id:e.pointerId,kind:mode==='point'?'pitch-point':'pitch-draw',note:i,point,base,key,context:editContext(),samples:new Map([[p.at,p]]),preview:base,x:e.clientX,y:e.clientY,localX:e.clientX-rect.left,localY:e.clientY-rect.top,moved:false};grid.setPointerCapture(e.pointerId);view.focus({preventScroll:true});e.preventDefault();return;
  }
  const b=e.target.closest('[data-roll-note]');if(!b||e.button!==0||!canEdit()||gesture)return;const i=Number(b.dataset.rollNote),multi=e.ctrlKey||e.metaKey||e.shiftKey;if(multi){if(selection.has(i))selection.delete(i);else selection.add(i);chosen=selection.has(i)?i:selection.values().next().value??null;paint();e.preventDefault();return;}if(!selection.has(i))selection=new Set([i]);chosen=i;const r=b.getBoundingClientRect(),edge=Math.min(7,r.width/4),kind=e.clientX-r.left<edge?'left':r.right-e.clientX<edge?'right':'move';gesture={id:e.pointerId,x:e.clientX,y:e.clientY,kind,indices:[...selection],key,context:editContext(),moved:false};grid.setPointerCapture(e.pointerId);e.preventDefault();});
  grid.addEventListener('pointermove',e=>{const g=gesture;if(!g||g.id!==e.pointerId)return;if(Math.abs(e.clientX-g.x)+Math.abs(e.clientY-g.y)>3)g.moved=true;if(!g.moved)return;
- if(g.kind.startsWith('pitch-')){if(!pitchAllowed()||g.key!==key||!sameContext(g.context,editContext()))return;const p=pointerPitch(g.note,e);g.samples.set(p.at,p);g.preview=g.kind==='pitch-point'?movePitchPoint(g.base,g.point,p.at,p.cents):drawPitchStroke([...g.samples.values()]);const svg=grid.querySelector('[data-roll-pitch-note="'+g.note+'"]');if(svg)renderCurve(svg,g.note,g.preview);return;}
+ if(g.kind.startsWith('pitch-')){if(!pitchAllowed()||g.key!==key||!sameContext(g.context,editContext()))return;const p=pointerPitch(g.note,e);g.samples.set(p.at,p);g.preview=g.kind==='pitch-point'?relativePitchDrag(g,e):drawPitchStroke([...g.samples.values()]);const svg=grid.querySelector('[data-roll-pitch-note="'+g.note+'"]');if(svg)renderCurve(svg,g.note,g.preview);return;}
  const d=dragDelta(g,e);for(const i of g.indices){const b=grid.querySelector('[data-roll-note="'+i+'"]');if(!b)continue;const n=plan.notes[i];b.style.transform='translate('+d.position*scale+'px,'+(-d.tone*rowH)+'px)';b.style.width=Math.max(9,(n.duration+d.duration)*scale-2)+'px';}});
  function finish(e,cancel=false){const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;if(grid.hasPointerCapture(e.pointerId))grid.releasePointerCapture(e.pointerId);if(!cancel&&g.key===key&&canEdit()&&sameContext(g.context,editContext())){
- if(g.kind.startsWith('pitch-')){if(pitchAllowed()){if(g.moved){const p=pointerPitch(g.note,e);g.samples.set(p.at,p);const points=g.kind==='pitch-point'?movePitchPoint(g.base,g.point,p.at,p.cents):drawPitchStroke([...g.samples.values()]);commitPitch(g.note,points);return;}activate(g.note);}paint();return;}
+ if(g.kind.startsWith('pitch-')){if(pitchAllowed()){if(g.moved){const p=pointerPitch(g.note,e);g.samples.set(p.at,p);const points=g.kind==='pitch-point'?relativePitchDrag(g,e):drawPitchStroke([...g.samples.values()]);commitPitch(g.note,points);return;}activate(g.note);}paint();return;}
  if(g.moved){const d=dragDelta(g,e);if(Object.values(d).some(Boolean)){commit(g.indices,d);return;}}else if(chosen!==null){activate(chosen);return;}}paint();}
  grid.addEventListener('dblclick',e=>{if(mode!=='point'||!pitchAllowed()||e.target.closest('[data-roll-pitch-point]'))return;const i=pitchTarget(e);if(i===null)return;e.preventDefault();try{const p=pointerPitch(i,e),next=insertPitchPoint(curveFor(i),p.at,p.cents);activePoint={note:i,point:next.findIndex(x=>x.at===p.at)};commitPitch(i,next);}catch(err){onMessage(err.message);}});
  grid.addEventListener('contextmenu',e=>{if(mode!=='point'||!pitchAllowed())return;const h=e.target.closest('[data-roll-pitch-point]'),i=pitchTarget(e);if(!h||i===null)return;e.preventDefault();activePoint={note:i,point:Number(h.dataset.rollPitchPoint)};deleteActive();});
