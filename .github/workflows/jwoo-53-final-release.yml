@@ -110,18 +110,28 @@ jobs:
       - name: Install pinned NSIS
         shell: pwsh
         run: |
-          $installed = $false
+          # Official portable compiler: pinned SHA-256, no Chocolatey feed or installer.
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'jwoo-nsis-3.13'
+          $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+          $sha = 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+          $ok = $false
           for ($attempt = 1; $attempt -le 3; $attempt++) {
-            choco install nsis --version=3.13.0 --yes --no-progress
-            if ($LASTEXITCODE -eq 0) { $installed = $true; break }
+            & curl.exe --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 120 --output $zip $url
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $zip)) {
+              if ((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant() -ne $sha) { throw 'NSIS archive SHA-256 mismatch' }
+              $ok = $true; break
+            }
             if ($attempt -lt 3) { Start-Sleep -Seconds (15 * $attempt) }
           }
-          if (!$installed) { throw 'Pinned NSIS toolchain install failed after three attempts' }
-          $cmd = Get-Command makensis.exe -ErrorAction SilentlyContinue
-          $exe = if ($cmd) { $cmd.Source } else { Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS\makensis.exe' }
-          if (!(Test-Path $exe)) { throw 'NSIS binary missing' }
+          if (!$ok) { throw 'Official NSIS download unavailable' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          $compiler = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Filter makensis.exe)
+          if ($compiler.Count -ne 1) { throw 'NSIS compiler layout mismatch' }
+          $exe = $compiler[0].FullName
           $version = (& $exe /VERSION | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $version -notin @('v3.13','3.13','v3.13.0','3.13.0')) { throw "Unexpected NSIS version: $version" }
+          $compiler[0].Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: ./vocal-engine/windows/build-preview.ps1
         shell: pwsh
         env:
