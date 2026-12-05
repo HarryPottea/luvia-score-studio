@@ -147,7 +147,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     }catch(e){message(e.message);}finally{exporting=false;buttons();}
   };
   audio.ontimeupdate=()=>{if(!renderPlan)return;const i=renderPlan.measures.findIndex(m=>audio.currentTime>=secondsAt(renderPlan,m.start)&&audio.currentTime<secondsAt(renderPlan,m.end));q('[data-position]').textContent=i<0?'':(renderPlan.startMeasure+i)+'마디';};
-  noteEditor=mountNoteEditor({host:dialog,context:()=>{const {plan,model}=getInputs(false);return [{id:'single',name:'선택한 보컬',plan,model}];},onChange:()=>{invalidate('음표 표현 편집이 변경되었습니다. 다시 생성해 주세요.');buttons();},isLocked:()=>busy||exporting||projectBusy||libraryBusy,onSelection:i=>workspace?.select(i)});
+  noteEditor=mountNoteEditor({host:dialog,context:()=>{const {plan,model}=getInputs(false);return [{id:'single',name:'선택한 보컬',plan,model,displayShift:registerShift(plan,model,q('[data-register]').value)}];},onChange:()=>{invalidate('음표 표현 편집이 변경되었습니다. 다시 생성해 주세요.');buttons();},isLocked:()=>busy||exporting||projectBusy||libraryBusy,onSelection:i=>workspace?.select(i)});
   async function boundedAudio(response){
     const reader=response.body?.getReader();if(!reader)throw Error('WAV 응답 없음');const chunks=[];let n=0;
     try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>160*1024*1024){await reader.cancel();throw Error('WAV 크기 한도');}chunks.push(value);}}finally{reader.releaseLock();}
