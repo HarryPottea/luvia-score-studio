@@ -183,6 +183,27 @@ try{
  await dialog.locator('[data-roll-action=pitch-reset]').click();assert.equal(await singleEditor.locator('[data-note-use-pitch]').isChecked(),false);
  await dialog.locator('[data-roll-action=mode-note]').click();
  console.log('PASS_53_STAGE3_OVERLAY_POINTER_DRAW_DELETE_HISTORY synthetic transport');
+ // Stage 4: verify the real layout, not a rendered mockup; leave earlier state unchanged.
+ await firstRoll.click();const selected4=await roll.locator('[data-roll-note="0"]').getAttribute('aria-label');
+ assert.ok((await dialog.locator('[data-roll-selection]').innerText()).includes('MIDI '+originalRoll[0][0]));
+ assert.ok((await singleEditor.locator('summary').innerText()).includes('INSPECTOR'));
+ const width4=await roll.evaluate(e=>e.clientWidth);
+ await dialog.locator('[data-roll-action=focus]').click();
+ assert.equal(await dialog.locator('.vw-sidebar').isVisible(),false);
+ await page.waitForFunction(w=>document.querySelector('.vw-roll-view').clientWidth>w+100,width4);
+ await dialog.locator('[data-workspace-nav=voice], [data-workspace-nav=library]').first().click();
+ assert.equal(await dialog.locator('.vw-sidebar').isVisible(),true);
+ await dialog.locator('[data-workspace-nav=editor]').click();
+ await roll.focus();await roll.press('2');assert.equal(await dialog.locator('[data-roll-action=mode-point]').getAttribute('aria-pressed'),'true');
+ await roll.press('3');assert.equal(await dialog.locator('[data-roll-action=mode-draw]').getAttribute('aria-pressed'),'true');
+ await roll.press('1');assert.equal(await dialog.locator('[data-roll-action=mode-note]').getAttribute('aria-pressed'),'true');
+ await singleEditor.locator('summary').click();assert.equal(await singleEditor.getAttribute('open'),null);
+ assert.ok(await roll.isVisible());await singleEditor.locator('summary').click();assert.equal(await singleEditor.getAttribute('open'),'');
+ await dialog.locator('[data-workspace-mode=basic]').click();assert.equal(await singleEditor.locator('[data-note-pitch]').isVisible(),false);
+ await dialog.locator('[data-workspace-mode=advanced]').click();assert.equal(await singleEditor.locator('[data-note-pitch]').isVisible(),true);
+ for(const width of [1024,768,390]){await page.setViewportSize({width,height:844});await dialog.locator('[data-workspace-nav=editor]').click();await page.waitForFunction(()=>document.querySelector('.vw-roll-view').clientWidth>150);const bad=await dialog.evaluate(e=>[e,...e.querySelectorAll('.vw-header,.vw-body,.vw-section,.vw-tool-group')].filter(n=>n.getClientRects().length&&n.scrollWidth>n.clientWidth+1).map(n=>n.className));assert.deepEqual(bad,[],'workspace overflow at '+width);assert.ok(await dialog.locator('[data-roll-action=mode-point]').isVisible());}
+ await page.setViewportSize({width:1440,height:1000});await dialog.locator('[data-workspace-nav=editor]').click();assert.equal(await firstRoll.getAttribute('aria-label'),selected4);
+ console.log('PASS_53_STAGE4_ROLL_FIRST_UI focus=true inspector=true modes=true keyboard=true selected=true responsive=1440,1024,768,390');
  await roll.locator('[data-roll-note="0"]').click();
  assert.equal(await singleEditor.getAttribute('open'),'');
  assert.equal(await singleEditor.locator('[data-note-index]').inputValue(),'0');
