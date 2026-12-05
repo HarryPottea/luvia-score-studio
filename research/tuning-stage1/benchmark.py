@@ -134,6 +134,27 @@ def main():
                 report["cases"].append(dict(case=name,engine=engine,renderMs=ms,**m))
             except Exception as e:
                 report["cases"].append(dict(case=name,engine=engine,error=type(e).__name__+": "+str(e)[:300]))
+    # A 180-second repeated real-voice fixture measures blockwise analysis,
+    # not a new 3-minute song. Keep buffers bounded; record the seams separately.
+    repeated=math.ceil(180/(len(x)/sr))
+    _,long_ms=elapsed(lambda:[f0track(x[:min(len(x),round((180-i*len(x)/sr)*sr))],sr)[0].size for i in range(repeated) if 180-i*len(x)/sr>.05])
+    report["repeated180sBlockAnalysisMs"]=long_ms
+    start,end,_=notes[1]; lo=round(start*sr); hi=round(end*sr); clip=x[lo:hi].copy()
+    (cf,ct),clip_analysis=elapsed(lambda:f0track(clip,sr))
+    (cs,ca),clip_spec=elapsed(lambda:spectral(clip,sr,cf,ct))
+    cc=np.full(len(clip),25.)
+    report["singleNoteAnalysisMs"]=clip_analysis+clip_spec
+    for engine in ("WORLD","Signalsmith"):
+        fn=(lambda:world_render(clip,sr,cf,ct,cs,ca,cc,1,0)) if engine=="WORLD" else (lambda:stretch_render(clip,sr,cc,1,0,base,a.exe))
+        try:
+            samples=[]
+            for _ in range(3):
+                y,ms=elapsed(fn)
+                if len(y)!=len(clip) or not np.all(np.isfinite(y)): raise ValueError("single note invalid")
+                samples.append(ms)
+            report[engine+"SingleNoteOfflineMs"]={"median":float(np.median(samples)),"max":max(samples),"samples":samples}
+        except Exception as e:
+            report[engine+"SingleNoteOfflineError"]=str(e)[:300]
     report["sourceUnchanged"]=hashlib.sha256(path.read_bytes()).hexdigest()==digest
     # Compare objective gates; never promote a quality proxy to listening PASS.
     for engine in ("WORLD","Signalsmith"):
