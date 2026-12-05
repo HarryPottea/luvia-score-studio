@@ -77,7 +77,13 @@ export async function verifyManagedDirecting({renderer,data,root,model,host,key,
   const evidenceLine=native.stderr.split(/\r?\n/).find(x=>x.startsWith('EXPRESSION_EVIDENCE '));assert.ok(evidenceLine);
   const proof=JSON.parse(evidenceLine.slice('EXPRESSION_EVIDENCE '.length));
   assert.ok(Math.abs(proof.median-(expected.tone*100+100))<=50,JSON.stringify(proof));
-  assert.ok(proof.phones.some(p=>p.index===0&&p.raw===expected.position),JSON.stringify(proof));
+  // Korean '나' has a preuttered consonant before its vowel. The note
+  // onset is the vowel anchor, not necessarily the first phoneme's raw tick.
+  const vowel=proof.phones.filter(p=>p.phoneme==='a'||p.phoneme==='ko/a');
+  assert.equal(vowel.length,1,JSON.stringify(proof));
+  assert.equal(vowel[0].raw,expected.position,JSON.stringify(proof));
+  assert.equal(vowel[0].position,expected.position,JSON.stringify(proof));
+  assert.ok(proof.phones.every(p=>p.raw<=expected.position&&p.position===p.raw),JSON.stringify(proof));
   const end=secondsAt(changed,expected.position+expected.duration),total=secondsAt(changed,changed.duration);
   const nativeWav=validateRenderedWav(await readFile(output),end,total);
   const response=await fetch(host+'/render',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plan:changed,modelId:model.id,style:STYLES.neutral}),signal:AbortSignal.timeout(600000)});assert.equal(response.status,200);
