@@ -166,6 +166,23 @@ try{
  await firstRoll.click();await roll.focus();await roll.press('ArrowUp');await roll.press('Control+z');
  await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});
  console.log('PASS_53_STAGE2_POINTER_AND_HISTORY synthetic transport');
+ // Stage 3: overlay and inspector use the same committed pitch points.
+ await firstRoll.click();await dialog.locator('[data-roll-action=mode-point]').click();
+ const svg3=roll.locator('[data-roll-pitch-note="0"]'),h3=svg3.locator('[data-roll-pitch-point="0"]');
+ await h3.scrollIntoViewIfNeeded();const hb3=await h3.boundingBox();assert.ok(hb3);
+ await page.mouse.move(hb3.x+hb3.width/2,hb3.y+hb3.height/2);await page.mouse.down();await page.mouse.move(hb3.x+hb3.width/2,hb3.y+hb3.height/2-23,{steps:5});await page.mouse.up();
+ assert.ok(Number(await singleEditor.locator('[data-note-point=cents]').first().inputValue())>0);
+ await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});assert.equal(requests.at(-1).plan.notes[0].edit.pitch[0].cents,100);assert.equal(requests.at(-1).plan.notes[0].tone,originalRoll[0][0]);
+ await dialog.locator('[data-roll-action=undo]').click();await dialog.locator('[data-roll-action=redo]').click();assert.equal(Number(await singleEditor.locator('[data-note-point=cents]').first().inputValue()),100);
+ await dialog.locator('[data-roll-action=mode-draw]').click();
+ const draw3=svg3.locator('.vw-pitch-draw-hit');await draw3.scrollIntoViewIfNeeded();const db3=await draw3.boundingBox();assert.ok(db3);
+ await page.mouse.move(db3.x+db3.width*.2,db3.y+db3.height/2+10);await page.mouse.down();await page.mouse.move(db3.x+db3.width*.8,db3.y+db3.height/2-10,{steps:8});await page.mouse.up();
+ assert.ok(await singleEditor.locator('[data-note-point=cents]').count()>2);
+ await dialog.locator('[data-roll-action=mode-point]').click();const inner3=svg3.locator('[data-roll-pitch-point="1"]');await inner3.click({button:'right'});
+ assert.ok(await singleEditor.locator('[data-note-point=cents]').count()>=2);
+ await dialog.locator('[data-roll-action=pitch-reset]').click();assert.equal(await singleEditor.locator('[data-note-use-pitch]').isChecked(),false);
+ await dialog.locator('[data-roll-action=mode-note]').click();
+ console.log('PASS_53_STAGE3_OVERLAY_POINTER_DRAW_DELETE_HISTORY synthetic transport');
  await roll.locator('[data-roll-note="0"]').click();
  assert.equal(await singleEditor.getAttribute('open'),'');
  assert.equal(await singleEditor.locator('[data-note-index]').inputValue(),'0');
