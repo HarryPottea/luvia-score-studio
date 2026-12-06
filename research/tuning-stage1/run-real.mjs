@@ -34,6 +34,24 @@ export async function runTuningLab({root,req,models}){
   const result=await run(python,[script,'--wav',source,'--notes',JSON.stringify(metadata),'--model',model.catalogId,'--exe',exe,'--out',report],{timeout:600000,maxBuffer:4*1024*1024});
   console.log(result.stdout);
   assert.deepEqual(await readFile(source),Buffer.from(wav));
+  const pack=path.join(work,model.catalogId+'-listen');
+  const packResult=await run(python,[fileURLToPath(new URL('./listen_pack.py',import.meta.url)),'--wav',source,'--exe',exe,'--out',pack],{timeout:240000,maxBuffer:1024*1024});
+  const manifest=JSON.parse(await readFile(path.join(pack,'manifest.json'),'utf8'));
+  assert.equal(manifest.sourceUnchanged,true);assert.equal(manifest.aiResynthesisCalls,0);
+  assert.equal(manifest.files.length,9);
+  assert.equal(new Set(manifest.files.map(f=>f.file)).size,9);
+  const {createHash}=await import('node:crypto');
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+  assert.equal(manifest.sourceSha256,digest(Buffer.from(wav)));
+  for(const item of manifest.files){
+   assert.match(item.file,/^(pitch|mod|time)-(ref|a|b)\.wav$/);
+   assert.equal(item.sha256,digest(await readFile(path.join(pack,item.file))));
+  }
+  assert.equal((await readFile(path.join(pack,'listen.html'),'utf8')).match(/<audio controls/g)?.length,9);
+  assert.deepEqual(await readFile(source),Buffer.from(wav));
+  console.log(packResult.stdout);
+  // Local pack lives under disposable test root, never uploaded.
+
   // A distinct 60-second score, not concatenated copies of the 10s fixture.
   const phrase=['바','람','이','부','는','길','을','따','라','빛','을','향','해','걷','는','다'];
   const pattern=[0,2,4,7,5,4,2,0,4,5,7,9,7,4,2,0];
