@@ -58,6 +58,14 @@ try{
   assert.equal(maleResponse.status,200);
   const maleWav=validateRenderedWav(Buffer.from(await maleResponse.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));
   assert.notDeepEqual(maleWav,wav);
+  if(process.env.JWOO_STAGE54_ANALYSIS==='1'){
+   const {verifyActualAnalysis}=await import('./stage54-real-analysis.mjs');
+   await verifyActualAnalysis({req,host,key,origin,models:duo});
+   if(process.env.JWOO_STAGE54_BROWSER==='1'){
+    const {verifyRealAnalysisBrowser}=await import('../tests/vocal-54-real-analysis-browser.mjs');
+    await verifyRealAnalysisBrowser({host,key,origin});
+   }
+  }
   if(process.env.JWOO_STAGE54_TUNING_LAB==='1'){
    const {runTuningLab}=await import('../research/tuning-stage1/run-real.mjs');
    await runTuningLab({root,req,models:duo});

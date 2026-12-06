@@ -50,6 +50,13 @@ cp "$WORK/OpenUtau/LICENSE.txt" "$STAGE/licenses/OpenUtau-LICENSE.txt"
 # Preserve native dependency license/notice files available from restored packages.
 find "$HOME/.nuget/packages" -type f \( -iname 'license*' -o -iname 'notice*' \) -size -2M -print0 | while IFS= read -r -d '' f; do rel="${f#"$HOME/.nuget/packages/"}"; mkdir -p "$STAGE/licenses/nuget/$(dirname "$rel")"; cp "$f" "$STAGE/licenses/nuget/$rel"; done
 cp "$ROOT/src/vocal-core.js" "$STAGE/src/"
+cp "$ROOT/src/vocal-workflow.js" "$ROOT/src/vocal-analysis.js" "$STAGE/src/"
+cp "$ROOT/vocal-engine/analysis-service.mjs" "$STAGE/vocal-engine/"
+if [[ -n "${JWOO_ANALYZER:-}" ]]; then
+  cp "$JWOO_ANALYZER" "$STAGE/engine/jwoo_world_analysis"
+  chmod +x "$STAGE/engine/jwoo_world_analysis"
+  cp "$JWOO_WORLD_LICENSE" "$STAGE/licenses/WORLD-LICENSE.txt"
+fi
 cp "$ROOT/vocal-engine/server.mjs" "$ROOT/vocal-engine/wav-gate.mjs" "$ROOT/vocal-engine/install-manager.mjs" "$ROOT/vocal-engine/voice-catalog.mjs" "$ROOT/vocal-engine/desktop-entry.mjs" "$ROOT/vocal-engine/session-store.mjs" "$ROOT/vocal-engine/engine-updater.mjs" "$ROOT/vocal-engine/update-policy.mjs" "$ROOT/vocal-engine/desktop-bootstrap.mjs" "$ROOT/vocal-engine/stage5-installed-e2e.mjs" "$ROOT/vocal-engine/review-site.mjs" "$STAGE/vocal-engine/"
 if [[ "${JWOO_STAGE7_RELEASE:-0}" = 1 ]]; then
  [[ -f "$ROOT/dist/index.html" ]] || exit 1

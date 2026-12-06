@@ -31,6 +31,9 @@ try{
  phase='profile';await dir(root);const key=await keyAt(path.join(root,'bridge.key')),port=ci?19473:19470;
  for(const k of Object.keys(process.env))if(k.startsWith('JWOO_')||k.startsWith('OPENUTAU_'))delete process.env[k];
  Object.assign(process.env,{JWOO_PORT:String(port),JWOO_VOCAL_KEY:key,JWOO_ORIGIN:origin,JWOO_MODELS:path.join(root,'models.managed.json'),JWOO_RENDERER:path.join(payload,'engine',windows?'JwooRender.exe':'JwooRender'),JWOO_ENGINE_DATA:path.join(root,'ManagedData'),JWOO_PAIRING:ci?'0':'1',JWOO_MANAGED_INSTALL:'1',JWOO_SESSION_FILE:path.join(root,'browser-session.json')});
+ const analyzer=path.join(payload,'engine',windows?'jwoo_world_analysis.exe':'jwoo_world_analysis');
+ const analyzerStat=await lstat(analyzer).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+ if(analyzerStat){if(!analyzerStat.isFile()||analyzerStat.isSymbolicLink())throw Error('Invalid analyzer');process.env.JWOO_ANALYZER=analyzer;}
  // Seed a disposable consent-session in hosted CI only, before opening HTTP.
  // This is NOT native OS consent; no test endpoint exists in the bridge.
  let integration=null;
