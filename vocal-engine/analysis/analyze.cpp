@@ -11,8 +11,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+int tune(int argc,char** argv);
 int main(int argc,char** argv){
  try{
+  if(argc>1&&std::string(argv[1])=="--tune")return tune(argc,argv);
   if(argc!=4)throw std::runtime_error("usage: input.raw rate frames");
   int rate=std::stoi(argv[2]),frames=std::stoi(argv[3]);
   if(rate<16000||rate>96000||rate%100||frames<=0||frames>rate*610)throw std::runtime_error("bounds");
