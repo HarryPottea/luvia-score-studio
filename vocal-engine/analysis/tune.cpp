@@ -55,7 +55,7 @@ int tune(int argc,char** argv){
      if(v.formant!=0){auto original=sp[j];double ratio=std::pow(2.0,v.formant/12.0);for(int k=0;k<bins;k++){double idx=std::min(double(bins-1),k/ratio);int lo=int(idx),hi=std::min(bins-1,lo+1);sp[j][k]=blend(original[lo],original[hi],idx-lo);}}
     }
    }
-   Synthesis(target.data(),n,spp.data(),ct.fft_size,app.data(),10,rate,length,y.data());
+   Synthesis(target.data(),n,spp.data(),app.data(),ct.fft_size,10,rate,length,y.data());
   }
   const int start=first*hop,stop=std::min(last*hop,frames);std::vector<float> result(stop-start);
   for(int i=start;i<stop;i++){
