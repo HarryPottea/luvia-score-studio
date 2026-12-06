@@ -34,6 +34,23 @@ export async function runTuningLab({root,req,models}){
   const result=await run(python,[script,'--wav',source,'--notes',JSON.stringify(metadata),'--model',model.catalogId,'--exe',exe,'--out',report],{timeout:600000,maxBuffer:4*1024*1024});
   console.log(result.stdout);
   assert.deepEqual(await readFile(source),Buffer.from(wav));
+  // A distinct 60-second score, not concatenated copies of the 10s fixture.
+  const phrase=['바','람','이','부','는','길','을','따','라','빛','을','향','해','걷','는','다'];
+  const pattern=[0,2,4,7,5,4,2,0,4,5,7,9,7,4,2,0];
+  const longNotes=Array.from({length:56},(_,i)=>({
+   position:480+i*960,duration:[480,720,840,960][i%4],
+   tone:base+pattern[(i+Math.floor(i/16)*3)%pattern.length],lyric:phrase[i%phrase.length]
+  }));
+  const longPlan=validatePlan({duration:57600,tempos:[{position:0,bpm:120}],notes:longNotes});
+  const longer=await req('/render',{method:'POST',body:{plan:longPlan,modelId:model.id,style:STYLES.neutral}});
+  assert.equal(longer.status,200);
+  const longWav=validateRenderedWav(Buffer.from(await longer.arrayBuffer()),secondsAt(longPlan,longNotes.at(-1).position+longNotes.at(-1).duration),60);
+  const longSource=path.join(work,model.catalogId+'-long.wav');
+  await writeFile(longSource,longWav,{flag:'wx',mode:0o600});
+  const longReport=path.join(output,model.catalogId+'-long.json');
+  const longResult=await run(python,[fileURLToPath(new URL('./long_benchmark.py',import.meta.url)),'--wav',longSource,'--model',model.catalogId,'--exe',exe,'--out',longReport],{timeout:600000,maxBuffer:1024*1024});
+  console.log(longResult.stdout);
+  assert.deepEqual(await readFile(longSource),Buffer.from(longWav));
  }
  console.log('JWOO54_ACTUAL_DUAL_VOCAL_LAB source=managed-native-render modelCount=2 noAudioPublished=true');
 }
