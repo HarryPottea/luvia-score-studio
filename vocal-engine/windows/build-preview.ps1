@@ -31,8 +31,8 @@ try {
   Copy-Item $license "$stage\licenses\Node-LICENSE.txt"
   Copy-Item "$work\OpenUtau\LICENSE.txt" "$stage\licenses\OpenUtau-LICENSE.txt"
   Copy-Item "$root\src\vocal-core.js" "$stage\src\"
-  Copy-Item "$root\src\vocal-workflow.js","$root\src\vocal-analysis.js" "$stage\src\"
-  Copy-Item "$root\vocal-engine\analysis-service.mjs" "$stage\vocal-engine\"
+  Copy-Item "$root\src\vocal-workflow.js","$root\src\vocal-analysis.js","$root\src\vocal-tuning.js" "$stage\src\"
+  Copy-Item "$root\vocal-engine\analysis-service.mjs","$root\vocal-engine\tuning-service.mjs" "$stage\vocal-engine\"
   if ($env:JWOO_ANALYZER) {
     Copy-Item $env:JWOO_ANALYZER "$stage\engine\jwoo_world_analysis.exe"
     Copy-Item $env:JWOO_WORLD_LICENSE "$stage\licenses\WORLD-LICENSE.txt"
