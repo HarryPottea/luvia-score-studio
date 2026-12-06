@@ -92,5 +92,5 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  canvas.onclick=e=>{if(!mapping||tuningAvailable())return;const b=canvas.getBoundingClientRect(),s=Number(pan.value)+(e.clientX-b.left-48)/Math.max(1,b.width-56)*range().span;const n=mapping.notes.find(v=>s>=v.scoreStart&&s<v.scoreEnd);if(n){selected=n.index;note.value=String(selected);selectNote?.(selected);details();paint();}};
  tuning=mountTuningControls({host:box,canvas,request,available:tuningAvailable,locked,setLock,saveTuned,repaint:paint,geometry:()=>{if(!mapping||canvas.hidden)return null;const width=Math.max(280,canvas.clientWidth);return {width,left:48,right:width-8,top:22,bottom:238,minMidi,maxMidi,start:Number(pan.value),span:range().span};},onSelect:i=>{selected=i;note.value=String(i);selectNote?.(i);details();}});
  const ro=new ResizeObserver(()=>paint());ro.observe(canvas);
- reset();sync();return {sync,clear:reset};
+ reset();sync();return {sync,clear:reset,close:()=>tuning?.pause()};
 }
