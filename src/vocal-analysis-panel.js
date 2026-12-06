@@ -1,9 +1,10 @@
 import {validateAnalysis,mapAnalysisToScore,midiFromHz,scoreTimeMap} from './vocal-analysis.js';
 import {sha256} from './vocal-project.js';
+import {mountTuningControls} from './vocal-tuning-panel.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-export function mountAudioAnalysis({host,getResult,request,locked,available,selectNote}){
+export function mountAudioAnalysis({host,getResult,request,locked,available,selectNote,tuningAvailable=()=>false,setLock=()=>{},saveTuned=()=>{}}){
  const box=make('section');box.className='vw-analysis';box.dataset.analysisPanel='';
  const head=make('div');head.className='vw-analysis-head';
  const title=make('h3','TUNING / 실제 가창 분석'),run=make('button','음원 분석');run.type='button';run.dataset.analysisRun='';
@@ -16,14 +17,14 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  tools.append(zoom,pan,note);
  const canvas=make('canvas');canvas.dataset.analysisCanvas='';canvas.setAttribute('role','img');canvas.setAttribute('aria-label','악보 기준 음표, 관측 피치 곡선 및 실제 WAV 파형');canvas.hidden=true;
  const detail=make('p');detail.dataset.analysisDetail='';detail.className='vw-analysis-detail';
- const legend=make('p','녹색 곡선 = 실제 F0 · 점선 = 악보 음표 범위 · 하단 = 실제 PCM 파형. 무성음은 피치 곡선을 연결하지 않습니다. 음표 경계는 악보 구간 안의 유성음 관측값이며 정확한 음소 경계가 아닙니다.');legend.className='vw-analysis-legend';
+ const legend=make('p','녹색 = 원본 F0 · 갈색 = 튜닝 목표 · 파란색 = 실제 튜닝 출력 F0 · 점선 = 악보 범위 · 하단 = 원본 PCM 파형. 무성음은 피치 곡선을 연결하지 않습니다. 음표 경계는 악보 구간 안의 유성음 관측값이며 정확한 음소 경계가 아닙니다.');legend.className='vw-analysis-legend';
  box.append(head,status,tools,canvas,detail,legend);host.append(box);
- let ticket=0,source=null,analysis=null,mapping=null,time=null,pending=false,selected=0,minMidi=48,maxMidi=72;
- function reset(){ticket++;source=null;analysis=null;mapping=null;time=null;pending=false;selected=0;canvas.hidden=tools.hidden=true;detail.textContent='';box.dataset.analysisState='empty';status.textContent='보컬 WAV를 생성하면 실제 음원을 분석할 수 있습니다.';}
+ let ticket=0,source=null,analysis=null,mapping=null,time=null,pending=false,selected=0,minMidi=48,maxMidi=72,tuning=null;
+ function reset(){tuning?.clear();ticket++;source=null;analysis=null;mapping=null;time=null;pending=false;selected=0;canvas.hidden=tools.hidden=true;detail.textContent='';box.dataset.analysisState='empty';status.textContent='보컬 WAV를 생성하면 실제 음원을 분석할 수 있습니다.';}
  function sync(){
   const current=getResult();
   if(source&&source!==current)reset();
-  run.disabled=pending||locked()||!current||!available();
+  run.disabled=pending||locked()||!current||!available()||!!tuning?.hasEdits();tuning?.sync();
   if(!current&&!pending)status.textContent='보컬 WAV를 생성하면 실제 음원을 분석할 수 있습니다.';
   else if(current&&!available()&&!analysis&&!pending)status.textContent='실제 음원 분석을 지원하는 5.4 개발 엔진이 필요합니다.';
  }
@@ -61,6 +62,7 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   for(let px=0;px<Math.ceil(right-left);px++){const i0=Math.max(0,Math.floor((start+span*px/(right-left))*100)),i1=Math.min(analysis.frames.length,Math.max(i0+1,Math.ceil((start+span*(px+1)/(right-left))*100)));if(i1<=i0)continue;let low=1,high=-1;for(let i=i0;i<i1;i++){low=Math.min(low,analysis.frames[i][1]);high=Math.max(high,analysis.frames[i][2]);}c.beginPath();c.moveTo(left+px,waveMid-high*30);c.lineTo(left+px,waveMid-low*30);c.stroke();}
   const step=span<=1?.2:span<=4?1:span<=10?2:Math.max(5,Math.ceil(span/6/5)*5);c.fillStyle='#52665b';
   for(let s=Math.ceil(start/step)*step;s<=end+1e-8;s+=step){c.fillText(s.toFixed(step<1?1:0),clamp(x(s),left,right-20),12);}
+  tuning?.draw(c,{width:cssW,left,right,top,bottom,minMidi,maxMidi,span,start});
   box.dataset.analysisVoiced=String(analysis.frames.filter(r=>r[0]>0).length);box.dataset.analysisMapped=String(mapping.notes.length);
  }
  function show(a,plan){
@@ -68,10 +70,10 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   let lo=127,hi=0;for(const n of mapping.notes){lo=Math.min(lo,n.tone);hi=Math.max(hi,n.tone);}for(const r of a.frames){if(r[0]){const m=midiFromHz(r[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}}
   minMidi=Math.max(0,Math.floor(lo)-3);maxMidi=Math.min(127,Math.ceil(hi)+3);if(maxMidi-minMidi<12){minMidi=Math.max(0,minMidi-3);maxMidi=Math.min(127,maxMidi+3);}
   note.replaceChildren();for(const n of mapping.notes)note.add(new Option((n.index+1)+' · '+n.lyric+' / '+noteName(n.tone),String(n.index)));
-  selected=0;note.value='0';zoom.value='0';pan.value='0';tools.hidden=canvas.hidden=false;updatePan();details();paint();
+  selected=0;note.value='0';zoom.value='0';pan.value='0';tools.hidden=canvas.hidden=false;updatePan();details();tuning?.bind(source,a,mapping);paint();
  }
  run.onclick=async()=>{
-  const captured=getResult();if(!captured||locked()||pending||!available())return;
+  const captured=getResult();if(!captured||locked()||pending||!available()||tuning?.hasEdits())return;
   reset();source=captured;const stamp=++ticket;pending=true;box.dataset.analysisState='pending';status.textContent='WORLD로 실제 음원을 분석하는 중…';sync();
   try{
    const hash=await sha256(captured.bytes);
@@ -86,8 +88,9 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   finally{if(stamp===ticket){pending=false;sync();}}
  };
  zoom.onchange=()=>{updatePan();paint();};pan.oninput=paint;
- note.onchange=()=>{selected=Number(note.value);selectNote?.(selected);details();if(mapping){const n=mapping.notes[selected];pan.value=String(clamp(n.scoreStart-range().span/4,0,Number(pan.max)));paint();}};
- canvas.onclick=e=>{if(!mapping)return;const b=canvas.getBoundingClientRect(),s=Number(pan.value)+(e.clientX-b.left-48)/Math.max(1,b.width-56)*range().span;const n=mapping.notes.find(v=>s>=v.scoreStart&&s<v.scoreEnd);if(n){selected=n.index;note.value=String(selected);selectNote?.(selected);details();paint();}};
+ note.onchange=()=>{selected=Number(note.value);if(tuningAvailable())tuning?.select(selected);else selectNote?.(selected);details();if(mapping){const n=mapping.notes[selected];pan.value=String(clamp(n.scoreStart-range().span/4,0,Number(pan.max)));paint();}};
+ canvas.onclick=e=>{if(!mapping||tuningAvailable())return;const b=canvas.getBoundingClientRect(),s=Number(pan.value)+(e.clientX-b.left-48)/Math.max(1,b.width-56)*range().span;const n=mapping.notes.find(v=>s>=v.scoreStart&&s<v.scoreEnd);if(n){selected=n.index;note.value=String(selected);selectNote?.(selected);details();paint();}};
+ tuning=mountTuningControls({host:box,canvas,request,available:tuningAvailable,locked,setLock,saveTuned,repaint:paint,geometry:()=>{if(!mapping||canvas.hidden)return null;const width=Math.max(280,canvas.clientWidth);return {width,left:48,right:width-8,top:22,bottom:238,minMidi,maxMidi,start:Number(pan.value),span:range().span};},onSelect:i=>{selected=i;note.value=String(i);selectNote?.(i);details();}});
  const ro=new ResizeObserver(()=>paint());ro.observe(canvas);
  reset();sync();return {sync,clear:reset};
 }
