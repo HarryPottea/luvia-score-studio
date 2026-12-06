@@ -27,3 +27,19 @@ test('binary request metadata and original WAV bytes remain distinct',async()=>{
 test('unvoiced pitch fails safely but gain is permitted',()=>{
  const empty={...obs,frames:obs.frames.map(r=>[0,...r.slice(1)])};assert.throws(()=>buildControls(empty,plan,[{index:0,edit:{center:100}}]));assert.doesNotThrow(()=>buildControls(empty,plan,[{index:0,edit:{gain:-6}}]));
 });
+
+test('minority octave-size observations do not dominate the drift/modulation fit',()=>{
+ const noisy={...obs,frames:obs.frames.map(r=>[...r])};noisy.frames[100][0]*=2;noisy.frames[110][0]/=2;
+ const before=JSON.stringify(noisy),edit=[{index:0,edit:{modulation:0,drift:0,gain:-6}}],result=buildControls(noisy,plan,edit);
+ assert.equal(result.windows[0].excludedVoiced,2);
+ for(const i of [100,110]){assert.equal(result.controls[i*5],0);assert.equal(result.controls[i*5+3],0);assert.equal(result.controls[i*5+4],1);}
+ const target=noisy.frames.slice(52,148).flatMap((r,j)=>[100,110].includes(j+52)?[]:[1200*Math.log2(r[0]/261.625565)+result.controls[(j+52)*5]]);
+ assert.ok(Math.max(...target)-Math.min(...target)<.001);
+ assert.ok(result.controls.every(Number.isFinite));assert.equal(JSON.stringify(noisy),before);
+});
+test('ambiguous pitch clusters fail closed and the +/-600 cent guard remains',()=>{
+ const split={...obs,frames:obs.frames.map((r,i)=>i>=100&&i<150?[r[0]*2,...r.slice(1)]:[...r])};
+ assert.throws(()=>buildControls(split,plan,[{index:0,edit:{modulation:0,drift:0}}]),/유성음/);
+ assert.doesNotThrow(()=>buildControls(split,plan,[{index:0,edit:{gain:-6}}]));
+ assert.throws(()=>buildControls(obs,plan,[{index:0,edit:{center:300,curve:[[0,300],[1,300]],modulation:200,drift:200}}]),/600/);
+});
