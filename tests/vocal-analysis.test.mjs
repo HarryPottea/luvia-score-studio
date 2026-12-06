@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ANALYSIS_VERSION,validateAnalysis,scoreTimeMap,mapAnalysisToScore} from '../src/vocal-analysis.js';
+const hash='a'.repeat(64);
+const plan={duration:1920,tempos:[{position:0,bpm:120},{position:960,bpm:60}],notes:[{position:0,duration:480,tone:60,lyric:'가'},{position:960,duration:480,tone:62,lyric:'나'},{position:1440,duration:480,tone:64,lyric:'다'}]};
+const a={version:ANALYSIS_VERSION,sourceSha256:hash,rate:16000,samples:48000,hopMs:10,frames:Array.from({length:300},(_,i)=>[i<50?261.625565:i>=100&&i<145?293.664768:0,-.2,.2,.1])};
+test('tempo piecewise conversion roundtrip at tempo boundaries',()=>{const m=scoreTimeMap(plan);assert.equal(m.tickToSeconds(960),1);assert.equal(m.tickToSeconds(1440),2);assert.equal(m.tickToSeconds(1920),3);for(let i=0;i<1920;i+=17)assert.ok(Math.abs(m.secondsToTick(m.tickToSeconds(i))-i)<1e-8);});
+test('observed F0 maps to score windows without inventing missing pitch',()=>{const r=mapAnalysisToScore(a,plan);assert.equal(r.notes.length,3);assert.ok(Math.abs(r.notes[0].deviationCents)<.01);assert.equal(r.notes[0].voicedStart,0);assert.equal(r.notes[0].voicedEnd,.5);assert.equal(r.notes[0].quality,'observed');assert.equal(r.notes[1].quality,'uncertain');assert.equal(r.notes[1].voicedEnd,1.45);assert.equal(r.notes[2].centerCents,null);assert.equal(r.notes[2].quality,'unvoiced');assert.equal(r.duration,3);});
+test('invalid frame shape, identity, pitch range, RMS and rate fail closed',()=>{for(const b of [{...a,sourceSha256:'bad'},{...a,samples:1},{...a,rate:8000},{...a,frames:[[440,0,0,1],...a.frames.slice(1)]},{...a,frames:[[1200,-.2,.2,.1],...a.frames.slice(1)]},{...a,frames:[[440,0,NaN,0],...a.frames.slice(1)]}])assert.throws(()=>validateAnalysis(b));});
+test('analysis independent of score transposition, source unchanged',()=>{const before=JSON.stringify(a),p={...plan,notes:plan.notes.map(n=>({...n,tone:n.tone+12}))};assert.ok(Math.abs(mapAnalysisToScore(a,p).notes[0].deviationCents+1200)<.01);assert.equal(JSON.stringify(a),before);});
