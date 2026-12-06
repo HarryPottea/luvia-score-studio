@@ -31,6 +31,12 @@ try {
   Copy-Item $license "$stage\licenses\Node-LICENSE.txt"
   Copy-Item "$work\OpenUtau\LICENSE.txt" "$stage\licenses\OpenUtau-LICENSE.txt"
   Copy-Item "$root\src\vocal-core.js" "$stage\src\"
+  Copy-Item "$root\src\vocal-workflow.js","$root\src\vocal-analysis.js" "$stage\src\"
+  Copy-Item "$root\vocal-engine\analysis-service.mjs" "$stage\vocal-engine\"
+  if ($env:JWOO_ANALYZER) {
+    Copy-Item $env:JWOO_ANALYZER "$stage\engine\jwoo_world_analysis.exe"
+    Copy-Item $env:JWOO_WORLD_LICENSE "$stage\licenses\WORLD-LICENSE.txt"
+  }
   Copy-Item "$root\vocal-engine\server.mjs","$root\vocal-engine\wav-gate.mjs","$root\vocal-engine\install-manager.mjs","$root\vocal-engine\voice-catalog.mjs","$root\vocal-engine\desktop-entry.mjs","$root\vocal-engine\session-store.mjs","$root\vocal-engine\engine-updater.mjs","$root\vocal-engine\update-policy.mjs","$root\vocal-engine\desktop-bootstrap.mjs","$root\vocal-engine\stage5-installed-e2e.mjs","$root\vocal-engine\review-site.mjs" "$stage\vocal-engine\"
   if ($env:JWOO_STAGE7_RELEASE -eq '1') { if (!(Test-Path "$root\dist\index.html")) { throw 'Review site missing' }; Copy-Item "$root\dist" "$stage\vocal-engine\review-site" -Recurse }
   & "$stage\runtime\node.exe" --check "$stage\vocal-engine\wav-gate.mjs"; Check
