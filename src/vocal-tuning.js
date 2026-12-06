@@ -45,9 +45,10 @@ export function buildControls(analysis,plan,edits){
   if(dsp&&voiced.length<5)throw Error('유성음이 부족한 음표는 피치·포먼트 튜닝을 할 수 없습니다.');
   const meanT=voiced.reduce((s,v)=>s+v.i,0)/Math.max(1,voiced.length),meanC=voiced.reduce((s,v)=>s+v.c,0)/Math.max(1,voiced.length);
   const denom=voiced.reduce((s,v)=>s+(v.i-meanT)**2,0),slope=denom?voiced.reduce((s,v)=>s+(v.i-meanT)*(v.c-meanC),0)/denom:0;
+  if(hi-lo<3)throw Error('튜닝에 필요한 최소 분석 프레임이 부족합니다.');
   const fade=Math.min(e.transition/1000,(end-start)/2);
   for(let i=lo;i<hi;i++){
-   const t=i/100,u=clamp((t-start)/(end-start),0,1),env=clamp(Math.min(t-start,end-t)/fade,0,1);
+   const t=i/100,u=clamp((t-start)/(end-start),0,1),env=clamp(Math.min(t-start,end-t,(i-lo)/100,(hi-1-i)/100)/fade,0,1);
    let shift=e.center+curveValue(e.curve,u);
    if(analysis.frames[i][0]){const c=100*midiFromHz(analysis.frames[i][0]),trend=slope*(i-meanT),residual=c-meanC-trend;shift+=(e.drift/100-1)*trend+(e.modulation/100-1)*residual;}
    if(!Number.isFinite(shift)||Math.abs(shift)>600)throw Error('피치 변화가 안전 범위 ±600 cents를 초과합니다.');
