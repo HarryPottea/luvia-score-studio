@@ -52,6 +52,16 @@ jobs:
           JWOO_STAGE1_REAL_INSTALL: '1'
           JWOO_STAGE3_VOICE_LIFECYCLE: '1'
           JWOO_STAGE54_TUNING_LAB: '1'
+      - name: Package local audition utility (no audio or model assets)
+        shell: bash
+        run: |
+          python -c "import os,pathlib,shutil; p=pathlib.Path('tuning54-listen-tool'); p.mkdir(); root=pathlib.Path('research/tuning-stage1'); exe=pathlib.Path(os.environ['JWOO_TUNING_STRETCH']); shutil.copy2(exe,p/exe.name); [shutil.copy2(root/n,p/n) for n in ['listen_pack.py','benchmark.py','LISTEN-KO.md']]; deps=pathlib.Path('build-tuning54/_deps'); [shutil.copy2(deps/(n+'-src')/'LICENSE.txt',p/(n+'-LICENSE.txt')) for n in ['signalsmith-stretch','signalsmith-linear']]; assert not list(p.rglob('*.wav'))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuning54-listen-tool-${{ matrix.os }}
+          path: tuning54-listen-tool/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
