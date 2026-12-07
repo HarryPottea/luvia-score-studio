@@ -15,11 +15,14 @@ on:
       - 'desktop/**'
       - 'tests/vocal-desktop-policy.test.mjs'
       - 'tests/vocal-desktop-electron.mjs'
+      - 'src/vocal-korean-pronunciation.js'
+      - 'src/vocal-note-editor.js'
+      - 'tests/vocal-korean-pronunciation.test.mjs'
 permissions:
   contents: read
 concurrency:
   group: jwoo-desktop-light-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   transport:
     runs-on: ubuntu-24.04
@@ -35,7 +38,7 @@ jobs:
       - run: node --check desktop/main.cjs
       - run: node --check desktop/preload.cjs
       - run: node --check desktop/policy.cjs
-      - run: node --test tests/vocal-desktop-transport.test.mjs tests/vocal-desktop-policy.test.mjs
+      - run: node --test tests/vocal-desktop-transport.test.mjs tests/vocal-desktop-policy.test.mjs tests/vocal-korean-pronunciation.test.mjs
       - run: npm ci
       - run: npm run build
       - run: npm install --no-save --package-lock=false playwright@1.56.0
