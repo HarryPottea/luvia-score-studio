@@ -31,3 +31,13 @@ export function noteAuditionWindow(note,segments,rate,duration){
  if(start<0||stop>duration+1e-6||stop-start<.05||stop-start>30)return null;
  return {start,end:Math.min(duration,stop)};
 }
+
+// Reuse decoded PCM across seeks, but cap the extra full-song float buffer.
+// Very large songs retain a bounded-by-source window rather than a second full copy.
+export function studioBufferWindow({frames,rate,start,end,shared,maxBytes=64*1024*1024}){
+ if(!Number.isSafeInteger(frames)||frames<=0||!Number.isFinite(rate)||rate<=0||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>frames/rate+1e-6)throw Error('PCM 재생 범위 오류');
+ const a=Math.min(frames,Math.round(start*rate)),b=Math.min(frames,Math.round(end*rate));
+ if(b<=a)throw Error('빈 PCM 재생 구간');
+ const whole=!!shared&&frames*4<=maxBytes;
+ return {first:whole?0:a,last:whole?frames:b,offset:a/rate-(whole?0:a/rate),duration:(b-a)/rate,whole};
+}
