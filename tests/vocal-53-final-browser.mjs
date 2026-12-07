@@ -20,7 +20,7 @@ try{
  await page.route(local+'/**',async route=>{
   const req=route.request(),p=new URL(req.url()).pathname;
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
-  if(p==='/health')return route.fulfill({json:{engine:'jwoo-vocal',version:1,pairing:true,releaseVersion:'5.3'},headers:cors});
+  if(p==='/health')return route.fulfill({json:{engine:'jwoo-vocal',version:1,pairing:true,releaseVersion:'5.4'},headers:cors});
   assert.equal(req.headers().authorization,'Bearer '+'x'.repeat(32));
   if(p==='/voices')return route.fulfill({json:{voices},headers:cors});
   if(p==='/render'){const data=req.postDataJSON();requests.push(data);const frames=Math.round(secondsAt(data.plan,data.plan.duration)*8000);const wav=encodePcm16({rate:8000,channels:1,frames,sample:f=>f>=4000&&f<8000?.125:0});return route.fulfill({status:200,contentType:'audio/wav',body:Buffer.from(wav),headers:cors});}
@@ -29,7 +29,7 @@ try{
  const dialog=page.locator('.jwoo-vocal-dialog'),roll=dialog.locator('.vw-roll-view'),editor=dialog.locator('.vocal-note-editor').first(),project=dialog.locator('.vocal-project-panel');
  async function open(){await page.locator('#file-input').setInputFiles({name:'device.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));await page.locator('.jwoo-vocal-launch').click();await dialog.getByText('고급 · 수동 연결',{exact:true}).click();await dialog.locator('[data-token]').fill('x'.repeat(32));await dialog.locator('[data-connect]').click();await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 2종'));}
  async function render(){const before=requests.length;await dialog.locator('[data-render]').click();await dialog.locator('[data-download]').waitFor({state:'visible'});assert.equal(requests.length,before+1);return requests.at(-1);}
- await page.goto(origin,{waitUntil:'domcontentloaded'});assert.match(await page.title(),/J-WOO 5\.3/);await open();
+ await page.goto(origin,{waitUntil:'domcontentloaded'});assert.match(await page.title(),/J-WOO 5\.4$/);await open();
  await dialog.locator('[data-gender]').selectOption('여성');assert.equal(await dialog.locator('[data-register]').inputValue(),'auto');
  const female=await render();assert.equal(female.plan.notes[0].tone,64);
  await dialog.locator('[data-gender]').selectOption('남성');const male=await render();assert.equal(male.plan.notes[0].tone,52);
