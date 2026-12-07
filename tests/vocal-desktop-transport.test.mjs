@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {studioPlaybackWindow,studioClockPosition,noteAuditionWindow} from '../src/vocal-desktop-transport.js';
+import {studioPlaybackWindow,studioClockPosition,noteAuditionWindow,studioBufferWindow} from '../src/vocal-desktop-transport.js';
 test('full song playback ignores legacy 10-second preview limit',()=>{
  assert.deepEqual(studioPlaybackWindow({duration:120,cursor:79}),{from:79,start:0,end:120,loop:false});
 });
@@ -50,4 +50,14 @@ test('note preview rejects tiny, invalid or out of bounds regions',()=>{
  assert.throws(()=>studioPlaybackWindow({duration:5,cursor:1,audition:true,start:4,end:6}));
  assert.equal(noteAuditionWindow({scoreStart:1,scoreEnd:2},[],1000,8),null);
  assert.equal(noteAuditionWindow({scoreStart:1,scoreEnd:2},[{start:1000,end:2000,at:7900,length:1000}],1000,8),null);
+});
+
+test('shared playback uses one bounded full-source buffer across different cursor positions',()=>{
+ assert.deepEqual(studioBufferWindow({frames:480000,rate:48000,start:2,end:10,shared:true}),{first:0,last:480000,offset:2,duration:8,whole:true});
+ assert.deepEqual(studioBufferWindow({frames:480000,rate:48000,start:7,end:9,shared:true}),{first:0,last:480000,offset:7,duration:2,whole:true});
+});
+test('large and legacy preview buffers remain clipped to requested PCM frames',()=>{
+ assert.deepEqual(studioBufferWindow({frames:48000000,rate:48000,start:2,end:3,shared:true}),{first:96000,last:144000,offset:0,duration:1,whole:false});
+ assert.deepEqual(studioBufferWindow({frames:480000,rate:48000,start:2,end:3,shared:false}),{first:96000,last:144000,offset:0,duration:1,whole:false});
+ assert.throws(()=>studioBufferWindow({frames:48000,rate:48000,start:0,end:2,shared:true}));
 });
