@@ -1,0 +1,30 @@
+name: J-WOO Desktop lightweight development checks
+on:
+  push:
+    branches: [feature/jwoo-studio-desktop-20261207]
+    paths:
+      - '.github/workflows/jwoo-desktop-light.yml'
+      - 'src/vocal-desktop-transport.js'
+      - 'src/vocal-analysis-panel.js'
+      - 'src/vocal-timing-panel.js'
+      - 'tests/vocal-desktop-transport.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-desktop-light-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node --check src/vocal-desktop-transport.js
+      - run: node --check src/vocal-analysis-panel.js
+      - run: node --check src/vocal-timing-panel.js
+      - run: node --test tests/vocal-desktop-transport.test.mjs
+      - run: npm ci
+      - run: npm run build
