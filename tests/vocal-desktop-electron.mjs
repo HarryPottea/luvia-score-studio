@@ -1,4 +1,4 @@
-// Actual Electron shell on Windows hosted CI; disposable synthetic bridge,
+// Actual Electron shell on Windows/macOS hosted CI; disposable synthetic bridge,
 // not a native singing/model or physical-device acceptance test.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -6,28 +6,31 @@ import {pathToFileURL} from 'node:url';
 import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm,realpath,cp} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {homedir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {_electron as electron} from 'playwright';
 import {assembleWindowsStudio} from '../desktop/package-windows.mjs';
+import {assembleMacStudio} from '../desktop/package-mac.mjs';
 const packaged=process.argv.length===3&&process.argv[2]==='--packaged-synthetic';
 if(process.argv.length!==2&&!packaged)throw Error('Unexpected test argument');
-if(process.platform!=='win32'||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted')throw Error('Hosted Windows CI only');
+const win=process.platform==='win32',mac=process.platform==='darwin';
+if((!win&&!mac)||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted')throw Error('Hosted Windows/macOS CI only');
 const root=await mkdtemp(path.join(await realpath(process.env.RUNNER_TEMP),'jwoo-electron-'));
-const payload=path.join(root,'payload'),profile=path.join(root,'local','J-WOO Vocal Engine 5.1'),repo=process.cwd();
+const payload=path.join(root,'payload'),profile=win?path.join(root,'local','J-WOO Vocal Engine 5.1'):path.join(homedir(),'Library','Application Support','J-WOO Vocal Engine 5.1'),repo=process.cwd();
 const key=randomBytes(32).toString('hex'),proof=path.join(root,'proof.json'),savePath=path.join(root,'guide.wav'),wavPath=path.join(root,'fixture.wav');
-let application,ownedProcess=null,phase='fixture',passed=false;
+let application,ownedProcess=null,phase='fixture',passed=false,ownedProfile=false;
 const mark=p=>{phase=p;console.log('DESKTOP_ELECTRON_PHASE '+p);};
 function terminateTestProcess(){
  const p=ownedProcess;
  if(p&&Number.isSafeInteger(p.pid)&&p.pid>0&&p.exitCode===null&&p.signalCode===null){
   // Kill only the process tree created by this isolated hosted CI test.
-  try{execFileSync('taskkill.exe',['/PID',String(p.pid),'/T','/F'],{stdio:'ignore',timeout:5000,windowsHide:true});}catch{}
+  try{if(win)execFileSync('taskkill.exe',['/PID',String(p.pid),'/T','/F'],{stdio:'ignore',timeout:5000,windowsHide:true});else p.kill('SIGKILL');}catch{}
  }
 }
 const limit=setTimeout(()=>{console.error('DESKTOP_ELECTRON_DEADLINE phase='+phase);terminateTestProcess();process.exit(1);},180000);limit.unref();
 try{
- await mkdir(profile,{recursive:true});await mkdir(path.join(payload,'runtime'),{recursive:true});await mkdir(path.join(payload,'vocal-engine'),{recursive:true});
- await writeFile(path.join(profile,'bridge.key'),key,{flag:'wx'});await copyFile(process.execPath,path.join(payload,'runtime','node.exe'));
+ await mkdir(path.dirname(profile),{recursive:true});await mkdir(profile);ownedProfile=true;await mkdir(path.join(payload,'runtime'),{recursive:true});await mkdir(path.join(payload,'vocal-engine'),{recursive:true});
+ await writeFile(path.join(profile,'bridge.key'),key,{flag:'wx'});await copyFile(process.execPath,path.join(payload,'runtime',win?'node.exe':'node'));
  const urls=Object.fromEntries(['vocal-engine/review-site.mjs','src/vocal-workflow.js','src/vocal-core.js','src/vocal-analysis.js'].map(p=>[p,pathToFileURL(path.join(repo,p)).href]));
  await writeFile(path.join(payload,'vocal-engine','desktop-bootstrap.mjs'),[
   "import http from 'node:http';",
@@ -60,19 +63,20 @@ try{
  ].join('\n'));
  await cp(path.join(repo,'dist'),path.join(payload,'vocal-engine','review-site'),{recursive:true});
  const electronDist=path.join(repo,'desktop','node_modules','electron','dist');
- let executable=path.join(electronDist,'electron.exe');
+ let executable=win?path.join(electronDist,'electron.exe'):path.join(electronDist,'Electron.app','Contents','MacOS','Electron');
  if(packaged){
   mark('assemble-synthetic-package');
   // Deliberately synthetic placeholder native payload, never uploaded/distributed.
   for(const dir of ['engine','src','licenses'])await mkdir(path.join(payload,dir));
-  for(const name of ['engine/JwooRender.exe','engine/jwoo_world_analysis.exe','src/vocal-core.js','src/vocal-workflow.js','src/vocal-analysis.js','src/vocal-tuning.js','src/vocal-timing.js','vocal-engine/desktop-entry.mjs','vocal-engine/server.mjs','licenses/Node-LICENSE.txt','licenses/OpenUtau-LICENSE.txt'])await writeFile(path.join(payload,name),'SYNTHETIC TEST FIXTURE ONLY\n');
+  for(const name of [win?'engine/JwooRender.exe':'engine/JwooRender',win?'engine/jwoo_world_analysis.exe':'engine/jwoo_world_analysis','src/vocal-core.js','src/vocal-workflow.js','src/vocal-analysis.js','src/vocal-tuning.js','src/vocal-timing.js','vocal-engine/desktop-entry.mjs','vocal-engine/server.mjs','licenses/Node-LICENSE.txt','licenses/OpenUtau-LICENSE.txt'])await writeFile(path.join(payload,name),'SYNTHETIC TEST FIXTURE ONLY\n');
   await writeFile(path.join(payload,'package.json'),'{"type":"module","private":true}');
-  const assembled=await assembleWindowsStudio({stage:payload,electronDist,out:path.join(root,'studio')});
+  const assembled=await (win?assembleWindowsStudio:assembleMacStudio)({stage:payload,electronDist,out:path.join(root,win?'studio':'J-WOO Studio.app')});
   executable=assembled.executable;
-  const manifest=JSON.parse(await readFile(path.join(root,'studio','J-WOO-PACKAGE-MANIFEST.json'),'utf8'));
-  assert.equal(manifest.nativeAcceptance,false);assert.equal(manifest.signature,'unsigned');assert.equal(manifest.files.length,assembled.files);
-  assert.ok(manifest.files.some(f=>f.path==='resources/JwooPayload/vocal-engine/review-site/index.html'));
-  await assert.rejects(()=>assembleWindowsStudio({stage:payload,electronDist,out:path.join(root,'studio')}));
+  const manifest=JSON.parse(await readFile(path.join(root,win?'studio':'J-WOO Studio.app/Contents/Resources','J-WOO-PACKAGE-MANIFEST.json'),'utf8'));
+  assert.equal(manifest.nativeAcceptance,false);assert.equal(manifest.signature,win?'unsigned':'adhoc');
+  const files=win?manifest.files:manifest.payloadFiles;assert.equal(files.length,assembled.files);
+  assert.ok(files.some(f=>f.path===(win?'resources/JwooPayload/':'')+'vocal-engine/review-site/index.html'));
+  await assert.rejects(()=>(win?assembleWindowsStudio:assembleMacStudio)({stage:payload,electronDist,out:path.join(root,win?'studio':'J-WOO Studio.app')}));
  }
  mark('launch');
  application=await electron.launch({executablePath:executable,args:[...(packaged?[]:[path.join(repo,'desktop')]),'--user-data-dir='+path.join(root,'userdata')],env:{...process.env,LOCALAPPDATA:path.join(root,'local'),JWOO_DESKTOP_DEV_PAYLOAD:payload},timeout:90000});
@@ -131,5 +135,6 @@ try{
   await Promise.race([application.close().catch(()=>{}),sleep(5000)]);terminateTestProcess();
  }
  clearTimeout(limit);
+ if(mac&&ownedProfile)await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:500});
  await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:500});
 }
