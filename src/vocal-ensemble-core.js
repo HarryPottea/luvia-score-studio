@@ -65,7 +65,7 @@ export async function renderEnsemble(rows,{cache,render,shouldStop=()=>false,isC
  guard();return output;
 }
 function sampleAt(v,frame,c){const p=frame*v.rate/RATE,i=Math.floor(p),f=p-i;return v.sample(i,c)*(1-f)+v.sample(i+1,c)*f;}
-export function ensembleAudio(rows,{exportStems=false,backing=null}={}){
+export function ensembleAudio(rows,{exportStems=false,backing=null,exportBacking=false}={}){
  if(!Array.isArray(rows)||!rows.length||rows.length>MAX_TRACKS)fail('트랙 수 오류');
  const t=timelineFor(rows[0].plan),clock=JSON.stringify(t);let raw=0;
  const clips=rows.map(r=>{
@@ -76,22 +76,23 @@ export function ensembleAudio(rows,{exportStems=false,backing=null}={}){
  const offsetFrames=exportStems?Math.round(t.offsetSeconds*RATE):0;
  const clipFrames=Math.max(Math.round(t.clipSeconds*RATE),...clips.map(r=>Math.round(r.pcm.seconds*RATE)));
  const frames=exportStems?Math.max(Math.round(t.totalSeconds*RATE),offsetFrames+clipFrames):clipFrames;
- const size=44+frames*4+ (exportStems?clips.reduce((s,r)=>s+44+frames*r.pcm.channels*2,0):0);
+ const size=44+frames*4+ (exportStems?clips.reduce((s,r)=>s+44+frames*r.pcm.channels*2,0):0)+(exportStems&&exportBacking&&backing?44+frames*4:0);
  if(size>MAX_BYTES)fail('출력 패키지 256 MiB 한도 · 짧은 구간을 선택하세요.');
  const solo=clips.some(r=>r.solo&&!r.mute),active=clips.filter(r=>!r.mute&&(!solo||r.solo));
  const gains=active.map(r=>[r.gain*Math.cos((r.pan+1)*Math.PI/4)*Math.SQRT2,r.gain*Math.sin((r.pan+1)*Math.PI/4)*Math.SQRT2]);
- let b=null;if(backing&&!exportStems){if(!finite(backing.offset,-600,600)||!finite(backing.gain,0,1)||!finite(backing.vocalGain,0,1))fail('반주 설정 오류');b=readPcmWav(backing.bytes);}
+ let b=null;if(backing&&(!exportStems||exportBacking)){if(!finite(backing.offset,-600,600)||!finite(backing.gain,0,1)||!finite(backing.vocalGain,0,1))fail('반주 설정 오류');b=readPcmWav(backing.bytes);}
  const source=(f,c)=>{
-  const i=f-offsetFrames;if(i<0||i>=clipFrames)return 0;
-  let sum=0;for(let k=0;k<active.length;k++)sum+=sampleAt(active[k].pcm,i,c)*gains[k][c];
+  const i=f-offsetFrames;
+  let sum=0;if(i>=0&&i<clipFrames)for(let k=0;k<active.length;k++)sum+=sampleAt(active[k].pcm,i,c)*gains[k][c];
   if(b){const p=(t.offsetSeconds-backing.offset)*RATE+i;sum=sum*backing.vocalGain+backing.gain*sampleAt(b,p,c);}
   return sum;
  };
- let peak=1;for(let f=0;f<clipFrames;f++)for(let c=0;c<2;c++)peak=Math.max(peak,Math.abs(source(f+offsetFrames,c)));
+ let peak=1;for(let f=0;f<frames;f++)for(let c=0;c<2;c++)peak=Math.max(peak,Math.abs(source(f,c)));
  const mix=encodePcm16({rate:RATE,channels:2,frames,sample:(f,c)=>source(f,c)/peak});
  const stems=exportStems?clips.map(r=>({id:r.id,wav:encodePcm16({rate:RATE,channels:r.pcm.channels,frames,sample:(f,c)=>f<offsetFrames?0:sampleAt(r.pcm,f-offsetFrames,c)}),channels:r.pcm.channels})):[],midi=exportStems?tempoMidi(rows[0].plan):null;
- return {mix,stems,midi,frames,rate:RATE,offsetFrames,peakReduction:1/peak,timeline:t,activeIds:active.map(r=>r.id)};
+ const backingStem=exportStems&&b?encodePcm16({rate:RATE,channels:2,frames,sample:(f,c)=>sampleAt(b,f-backing.offset*RATE,c)}):null;
+ return {mix,stems,midi,frames,rate:RATE,offsetFrames,peakReduction:1/peak,timeline:t,activeIds:active.map(r=>r.id),...(backingStem?{backingStem,backingOffset:backing.offset,backingGain:backing.gain,vocalGain:backing.vocalGain}:{})};
 }
 export function ensembleManifest(rows,audio){
- return {schema:'jwoo-ensemble-v1',timeline:{...audio.timeline,ppq:480,startMeasure:rows[0].plan.startMeasure,endMeasure:rows[0].plan.startMeasure+rows[0].plan.measures.length-1},audio:{sampleRate:audio.rate,frames:audio.frames,offsetFrames:audio.offsetFrames,bitDepth:16,origin:'score-start',mix:'00-Ensemble-mix.wav',peakReduction:audio.peakReduction,activeIds:audio.activeIds},tracks:rows.map((r,i)=>({id:r.id,name:r.name,lane:r.lane,modelId:r.model.id,credit:r.model.credit,termsUrl:r.model.termsUrl,...(r.model.usageScope?{usageScope:r.model.usageScope}:{}),style:r.style,noteEdits:r.plan.notes.flatMap((n,index)=>n.edit?[{index,sourceLyric:n.lyric,edit:n.edit}]:[]),gain:r.gain,pan:r.pan,mute:r.mute,solo:r.solo,stem:'stems/'+String(i+1).padStart(2,'0')+'-Vocal.wav',channels:audio.stems[i].channels})),notes:['Dry stems exclude pan, gain, mute and solo; mix reflects mixer settings.','All stems and mix start at score origin and have the same sample rate and frame count.','Backing is local preview only and not exported. No audition or Logic device verification.']};
+ return {schema:'jwoo-ensemble-v1',timeline:{...audio.timeline,ppq:480,startMeasure:rows[0].plan.startMeasure,endMeasure:rows[0].plan.startMeasure+rows[0].plan.measures.length-1},audio:{sampleRate:audio.rate,frames:audio.frames,offsetFrames:audio.offsetFrames,bitDepth:16,origin:'score-start',mix:'00-Ensemble-mix.wav',peakReduction:audio.peakReduction,activeIds:audio.activeIds,...(audio.backingStem?{backing:{file:'stems/00-Backing.wav',offsetSeconds:audio.backingOffset,gain:audio.backingGain,vocalGain:audio.vocalGain}}:{})},tracks:rows.map((r,i)=>({id:r.id,name:r.name,lane:r.lane,modelId:r.model.id,credit:r.model.credit,termsUrl:r.model.termsUrl,...(r.model.usageScope?{usageScope:r.model.usageScope}:{}),style:r.style,noteEdits:r.plan.notes.flatMap((n,index)=>n.edit?[{index,sourceLyric:n.lyric,edit:n.edit}]:[]),gain:r.gain,pan:r.pan,mute:r.mute,solo:r.solo,stem:'stems/'+String(i+1).padStart(2,'0')+'-Vocal.wav',channels:audio.stems[i].channels})),notes:['Dry stems exclude pan, gain, mute and solo; mix reflects mixer settings.','All stems and mix start at score origin and have the same sample rate and frame count.',audio.backingStem?'Confirmed backing dry stem and mix use the same score origin. No audition or Logic device verification.':'Backing is not exported. No audition or Logic device verification.']};
 }
