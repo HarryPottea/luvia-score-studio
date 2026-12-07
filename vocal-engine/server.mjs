@@ -2,6 +2,7 @@
 // Never serves models, local files or arbitrary proxy paths.
 import http from 'node:http';
 import {createAnalysisService,readAnalysisBody} from './analysis-service.mjs';
+import {readTuneBody,tuneWav} from './tuning-service.mjs';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {createInstallManager,InstallError} from './install-manager.mjs';
 import {createSessionStore} from './session-store.mjs';
@@ -78,7 +79,7 @@ const server=http.createServer(async(req,res)=>{
  if(closing){json(503,{error:'Engine stopping'});return;}
  res.setHeader('Access-Control-Allow-Origin',req.headers.origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;}
- if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId,releaseVersion:'5.3',reviewSite:!!reviewOrigin,audioAnalysis:!!analysisService});return;}
+ if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId,releaseVersion:'5.3',reviewSite:!!reviewOrigin,audioAnalysis:!!analysisService,audioTuning:!!analysisService});return;}
  if(req.method==='POST'&&req.url==='/pair'&&pairing){
   if(pairBusy||Date.now()-lastPair<15000){json(429,{error:'Pairing busy'});return;}
   pairBusy=true;lastPair=Date.now();
@@ -109,6 +110,18 @@ const server=http.createServer(async(req,res)=>{
   }
  }
  if(req.method==='GET'&&req.url==='/voices'){json(200,{voices:await voices(true)});return;}
+ if(req.method==='POST'&&req.url==='/tune'){
+  if(!analysisService){json(503,{error:'TUNER_UNAVAILABLE'});return;}
+  if(rendering||analyzing||installer?.busy()){json(409,{error:'ENGINE_BUSY'});return;}
+  if(!/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'TUNING_BODY_REQUIRED'});return;}
+  analyzing=true;
+  try{
+   const input=await readTuneBody(req);if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
+   const wav=await tuneWav(process.env.JWOO_ANALYZER,analysisService,input);
+   if(!auth(req.headers.authorization)){analysisService.clear();json(401,{error:'Unauthorized'});return;}
+   res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);
+  }finally{analyzing=false;}return;
+ }
  if(req.method==='POST'&&req.url==='/analyze'){
   if(!analysisService){json(503,{error:'ANALYZER_UNAVAILABLE'});return;}
   if(rendering||analyzing||installer?.busy()){json(409,{error:'ENGINE_BUSY'});return;}

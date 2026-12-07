@@ -50,8 +50,8 @@ cp "$WORK/OpenUtau/LICENSE.txt" "$STAGE/licenses/OpenUtau-LICENSE.txt"
 # Preserve native dependency license/notice files available from restored packages.
 find "$HOME/.nuget/packages" -type f \( -iname 'license*' -o -iname 'notice*' \) -size -2M -print0 | while IFS= read -r -d '' f; do rel="${f#"$HOME/.nuget/packages/"}"; mkdir -p "$STAGE/licenses/nuget/$(dirname "$rel")"; cp "$f" "$STAGE/licenses/nuget/$rel"; done
 cp "$ROOT/src/vocal-core.js" "$STAGE/src/"
-cp "$ROOT/src/vocal-workflow.js" "$ROOT/src/vocal-analysis.js" "$STAGE/src/"
-cp "$ROOT/vocal-engine/analysis-service.mjs" "$STAGE/vocal-engine/"
+cp "$ROOT/src/vocal-workflow.js" "$ROOT/src/vocal-analysis.js" "$ROOT/src/vocal-tuning.js" "$STAGE/src/"
+cp "$ROOT/vocal-engine/analysis-service.mjs" "$ROOT/vocal-engine/tuning-service.mjs" "$STAGE/vocal-engine/"
 if [[ -n "${JWOO_ANALYZER:-}" ]]; then
   cp "$JWOO_ANALYZER" "$STAGE/engine/jwoo_world_analysis"
   chmod +x "$STAGE/engine/jwoo_world_analysis"

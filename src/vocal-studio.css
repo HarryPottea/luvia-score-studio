@@ -181,3 +181,18 @@
 .vw-analysis-detail{font-size:13px;font-weight:600;line-height:1.5}
 .vw-analysis-legend{font-size:12px;color:#52665b;line-height:1.6}
 .vw-analysis[data-analysis-state=error] [data-analysis-status]{color:#a43a26}
+
+/* Actual audio-domain tuning; distinct from synthesis input editor. */
+.vw-tuning{border-top:1px solid #ccd8cb;margin-top:14px;padding-top:14px;min-width:0}
+.vw-tuning[hidden]{display:none!important}
+.vw-tuning-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:9px}
+.vw-tuning-tools button[aria-pressed=true]{background:#355e46;color:#fff}
+.vw-tuning-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));gap:8px;margin-top:10px}
+.vw-tuning-fields label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;font-size:12px}
+.vw-tuning-fields input{width:100%;min-width:0;accent-color:#557d58}
+.vw-tuning-fields output{font-variant-numeric:tabular-nums;font-size:11px}
+.vw-tuning audio{width:100%;margin:8px 0}
+.vw-analysis canvas{touch-action:pan-x pan-y}
+.vw-analysis:has(.vw-tuning:not([hidden])) canvas{touch-action:none;cursor:ns-resize}
+.vw-analysis:has(.vw-tuning[data-tuning-mode=pen]:not([hidden])) canvas{cursor:crosshair}
+.vw-tuning[data-tuning-state=error] [data-tuning-status]{color:#a43a26}
