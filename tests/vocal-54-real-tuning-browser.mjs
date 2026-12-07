@@ -52,7 +52,7 @@ export async function verifyRealTuningBrowser({host,key,origin}){
    assert.equal(obs.sourceSha256,rendered.sha);
    let lo=127,hi=0;for(const n of map.notes){lo=Math.min(lo,n.tone);hi=Math.max(hi,n.tone);}for(const r of obs.frames)if(r[0]){const m=midiFromHz(r[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}
    let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
-   const span=Math.max(map.duration,map.scoreDuration);
+   const span=map.duration;
    async function point(s,m){
     await canvas.scrollIntoViewIfNeeded();const box=await canvas.boundingBox();assert.ok(box);
     const width=Math.max(280,await canvas.evaluate(c=>c.clientWidth));
