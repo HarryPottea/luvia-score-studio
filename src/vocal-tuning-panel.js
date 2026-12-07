@@ -105,5 +105,5 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   if(gesture?.mode==='pen'){const n=mapping.notes[gesture.index];c.strokeStyle='#b17635';c.beginPath();let p=false;for(const [u,ct] of [...gesture.points].sort((a,b)=>a[0]-b[0])){const s=n.scoreStart+u*(n.scoreEnd-n.scoreStart),m=pitchAt(n,s);if(m===null)continue;if(p)c.lineTo(x(s),y(m+ct/100));else c.moveTo(x(s),y(m+ct/100));p=true;}c.stroke();}
   c.restore();
  }
- sync();return {bind,clear,sync,draw,select,pause:()=>{player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending};
+ sync();return {bind,clear,sync,draw,select,pause:()=>{player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending,base:()=>!source||pending?null:history?.value.length?(validOutput()?output:null):source};
 }
