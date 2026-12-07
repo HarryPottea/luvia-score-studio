@@ -41,3 +41,16 @@ export function studioBufferWindow({frames,rate,start,end,shared,maxBytes=64*102
  const whole=!!shared&&frames*4<=maxBytes;
  return {first:whole?0:a,last:whole?frames:b,offset:a/rate-(whole?0:a/rate),duration:(b-a)/rate,whole};
 }
+
+// Map the displayed destination segment back to its immutable source note.
+// Use only with accepted timing output. Legacy editing remains source-based.
+export function studioNoteHit(seconds,notes,segments,rate,destination=false){
+ if(!Number.isFinite(seconds)||!Number.isFinite(rate)||rate<=0||!Array.isArray(notes)||!Array.isArray(segments))return null;
+ const sample=seconds*rate,index=segments.findIndex(s=>destination?sample>=s.at&&sample<s.at+s.length:sample>=s.start&&sample<s.end);
+ if(index<0)return null;
+ const s=segments[index];if(s.end<=s.start||s.length<=0)return null;
+ const source=destination?(s.start+(sample-s.at)*(s.end-s.start)/s.length)/rate:seconds;
+ const note=notes.find(n=>source>=n.scoreStart&&source<n.scoreEnd&&n.centerCents!==null);
+ if(!note)return null;
+ return {note,index,start:(destination?s.at:s.start)/rate,end:(destination?s.at+s.length:s.end)/rate};
+}
