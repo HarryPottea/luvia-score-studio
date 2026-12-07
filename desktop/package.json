@@ -1,0 +1,12 @@
+{
+  "name": "jwoo-studio-desktop",
+  "version": "5.4.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  }
+}
