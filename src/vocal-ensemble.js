@@ -102,7 +102,7 @@ export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile,getE
    const guard=()=>!stop&&result===saved&&id===currentFull()&&ticket===previewTicket;
    if(kind==='export'){
     const outcome=await saveFile('zip','Ensemble-Logic',async()=>{
-    const a=await worker(rows,{exportStems:true,backing});
+    const a=await worker(rows,{exportStems:true,backing,exportBacking:true});
     const manifest=ensembleManifest(rows,a),zip=new JSZip();zip.file('00-Ensemble-mix.wav',a.mix);zip.file('02-Tempo-map.mid',a.midi);zip.file('03-Ensemble.json',JSON.stringify(manifest,null,2));if(a.backingStem)zip.file('stems/00-Backing.wav',a.backingStem);
     for(const [i,s] of a.stems.entries())zip.file(manifest.tracks[i].stem,s.wav);
     zip.file('README.txt','J-WOO Ensemble. Import all dry stems at score start. Mix reflects gain/pan/mute/solo. Stems are dry, equal length, and include leading silence. Confirmed backing, when present, is exported as an aligned dry stem and included in the mix. Tempo MIDI is optional; meter/pickup and actual Logic alignment must be checked. See credits and terms in 03-Ensemble.json.');
