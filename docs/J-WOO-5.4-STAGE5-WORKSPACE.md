@@ -16,4 +16,13 @@ One responsive ivory/green workspace with a shared source-duration ruler and zoo
 - Four pure tests for contextual gesture, coordinate mapping, clock and viewport.
 - Full regression and previous native/actual-browser suites on all applicable runners; Windows actual-native browser test additionally verifies both voice types, smart pitch drag, horizontal move, edge resize, exact final analysis SHA, shared zoom/pan, note inspector, focus, layers, playback clock advancement and aligned playheads, seek, responsive stacking, stale guard. Prior timing and tuning functionality must continue to pass.
 - Hosted browser validation does not establish physical acoustic latency or listening quality. No production deployment.
-- Current SOURCE_PREPARED / NOT_RUN.
+- Current COMPLETE_TECHNICAL — stage 5 acceptance passed; 5/7 stages (71.4%).
+
+
+## Verified closure — 2026-12-07 KST
+
+- Tested commit: 6dc0003ea63ca24cd71f9753651907f5beb6c6ae; workflow https://github.com/HarryPottea/luvia-score-studio/actions/runs/47726407031, 7/7 jobs successful on first attempt.
+- Regression: 511/511 tests each Linux, Windows and macOS (1,533 total executions), plus existing browser regression. Native stage 2/3/4 acceptance markers passed on Windows x64, Mac ARM and Mac Intel.
+- Windows native browser relay job 146325590532 emitted PASS_JWOO54_WORKSPACE_BROWSER for both actual Chiaki and TIGER voice types: smart pitch drag, smart move, smart resize, actual final F0, shared viewport, synchronized playheads, inspector, focus, layers, seek and responsive layout all true. Prior tuning browser suite retained 20 tuning requests; timing/workspace browser suite passed 20 timing requests with only two initial voice renders in that suite. Actual final output analysis, stale-result blocking and exact WAV download covered by acceptance. Warm playback scheduling rounded to 1ms in both timing cases, not acoustic latency.
+- Scope complete under the recorded technical acceptance gates. Browser is hosted Chromium with test-only native transport relay, not a physical-device evaluation or human usability/visual-quality judgment. Separate pitch/timing histories, source-coordinate pitch editing and explicit timing reapply after pitch changes remain design decisions. Optional follow mode and keyboard paths are not independently exhaustively validated. Actual acoustic latency, listening, physical-device UX and final deployment remain stage 7; durable project storage, export and ensemble/Logic integration remain stage 6. No production deployment or merge.
+- Documentation-only closure; no code or tests changed after tested commit.
