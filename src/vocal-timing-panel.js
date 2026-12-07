@@ -100,8 +100,8 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
   if(!source||pending||locked()||edited&&!(useLatest?latest():valid()))return;
   try{
    const begin=performance.now();
-   const w=shared?studioPlaybackWindow({duration:pcm.seconds,cursor:from,loop:shared.loop,start:Number(loopStart.value),end:Number(loopEnd.value)}):null;
-   const a=w?(w.loop?w.start:w.from):(from===null?Number(loopStart.value):from),b=w?w.end:Number(loopEnd.value),initial=w?w.from:a,repeat=w?w.loop:loop.checked;
+   const w=shared?studioPlaybackWindow({duration:pcm.seconds,cursor:from,loop:shared.loop,start:shared.range?.start??Number(loopStart.value),end:shared.range?.end??Number(loopEnd.value),audition:!!shared.range}):null;
+   const a=w?(w.loop||shared.range?w.start:w.from):(from===null?Number(loopStart.value):from),b=w?w.end:Number(loopEnd.value),initial=w?w.from:a,repeat=w?w.loop:loop.checked;
    if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b>pcm.seconds+.000001||b-a<.05||(!w&&b-a>30))throw Error('미리 듣기 구간은 0.05–30초입니다.');
    const captured=edited?(useLatest?latest():output):source,bytes=captured.bytes,tag=[edited?(captured.hash||captured.sha||'source'):'original',a,b].join(':');
    stopAudio();const playStamp=playTicket;pauseOther?.();if(!ctx||ctx.state==='closed')ctx=new (window.AudioContext||window.webkitAudioContext)();
