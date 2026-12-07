@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import {saveResultText} from './file-save.js';
 import {mountNoteEditor} from './vocal-note-editor.js';
 import {renderIdentity} from './vocal-workflow.js';
-import {prepareEnsemble,ensembleIdentity,audioIdentity,renderEnsemble,ClipCache,ensembleManifest,MAX_TRACKS} from './vocal-ensemble-core.js';
+import {prepareEnsemble,ensembleIdentity,audioIdentity,renderEnsemble,ClipCache,ensembleManifest,MAX_TRACKS,verifyClip} from './vocal-ensemble-core.js';
 const presets=[['neutral','기본'],['musical','뮤지컬'],['soft','부드럽게'],['sad','슬프게'],['strong','힘 있게']];
 export function mountEnsemble({dialog,context,isLocked,lock,render,saveFile,getEdited=()=>null}){
  const root=document.createElement('section');root.className='vocal-ensemble';root.innerHTML='<h3>Ensemble / 멀티 보컬</h3><p>악보 성부별 캐릭터와 보컬 지정 · 최대 8트랙 · 위의 마디 범위와 템포를 공유합니다.</p><div data-ens-rows></div><div class="vocal-actions"><button type="button" data-ens-add>＋ 보컬 트랙</button><button type="button" data-ens-render>전체 가창 생성 / 재시도</button><button type="button" data-ens-cancel disabled>대기열 중단</button></div><p data-ens-status role="status" aria-live="polite">설치된 보컬과 악보 성부를 지정하세요.</p><div class="vocal-actions"><button type="button" data-ens-preview disabled>합창 믹스 듣기</button><button type="button" data-ens-backing disabled>반주 포함 미리 듣기</button><button type="button" data-ens-export disabled>Logic 멀티트랙 ZIP 저장</button></div><audio data-ens-audio controls hidden></audio><p>성부별 원음 스템과 믹스는 같은 시작 위치와 길이로 출력됩니다. 중단은 현재 엔진 요청 종료 후 다음 성부를 시작하지 않습니다.</p>';
