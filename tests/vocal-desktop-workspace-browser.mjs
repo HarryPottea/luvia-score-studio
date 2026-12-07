@@ -71,6 +71,11 @@ try{
  assert.equal(await t.getAttribute('data-timing-loop'),'false');
  await page.keyboard.press('Space');assert.equal(await t.getAttribute('data-timing-playing'),null);
  await page.keyboard.press('Home');assert.equal(Number(await panel.getAttribute('data-studio-position')),0);
+ await panel.locator('[data-studio-action=audition-note]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited');
+ assert.equal(await t.getAttribute('data-timing-loop'),'false');
+ assert.ok(Math.abs(Number(await t.getAttribute('data-timing-start'))-secondsAt(plan,plan.notes[0].position))<.011);
+ await panel.locator('[data-studio-action=stop]').click();
  await d.locator('[data-desktop-action=timing]').click();
  assert.equal(await t.isVisible(),true);assert.equal(await d.locator('[data-tuning-panel]').isVisible(),false);
  await d.locator('[data-workspace-nav=export]').click();assert.equal(await d.locator('[data-download]').isVisible(),true);
@@ -80,5 +85,5 @@ try{
  await d.locator('[data-desktop-action=input]').click();assert.equal(await d.locator('.desktop-synthesis').isVisible(),true);assert.equal(await panel.isVisible(),false);
  await d.locator('[data-desktop-action=actual]').click();assert.equal(await panel.isVisible(),true);assert.deepEqual(requests,['/render','/analyze']);
  assert.deepEqual(errors,[]);
- console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true nativeQuality=false');
+ console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}
