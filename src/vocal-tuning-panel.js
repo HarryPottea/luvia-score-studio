@@ -4,11 +4,11 @@ import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect}){
+export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},layers=()=>({original:true,target:true,measured:true})}){
  const panel=el('section');panel.className='vw-tuning';panel.dataset.tuningPanel='';panel.hidden=true;
  const tools=el('div');tools.className='vw-tuning-tools';
  const btn=(name,id,fn)=>{const b=el('button',name);b.type='button';b.dataset.tuningAction=id;b.onclick=fn;tools.append(b);return b;};
- const centerTool=btn('피치 이동','center',()=>setMode('center')),penTool=btn('피치 펜','pen',()=>setMode('pen'));
+ const smartTool=btn('통합 도구','smart',()=>setMode('smart')),centerTool=btn('피치 이동','center',()=>setMode('center')),penTool=btn('피치 펜','pen',()=>setMode('pen'));
  const undo=btn('↶ 실행 취소','undo',()=>step('undo')),redo=btn('↷ 다시 실행','redo',()=>step('redo'));
  const correct=btn('악보 음정 맞춤','correct',()=>{if(!canEdit())return;try{let next=history.value;for(const i of selection){const n=mapping.notes[i];if(n.deviationCents===null)throw Error('유성음 미검출');next=replaceEdits(next,[i],{center:clamp(-n.deviationCents,-300,300)},mapping.notes.length);}commit(next);}catch(e){status.textContent=e.message;}});
  const neutral=btn('선택 초기화','reset',()=>{if(canEdit())commit(history.value.filter(x=>!selection.has(x.index)));});
@@ -33,19 +33,19 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function revoke(){player.pause();player.removeAttribute('src');player.load();player.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
  function clear(){revision++;delete panel.dataset.tuningSha;source=analysis=mapping=history=output=measured=target=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
  function bind(s,obs,map){clear();source=s;analysis=obs;mapping=map;history=createTuningHistory(map.notes.length);if(map.notes.length){selection.add(0);active=0;}panel.hidden=!available();panel.dataset.tuningState='original';status.textContent='실제 WAV 튜닝 · 원본 유지';setMode('center');sync();}
- function setMode(m){mode=m;centerTool.setAttribute('aria-pressed',String(m==='center'));penTool.setAttribute('aria-pressed',String(m==='pen'));panel.dataset.tuningMode=m;}
+ function setMode(m){mode=m;smartTool.setAttribute('aria-pressed',String(m==='smart'));centerTool.setAttribute('aria-pressed',String(m==='center'));penTool.setAttribute('aria-pressed',String(m==='pen'));panel.dataset.tuningMode=m;}
  function sync(){
   const edit=canEdit(),has=selection.size>0,values=history?.value||[],e=values.find(v=>v.index===active)?.edit||NEUTRAL;
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
   selectedLabel.textContent=has?selection.size+'개 음표 선택'+(selection.size>1?' · 조절값은 활성 음표 기준':''):'음표를 선택하세요.';
-  for(const button of [centerTool,penTool])button.disabled=!edit;
+  for(const button of [smartTool,centerTool,penTool])button.disabled=!edit;
   correct.disabled=neutral.disabled=!edit||!has;all.disabled=!edit||!values.length;
   undo.disabled=!edit||!history?.canUndo;redo.disabled=!edit||!history?.canRedo;
   retry.disabled=!edit||!values.length||validOutput();
   a.disabled=!source||pending;b.disabled=download.disabled=!validOutput()||pending||locked();
   panel.dataset.tuningEdits=String(values.length);
  }
- function select(index,multi=false){if(!mapping?.notes[index])return;if(multi){if(selection.has(index))selection.delete(index);else selection.add(index);}else selection=new Set([index]);active=selection.has(index)?index:selection.values().next().value??null;if(active!==null)onSelect?.(active);sync();repaint();}
+ function select(index,multi=false,notify=true){if(!mapping?.notes[index])return;if(multi){if(selection.has(index))selection.delete(index);else selection.add(index);}else selection=new Set([index]);active=selection.has(index)?index:selection.values().next().value??null;if(active!==null&&notify)onSelect?.(active);sync();repaint();}
  function commit(next){if(!canEdit())return;try{const checked=buildControls(analysis,source.plan,next);if(!history.commit(checked.edits))return;target=checked.controls;void process();}catch(e){status.textContent=e.message;sync();}}
  function step(dir){if(!canEdit()||!history[dir]())return;target=buildControls(analysis,source.plan,history.value).controls;void process();}
  async function bounded(res){const max=120*1024*1024;const len=Number(res.headers.get('content-length')||0);if(len>max)throw Error('튜닝 WAV 크기 오류');const reader=res.body.getReader(),chunks=[];let n=0;try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.length;if(n>max){await reader.cancel();throw Error('튜닝 WAV 크기 오류');}chunks.push(r.value);}}finally{reader.releaseLock();}const out=new Uint8Array(n);let i=0;for(const c of chunks){out.set(c,i);i+=c.length;}return out;}
@@ -75,7 +75,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function pitchAt(n,s){const i=clamp(Math.round(s*100),Math.ceil(n.scoreStart*100),Math.min(analysis.frames.length-1,Math.ceil(n.scoreEnd*100)-1));const h=analysis.frames[i]?.[0];return h?midiFromHz(h):null;}
  function point(g,p){const n=mapping.notes[g.index],base=pitchAt(n,p.s);if(base===null)return;const u=clamp((p.s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1);g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100,-300,300));}
  canvas.addEventListener('pointerdown',e=>{
-  if(e.button!==0||!canEdit())return;const p=coords(e);if(!p||p.y<p.g.top||p.y>p.g.bottom||p.x<p.g.left||p.x>p.g.right)return;
+  if(e.button!==0||!canEdit()||mode==='smart')return;const p=coords(e);if(!p||p.y<p.g.top||p.y>p.g.bottom||p.x<p.g.left||p.x>p.g.right)return;
   const n=mapping.notes.find(n=>p.s>=n.scoreStart&&p.s<n.scoreEnd);if(!n||n.centerCents===null)return;
   const prior=history.value.find(v=>v.index===n.index)?.edit?.center||0;
   if(mode==='center'&&Math.abs(p.m-baseMidi(n)-prior/100)>Math.max(1.5,(p.g.maxMidi-p.g.minMidi)*14/(p.g.bottom-p.g.top)))return;
@@ -100,10 +100,12 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   for(const n of mapping.notes){if(!selection.has(n.index)||n.voicedStart===null)continue;c.strokeStyle='#926833';c.lineWidth=1.2;const dy=gesture?.mode==='center'?gesture.delta/100:0,center=(edits.get(n.index)?.center||0)/100;
    c.strokeRect(x(n.voicedStart),y(baseMidi(n)+center+dy)-8,Math.max(1,x(n.voicedEnd)-x(n.voicedStart)),16);}
   function line(rows,color,offset){c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();let prev=false;for(let i=first;i<last;i++){const hz=rows[i]?.[0];if(!hz){prev=false;continue;}const yy=y(midiFromHz(hz)+offset(i)),xx=x(i/100);if(prev)c.lineTo(xx,yy);else c.moveTo(xx,yy);prev=true;}c.stroke();}
-  if(target&&history.value.length)line(analysis.frames,'#b17635',i=>target[i*5]/100);
-  if(measured)line(measured.frames,'#3153a0',()=>0);
+  if(layers().target&&target&&history.value.length)line(analysis.frames,'#b17635',i=>target[i*5]/100);
+  if(layers().measured&&measured)line(measured.frames,'#3153a0',()=>0);
   if(gesture?.mode==='pen'){const n=mapping.notes[gesture.index];c.strokeStyle='#b17635';c.beginPath();let p=false;for(const [u,ct] of [...gesture.points].sort((a,b)=>a[0]-b[0])){const s=n.scoreStart+u*(n.scoreEnd-n.scoreStart),m=pitchAt(n,s);if(m===null)continue;if(p)c.lineTo(x(s),y(m+ct/100));else c.moveTo(x(s),y(m+ct/100));p=true;}c.stroke();}
   c.restore();
  }
- sync();return {bind,clear,sync,draw,select,pause:()=>{player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending,base:()=>!source||pending?null:history?.value.length?(validOutput()?output:null):source};
+ for(const event of ['timeupdate','seeking','play'])player.addEventListener(event,()=>{if(!player.paused||event==='seeking')onClock(player.currentTime);});
+ player.addEventListener('pause',()=>onClock(null));player.addEventListener('ended',()=>onClock(null));
+ sync();return {bind,clear,sync,draw,select,mode:()=>mode,setMode,canEdit,shift:(delta)=>{if(!canEdit())return;let next=history.value;for(const i of selection){const old=next.find(x=>x.index===i)?.edit?.center||0;next=replaceEdits(next,[i],{center:clamp(old+delta,-300,300)},mapping.notes.length);}commit(next);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending,base:()=>!source||pending?null:history?.value.length?(validOutput()?output:null):source};
 }
