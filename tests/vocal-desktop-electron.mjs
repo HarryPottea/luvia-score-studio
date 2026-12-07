@@ -3,11 +3,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm,realpath} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm,realpath,cp} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {_electron as electron} from 'playwright';
+import {assembleWindowsStudio} from '../desktop/package-windows.mjs';
+const packaged=process.argv.length===3&&process.argv[2]==='--packaged-synthetic';
+if(process.argv.length!==2&&!packaged)throw Error('Unexpected test argument');
 if(process.platform!=='win32'||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted')throw Error('Hosted Windows CI only');
 const root=await mkdtemp(path.join(await realpath(process.env.RUNNER_TEMP),'jwoo-electron-'));
 const payload=path.join(root,'payload'),profile=path.join(root,'local','J-WOO Vocal Engine 5.1'),repo=process.cwd();
@@ -28,6 +31,7 @@ try{
  const urls=Object.fromEntries(['vocal-engine/review-site.mjs','src/vocal-workflow.js','src/vocal-core.js','src/vocal-analysis.js'].map(p=>[p,pathToFileURL(path.join(repo,p)).href]));
  await writeFile(path.join(payload,'vocal-engine','desktop-bootstrap.mjs'),[
   "import http from 'node:http';",
+  "import {fileURLToPath} from 'node:url';",
   "import {readFile,writeFile} from 'node:fs/promises';",
   "import {createHash} from 'node:crypto';",
   "import {createInterface} from 'node:readline';",
@@ -37,7 +41,7 @@ try{
   "import {ANALYSIS_VERSION} from "+JSON.stringify(urls['src/vocal-analysis.js'])+";",
   "const key=await readFile("+JSON.stringify(path.join(profile,'bridge.key'))+",'utf8'),site='http://127.0.0.1:19474',calls=[];let wav;",
   "const voice={id:'fixture',label:'Synthetic only',gender:'여성',credit:'Fixture only',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']};",
-  "const review=await startReviewSite("+JSON.stringify(path.join(repo,'dist'))+");",
+  "const review=await startReviewSite(fileURLToPath(new URL('./review-site/',import.meta.url)));",
   "const server=http.createServer(async(req,res)=>{try{const p=req.url;const json=(code,v)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};",
   "if(req.headers.host!=='127.0.0.1:19470'||req.headers.origin!==site)return json(403,{});",
   "res.setHeader('Access-Control-Allow-Origin',site);res.setHeader('Access-Control-Allow-Headers','authorization,content-type');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');res.setHeader('Access-Control-Allow-Private-Network','true');",
@@ -54,9 +58,24 @@ try{
   "console.log('JWOO_DESKTOP_READY');",
   "const rl=createInterface({input:process.stdin});rl.on('line',async line=>{if(line!=='STOP')return;await writeFile("+JSON.stringify(proof)+",JSON.stringify({calls,stopped:true}));await review.close();server.closeAllConnections();server.close(()=>process.exit(0));rl.close();});"
  ].join('\n'));
- const executable=path.join(repo,'desktop','node_modules','electron','dist','electron.exe');
+ await cp(path.join(repo,'dist'),path.join(payload,'vocal-engine','review-site'),{recursive:true});
+ const electronDist=path.join(repo,'desktop','node_modules','electron','dist');
+ let executable=path.join(electronDist,'electron.exe');
+ if(packaged){
+  mark('assemble-synthetic-package');
+  // Deliberately synthetic placeholder native payload, never uploaded/distributed.
+  for(const dir of ['engine','src','licenses'])await mkdir(path.join(payload,dir));
+  for(const name of ['engine/JwooRender.exe','engine/jwoo_world_analysis.exe','src/vocal-core.js','src/vocal-workflow.js','src/vocal-analysis.js','src/vocal-tuning.js','src/vocal-timing.js','vocal-engine/desktop-entry.mjs','vocal-engine/server.mjs','licenses/Node-LICENSE.txt','licenses/OpenUtau-LICENSE.txt'])await writeFile(path.join(payload,name),'SYNTHETIC TEST FIXTURE ONLY\n');
+  await writeFile(path.join(payload,'package.json'),'{"type":"module","private":true}');
+  const assembled=await assembleWindowsStudio({stage:payload,electronDist,out:path.join(root,'studio')});
+  executable=assembled.executable;
+  const manifest=JSON.parse(await readFile(path.join(root,'studio','J-WOO-PACKAGE-MANIFEST.json'),'utf8'));
+  assert.equal(manifest.nativeAcceptance,false);assert.equal(manifest.signature,'unsigned');assert.equal(manifest.files.length,assembled.files);
+  assert.ok(manifest.files.some(f=>f.path==='resources/JwooPayload/vocal-engine/review-site/index.html'));
+  await assert.rejects(()=>assembleWindowsStudio({stage:payload,electronDist,out:path.join(root,'studio')}));
+ }
  mark('launch');
- application=await electron.launch({executablePath:executable,args:[path.join(repo,'desktop'),'--user-data-dir='+path.join(root,'userdata')],env:{...process.env,LOCALAPPDATA:path.join(root,'local'),JWOO_DESKTOP_DEV_PAYLOAD:payload},timeout:90000});
+ application=await electron.launch({executablePath:executable,args:[...(packaged?[]:[path.join(repo,'desktop')]),'--user-data-dir='+path.join(root,'userdata')],env:{...process.env,LOCALAPPDATA:path.join(root,'local'),JWOO_DESKTOP_DEV_PAYLOAD:payload},timeout:90000});
  ownedProcess=application.process();
  mark('first-window');
  const page=await application.firstWindow({timeout:45000}),errors=[];
@@ -69,6 +88,7 @@ try{
  assert.equal(await page.evaluate(()=>window.jwooDesktop?.active),true);
  assert.equal(await page.evaluate(()=>typeof window.require),'undefined');
  mark('sandbox-preferences');
+ assert.equal(await application.evaluate(({app})=>app.isPackaged),packaged);
  const prefs=await application.evaluate(({BrowserWindow})=>{const p=BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();return {sandbox:p.sandbox,contextIsolation:p.contextIsolation,nodeIntegration:p.nodeIntegration,webSecurity:p.webSecurity};});
  assert.deepEqual(prefs,{sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true});
  mark('load-score');
@@ -100,7 +120,7 @@ try{
  assert.equal(stop?.stopped,true);assert.ok(stop.calls.includes('/voices')&&stop.calls.includes('/session')&&stop.calls.includes('/render')&&stop.calls.includes('/analyze'));
  assert.equal(stop.calls.includes('/pair'),false);
  passed=true;mark('accepted');
- console.log('PASS_DESKTOP_ELECTRON_SYNTHETIC actualElectron=true sandbox=true automaticAuth=true remoteDenied=true nativeSaveBytes=true gracefulStop=true nativeSinging=false OSDialogInteraction=false');
+ console.log('PASS_DESKTOP_ELECTRON_SYNTHETIC packaged='+packaged+' actualElectron=true sandbox=true automaticAuth=true remoteDenied=true nativeSaveBytes=true gracefulStop=true nativeSinging=false OSDialogInteraction=false');
  }catch(error){
  console.error('DESKTOP_ELECTRON_FAILED phase='+phase, error);
  throw error;
