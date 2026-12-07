@@ -74,6 +74,7 @@ try{
  await panel.locator('[data-studio-action=audition-note]').click();
  await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited');
  assert.equal(await t.getAttribute('data-timing-loop'),'false');
+ assert.equal(await t.getAttribute('data-timing-buffer-reused'),'true');
  assert.ok(Math.abs(Number(await t.getAttribute('data-timing-start'))-secondsAt(plan,plan.notes[0].position))<.011);
  await panel.locator('[data-studio-action=stop]').click();
  await d.locator('[data-desktop-action=timing]').click();
