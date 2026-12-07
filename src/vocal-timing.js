@@ -9,6 +9,16 @@ export function initialSegments(plan,rate,frames){
 }
 function union(a){const out=[];for(const [s,e] of a){const last=out.at(-1);if(last&&s<last[1])fail('원본 구간 중복');if(last&&s===last[1])last[1]=e;else out.push([s,e]);}return out;}
 export function timingGuard(s,rate){const n=s.end-s.start;return Math.min(Math.round(rate*.04),Math.floor(n/4),Math.floor(s.length/4));}
+// Preserve original score-note boundaries inside a merged edit. Each internal
+// portion retains its own onset/end protection; no cross-note spectral stretch.
+export function expandTiming(segments,base){
+ const boundaries=[...new Set(base.flatMap(s=>[s.start,s.end]))].sort((a,b)=>a-b),out=[];
+ for(const s of segments){
+  if(s.at===s.start&&s.length===s.end-s.start){out.push(s);continue;}
+  const cuts=[s.start,...boundaries.filter(p=>p>s.start&&p<s.end),s.end];
+  for(let i=0;i<cuts.length-1;i++){const a=cuts[i],b=cuts[i+1],at=s.at+Math.round((a-s.start)*s.length/(s.end-s.start)),end=s.at+Math.round((b-s.start)*s.length/(s.end-s.start));out.push({start:a,end:b,at,length:end-at});}
+ }return out;
+}
 export function validateTiming(segments,plan,rate,frames){
  const base=initialSegments(plan,rate,frames);
  if(!Array.isArray(segments)||!segments.length||segments.length>Math.min(6500,base.length+512))fail();
@@ -18,7 +28,9 @@ export function validateTiming(segments,plan,rate,frames){
   return {start:s.start,end:s.end,at:s.at,length:s.length};}).sort((a,b)=>a.start-b.start);
  if(JSON.stringify(union(out.map(s=>[s.start,s.end])))!==JSON.stringify(union(base.map(s=>[s.start,s.end]))))fail('원본 음표 구간의 누락 또는 추가');
  const dest=[...out].sort((a,b)=>a.at-b.at);for(let i=1;i<dest.length;i++)if(dest[i].at<dest[i-1].at+dest[i-1].length)fail('편집 대상이 다른 음표와 겹칩니다.');
- if(out.filter(s=>s.at!==s.start||s.length!==s.end-s.start).length>128)fail('변경 구간 128개 한도');
+ const changed=expandTiming(out,base).filter(s=>s.at!==s.start||s.length!==s.end-s.start);
+ if(changed.length>128)fail('변경 구간 128개 한도');
+ for(const s of changed){const n=s.end-s.start;if(n<Math.round(rate*.08)||s.length<Math.round(rate*.08))fail('내부 보호 구간이 너무 짧습니다.');if(n!==s.length){const g=timingGuard(s,rate),r=(s.length-2*g)/(n-2*g);if(n>30*rate||r<.75||r>1.5)fail('내부 음표의 보호 구간 길이 비율을 초과합니다.');}}
  return out;
 }
 export function splitSegment(segments,index,sourceAt,rate){
