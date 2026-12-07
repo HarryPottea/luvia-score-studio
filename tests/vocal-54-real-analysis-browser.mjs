@@ -37,13 +37,13 @@ export async function verifyRealAnalysisBrowser({host,key,origin}){
    await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:150000});
    assert.equal(await panel.getAttribute('data-analysis-mapped'),'1');assert.ok(Number(await panel.getAttribute('data-analysis-voiced'))>10);
    const detail=await panel.locator('[data-analysis-detail]').textContent();assert.match(detail,/MIDI/);assert.match(detail,gender==='여성'?/E4/:/E3/);
-   const painted=await panel.locator('canvas').evaluate(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<100&&d[i+1]>d[i]+20&&d[i+2]<150)n++;return n;});assert.ok(painted>30);
+   const painted=await panel.locator('[data-analysis-canvas]').evaluate(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<100&&d[i+1]>d[i]+20&&d[i+2]<150)n++;return n;});assert.ok(painted>30);
    await panel.locator('[data-analysis-run]').click();await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready'&&document.querySelector('[data-analysis-panel]')?.dataset.analysisCache==='hit',{},{timeout:150000});
    await panel.getByLabel('실제 음원 보기 범위').selectOption('1');
-   assert.equal(await panel.locator('canvas').isVisible(),true);
+   assert.equal(await panel.locator('[data-analysis-canvas]').isVisible(),true);
    // Render settings changes invalidate observed audio, not just score UI.
    await d.locator('[data-register]').selectOption('0');await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='empty');
-   assert.equal(await panel.locator('canvas').isVisible(),false);
+   assert.equal(await panel.locator('[data-analysis-canvas]').isVisible(),false);
    await d.locator('[data-register]').selectOption('auto');
   }
   assert.equal(calls.filter(c=>c.p==='/render').length,2);assert.equal(calls.filter(c=>c.p==='/analyze'&&c.cache==='hit').length,2);assert.deepEqual(errors,[]);
