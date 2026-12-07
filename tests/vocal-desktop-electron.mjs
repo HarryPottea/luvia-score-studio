@@ -12,10 +12,10 @@ if(process.platform!=='win32'||process.env.CI!=='true'||process.env.RUNNER_ENVIR
 const root=await mkdtemp(path.join(await realpath(process.env.RUNNER_TEMP),'jwoo-electron-'));
 const payload=path.join(root,'payload'),profile=path.join(root,'local','J-WOO Vocal Engine 5.1'),repo=process.cwd();
 const key=randomBytes(32).toString('hex'),proof=path.join(root,'proof.json'),savePath=path.join(root,'guide.wav'),wavPath=path.join(root,'fixture.wav');
-let application,phase='fixture',passed=false;
+let application,ownedProcess=null,phase='fixture',passed=false;
 const mark=p=>{phase=p;console.log('DESKTOP_ELECTRON_PHASE '+p);};
 function terminateTestProcess(){
- const p=application?.process();
+ const p=ownedProcess;
  if(p&&Number.isSafeInteger(p.pid)&&p.pid>0&&p.exitCode===null&&p.signalCode===null){
   // Kill only the process tree created by this isolated hosted CI test.
   try{execFileSync('taskkill.exe',['/PID',String(p.pid),'/T','/F'],{stdio:'ignore',timeout:5000,windowsHide:true});}catch{}
@@ -57,12 +57,14 @@ try{
  const executable=path.join(repo,'desktop','node_modules','electron','dist','electron.exe');
  mark('launch');
  application=await electron.launch({executablePath:executable,args:[path.join(repo,'desktop'),'--user-data-dir='+path.join(root,'userdata')],env:{...process.env,LOCALAPPDATA:path.join(root,'local'),JWOO_DESKTOP_DEV_PAYLOAD:payload},timeout:90000});
+ ownedProcess=application.process();
  mark('first-window');
  const page=await application.firstWindow({timeout:45000}),errors=[];
  page.setDefaultTimeout(15000);
  page.on('pageerror',e=>errors.push(String(e)));
  mark('document-ready');
- await page.waitForLoadState('domcontentloaded',{timeout:15000});
+ await page.waitForURL('http://127.0.0.1:19474/?studio=desktop',{waitUntil:'domcontentloaded',timeout:20000});
+ await page.locator('#file-input').waitFor({state:'attached',timeout:15000});
  mark('preload-marker');
  assert.equal(await page.evaluate(()=>window.jwooDesktop?.active),true);
  assert.equal(await page.evaluate(()=>typeof window.require),'undefined');
@@ -72,7 +74,7 @@ try{
  mark('load-score');
  const fixture=await readFile(new URL('./fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
  await page.locator('#file-input').setInputFiles({name:'desktop.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
- await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:20000});
  mark('open-vocal-studio');
  await page.locator('.jwoo-vocal-launch').click();
  const d=page.locator('.jwoo-vocal-dialog');
