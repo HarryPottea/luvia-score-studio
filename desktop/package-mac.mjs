@@ -2,7 +2,7 @@
 // existing engine layout. Ad-hoc signing is not Developer ID/notarization.
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {lstat,mkdir,rm,writeFile,readdir,realpath,readFile,readlink,cp} from 'node:fs/promises';
+import {lstat,mkdir,rm,writeFile,readdir,realpath,readFile,readlink,cp,rename} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 const HERE=path.dirname(fileURLToPath(import.meta.url));
@@ -43,8 +43,12 @@ export async function assembleMacStudio({stage,electronDist,out}){
   for(const name of ['main.cjs','policy.cjs','preload.cjs'])await cp(path.join(HERE,name),path.join(app,name),{force:false,errorOnExist:true});
   for(const name of parts)cmd('/usr/bin/ditto',[path.join(stage,name),path.join(payload,name)]);
   await cp(path.join(electronDist,'LICENSE'),path.join(resources,'Electron-LICENSE.txt'),{force:false,errorOnExist:true});
+  // Electron identifies its stock executable name as a development runtime on macOS.
+  // Rename the executable and bind Info.plist to it before signing the bundle.
+  const macos=path.join(out,'Contents','MacOS');
+  await rename(path.join(macos,'Electron'),path.join(macos,'J-WOO Studio'));
   const plist=path.join(out,'Contents','Info.plist');
-  for(const [k,v] of [['CFBundleIdentifier','com.jwoo.studio.desktop'],['CFBundleName','J-WOO Studio'],['CFBundleDisplayName','J-WOO Studio']])cmd('/usr/bin/plutil',['-replace',k,'-string',v,plist]);
+  for(const [k,v] of [['CFBundleExecutable','J-WOO Studio'],['CFBundleIdentifier','com.jwoo.studio.desktop'],['CFBundleName','J-WOO Studio'],['CFBundleDisplayName','J-WOO Studio']])cmd('/usr/bin/plutil',['-replace',k,'-string',v,plist]);
   cmd('/usr/bin/plutil',['-lint',plist]);
   // Seal actual Mach-O files in the mixed runtime payload before sealing the app.
   for(const f of await scan(payload)){
@@ -60,7 +64,7 @@ export async function assembleMacStudio({stage,electronDist,out}){
   await writeFile(path.join(resources,'J-WOO-PACKAGE-MANIFEST.json'),JSON.stringify({format:1,platform:'darwin-'+process.arch,signature:'adhoc',notarized:false,nativeAcceptance:false,payloadFiles:manifest},null,2)+'\n',{flag:'wx'});
   cmd('/usr/bin/codesign',['--force','--deep','--sign','-','--timestamp=none',out]);
   cmd('/usr/bin/codesign',['--verify','--deep','--strict',out]);
-  return {executable:path.join(out,'Contents','MacOS','Electron'),files:manifest.length};
+  return {executable:path.join(out,'Contents','MacOS','J-WOO Studio'),files:manifest.length};
  }catch(e){await rm(out,{recursive:true,force:true,maxRetries:3,retryDelay:200});throw e;}
 }
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
