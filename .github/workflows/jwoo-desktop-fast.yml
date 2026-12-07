@@ -13,6 +13,8 @@ on:
       - 'src/vocal-korean-pronunciation.js'
       - 'src/vocal-note-editor.js'
       - 'desktop/**'
+      - 'vocal-engine/windows/build-preview.ps1'
+      - 'vocal-engine/macos/build-preview.sh'
       - 'tests/vocal-desktop*.mjs'
       - 'tests/vocal-korean-pronunciation.test.mjs'
 permissions:
@@ -33,6 +35,8 @@ jobs:
       - run: node --check src/vocal-analysis-panel.js
       - run: node --check src/vocal-timing-panel.js
       - run: node --check desktop/main.cjs
+      - run: node --check desktop/verify-native-candidate.mjs
+      - run: bash -n vocal-engine/macos/build-preview.sh
       - run: node --check desktop/preload.cjs
       - run: node --check desktop/policy.cjs
       - run: node --test tests/vocal-desktop-transport.test.mjs tests/vocal-desktop-policy.test.mjs tests/vocal-korean-pronunciation.test.mjs
