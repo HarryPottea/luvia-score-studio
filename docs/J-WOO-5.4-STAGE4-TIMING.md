@@ -14,4 +14,17 @@ Base: verified stage 3 closure 3c7e665d883c250325b0e4dcbec3027e0a3e85b6. Scope: 
 - Three OS regression suites, stage 2 and 3 native regression, existing browser regression.
 - Three native platforms actual TIGER v106 and Chiaki v1.7 each: synthetic sine move exact, interior of vacated region silent, fixed duration, preserved pitch, source-hash/auth/type/range checks; actual 7s variable-tempo vocals with combined WORLD pitch/gain then Signalsmith timing, preserved guarded samples and untouched PCM, pitch median difference <25 cents, exact neutral split/merge/reset, deterministic cache repeat, reuse unaffected transformed region when another edited, cold <2s and warm <500ms for tested single region local HTTP request, no extra AI synthesis.
 - Windows headless Chromium native relay: two actual voice renders, pointer move and edge resize, split/merge, undo/redo, warm cache, exact downloaded WAV hash, Web Audio A/B loop scheduling, warm scheduling <200ms, stale pitch revision/source guard. This is software scheduling latency, not loudspeaker onset or continuous physical-device playback. 
-- All applicable gates required to close stage 4 (57.1%). Current SOURCE_PREPARED / NOT_RUN.
+- All applicable gates required to close stage 4 (57.1%). Current COMPLETE_TECHNICAL — stage 4 acceptance passed; 4/7 stages (57.1%).
+
+
+## Verified closure — 2026-12-07 KST
+
+- Tested commit: 6707f84944338ab951242e2fa76fca4c04b5d4d1. Run https://github.com/HarryPottea/luvia-score-studio/actions/runs/47723122706, 7/7 jobs successful on first attempt.
+- 507/507 regression tests each on Linux, macOS and Windows (1,521 executions). Existing browser regression and native stage 2/3 analysis and tuning markers passed on all applicable runners.
+- Six actual native voice/platform combinations (TIGER v106, Chiaki v1.7; Windows x64, Mac ARM, Mac Intel), 7-second 308700-frame fixtures. WORLD pitch/gain followed by Signalsmith timing passed. Maximum observed median pitch difference 0.341269 cents (not absolute sample-level pitch accuracy), cold single-region HTTP request 37.723–101.549ms, cached repeat 17.590–42.088ms; both below 2s/500ms acceptance limits. No general full-song latency guarantee.
+- All six: original and pitch revision hashes unchanged, protected inner edge samples exact, PCM outside changed source/destination windows exact, neutral split/merge/reset exact, deterministic repeat, unchanged transformed region reused on additional edit, zero AI resynthesis during timing.
+- All three native jobs passed synthetic sine movement, vacated interior silence, fixed frame count, pitch preservation, cache repeat and authorization oracle.
+- Windows headless Chromium native relay PASS_JWOO54_TIMING_BROWSER: male/female, actual mouse move and edge resize, split/merge, undo/redo, hybrid input revisions, loop scheduling, exact downloaded WAV hash and stale output guard. Two initial renders, 16 timing requests. Warm Web Audio scheduling rounded to 0ms in both cases; software schedules start at currentTime+20ms, physical acoustic latency NOT_MEASURED. No claim of zero real-world playback latency.
+- Native jobs Windows 146315131124, Mac Intel 146315131171, Mac ARM 146315131206.
+- Stage 4 technical scope complete within declared fixed-duration, nonoverlapping, guarded segment bounds. Fixed edge protection is not phoneme detection; perceptual quality, actual acoustic latency and physical device acceptance remain stage 7. No production deployment, merge, or user-machine changes. Stage 5 integrated UI/UX is separately approved.
+- Documentation-only closure: no source or test changes after tested commit.
