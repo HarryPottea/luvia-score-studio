@@ -6,7 +6,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readPcmWav,encodePcm16} from '../src/vocal-workflow.js';
 import {validatePlan} from '../src/vocal-core.js';
-import {TIMING_VERSION,timingGuard,validateTiming} from '../src/vocal-timing.js';
+import {TIMING_VERSION,timingGuard,validateTiming,initialSegments,expandTiming} from '../src/vocal-timing.js';
 const run=promisify(execFile),hash=b=>createHash('sha256').update(b).digest('hex');
 export function createTimingService(executable){
  if(!path.isAbsolute(executable))throw Error('Absolute timing executable required');
@@ -14,8 +14,8 @@ export function createTimingService(executable){
  return {clear(){cache.clear();used=0;epoch++;},async transform({meta,bytes}){
   if(!meta||Object.keys(meta).sort().join(',')!=='plan,segments,sourceSha256,version'||meta.version!==TIMING_VERSION||hash(bytes)!==meta.sourceSha256)throw Error('Timing source mismatch');
   const plan=validatePlan(meta.plan),a=readPcmWav(bytes);if(a.format!==1||a.bits!==16||a.channels!==1||a.rate<16000||a.rate>96000||a.rate%100)throw Error('PCM16 mono required');
-  const segments=validateTiming(meta.segments,plan,a.rate,a.frames),changed=segments.filter(s=>s.at!==s.start||s.length!==s.end-s.start);
-  let hits=0,misses=0;const ticket=epoch;
+  const segments=validateTiming(meta.segments,plan,a.rate,a.frames),changed=expandTiming(segments,initialSegments(plan,a.rate,a.frames)).filter(s=>s.at!==s.start||s.length!==s.end-s.start);
+  let hits=0,misses=0;const ticket=epoch,deadline=performance.now()+110000;
   if(!changed.length)return {wav:bytes,hits,misses};
   const out=new Float32Array(a.frames);for(let i=0;i<a.frames;i++)out[i]=a.sample(i);
   const fade=Math.max(1,Math.round(a.rate*.005));
@@ -25,6 +25,7 @@ export function createTimingService(executable){
   const dir=await mkdtemp(path.join(tmpdir(),'jwoo-time-'));
   try{
    for(const s of changed){
+    if(performance.now()>=deadline)throw Error('Timing deadline exceeded');
     const n=s.end-s.start;let clip;
     if(n===s.length){clip=new Float32Array(n);for(let i=0;i<n;i++)clip[i]=a.sample(s.start+i);}
     else{
@@ -35,7 +36,7 @@ export function createTimingService(executable){
      else{
       misses++;const input=path.join(dir,'region.f32'),output=path.join(dir,'stretched.f32'),raw=Buffer.allocUnsafe(inputN*4);
       for(let i=0;i<inputN;i++)raw.writeFloatLE(a.sample(s.start+guard+i),4*i);
-      await writeFile(input,raw,{mode:0o600});await run(executable,['--stretch',input,output,String(a.rate),String(outputN)],{timeout:30000,maxBuffer:1024*1024,windowsHide:true});
+      await writeFile(input,raw,{mode:0o600});await run(executable,['--stretch',input,output,String(a.rate),String(outputN)],{timeout:Math.max(1,Math.min(30000,Math.floor(deadline-performance.now()))),maxBuffer:1024*1024,windowsHide:true});
       if((await stat(output)).size!==outputN*4)throw Error('Unexpected stretch size');
       const b=await readFile(output);middle=new Float32Array(outputN);for(let i=0;i<outputN;i++){const v=b.readFloatLE(i*4);if(!Number.isFinite(v))throw Error('Invalid stretch sample');middle[i]=v;}
       if(ticket===epoch&&middle.byteLength<=limit){while(used+middle.byteLength>limit&&cache.size){const k=cache.keys().next().value;used-=cache.get(k).byteLength;cache.delete(k);}cache.set(key,middle);used+=middle.byteLength;}
