@@ -146,8 +146,12 @@ export async function verifyRealTimingBrowser({host,key,origin}){
     await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
     await page.locator('.jwoo-vocal-launch').click();await d.getByText('고급 · 수동 연결',{exact:true}).click();await d.locator('[data-token]').fill(key);await d.locator('[data-connect]').click();
     await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 2종'));
-    await project.locator('[data-load-project]').setInputFiles({name:pkg.name,mimeType:'application/octet-stream',buffer:pkg.bytes});await project.locator('[data-project-restore]').waitFor({state:'visible',timeout:60000});await project.locator('[data-project-restore]').click();
-    await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('음원 프로젝트 복원 완료'),{},{timeout:60000});
+    await project.locator('[data-load-project]').setInputFiles({name:pkg.name,mimeType:'application/octet-stream',buffer:pkg.bytes});
+     await page.waitForFunction(()=>/복원 준비:|복원 차단/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:60000});
+     const preparation=await project.locator('[data-project-status]').textContent();assert.match(preparation,/^복원 준비:/,'Valid session rejected: '+preparation);
+     await project.locator('[data-project-restore]').waitFor({state:'visible',timeout:60000});await project.locator('[data-project-restore]').click();
+    await page.waitForFunction(()=>/음원 프로젝트 복원 완료|복원 실패/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:60000});
+     const restoration=await project.locator('[data-project-status]').textContent();assert.match(restoration,/^음원 프로젝트 복원 완료/,'Valid session restore failed: '+restoration);
     assert.equal(calls.length,beforeCalls);assert.equal(await tp.getAttribute('data-timing-sha'),latest.sha);assert.equal(digest((await download(d.locator('[data-download]'))).bytes),latest.sha);
     assert.ok(await act('undo').isEnabled());assert.ok(await t.locator('[data-tuning-action=undo]').isEnabled());await act('undo').click();await waitTime();await act('redo').click();assert.equal((await waitTime()).sha,latest.sha);
     assert.ok(await d.locator('[data-ens-export]').isEnabled());assert.ok(await d.locator('[data-backing-confirm]').isChecked());const z2=await JSZip.loadAsync((await download(d.locator('[data-ens-export]'))).bytes);assert.ok(z2.file('stems/00-Backing.wav'));assert.equal(calls.filter(c=>c.p==='/render').length,gender==='여성'?2:3);
