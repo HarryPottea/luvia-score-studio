@@ -31,7 +31,10 @@ export async function prepareIntegration(root){
   assert.ok(!(await readFile(sessionFile,'utf8')).includes(token));
   const model=VOICE_CATALOG[0],input={modelId:model.id,termsRevision:model.termsRevision,accepted:true};
   const registry=path.join(root,'models.managed.json');
-  async function render(voice){const plan=validatePlan({duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone:60,lyric:'빛'},{position:960,duration:480,tone:62,lyric:'이'},{position:1440,duration:480,tone:64,lyric:'나'}]});const r=await req('/render',{method:'POST',body:{plan,modelId:voice.id,style:STYLES.neutral}});assert.equal(r.status,200);return validateRenderedWav(Buffer.from(await r.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));}
+  async function render(voice){const plan=validatePlan({duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone:60,lyric:'빛'},{position:960,duration:480,tone:62,lyric:'이'},{position:1440,duration:480,tone:64,lyric:'나'}]});const r=await req('/render',{method:'POST',body:{plan,modelId:voice.id,style:STYLES.neutral}});assert.equal(r.status,200);const wav=validateRenderedWav(Buffer.from(await r.arrayBuffer()),secondsAt(plan,1920),secondsAt(plan,1920));
+   step='installed-analysis';const analyze=auth=>fetch(host+'/analyze',{method:'POST',headers:{Origin:origin,...(auth?{Authorization:'Bearer '+auth}:{}),'Content-Type':'audio/wav'},body:wav,signal:AbortSignal.timeout(135000)});
+   assert.equal((await analyze(null)).status,401);const a=await analyze(token);assert.equal(a.status,200);const observed=await a.json();assert.equal(observed.sourceSha256,sha(wav));assert.ok(observed.frames.some(f=>f[0]>0),'Installed WORLD must detect voiced audio');assert.ok(observed.samples>0);
+   console.log(JSON.stringify({status:'PASS_JWOO54_INSTALLED_ANALYZER',platform:process.platform,arch:process.arch,actualNative:true,sourceExact:true,auth:true,frames:observed.frames.length,audition:'NOT_RUN'}));return wav;}
   if(!prior){
    step='initial-catalog';const cat=await json('/catalog');assert.equal(cat.models.find(m=>m.id===model.id).installed,false);
    step='consent-gate';assert.equal((await req('/install',{method:'POST',body:{...input,accepted:false}})).status,400);
