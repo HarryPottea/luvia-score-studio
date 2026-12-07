@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,session,dialog,Menu,shell}=require('electron');
+const {app,BrowserWindow,session,dialog,Menu}=require('electron');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {readFile,lstat,realpath}=require('node:fs/promises');
@@ -24,7 +24,8 @@ async function requestClose(){
  if(quitting||closingPrompt)return;
  closingPrompt=true;
  try{
-  const answer=await dialog.showMessageBox(window||undefined,{type:'question',buttons:['계속 편집','종료'],defaultId:0,cancelId:0,message:'J-WOO Studio를 종료하시겠습니까?',detail:'저장하지 않은 편집은 잃을 수 있습니다. 종료하기 전에 프로젝트를 저장해 주세요.'});
+  const options={type:'question',buttons:['계속 편집','종료'],defaultId:0,cancelId:0,message:'J-WOO Studio를 종료하시겠습니까?',detail:'저장하지 않은 편집은 잃을 수 있습니다. 종료하기 전에 프로젝트를 저장해 주세요.'};
+  const answer=await (window&&!window.isDestroyed()?dialog.showMessageBox(window,options):dialog.showMessageBox(options));
   if(answer.response!==1)return;
   quitting=true;
   if(child&&!child.stdin.destroyed)child.stdin.write('STOP\n');else{finished=true;app.quit();}
