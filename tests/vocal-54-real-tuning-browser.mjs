@@ -35,7 +35,7 @@ export async function verifyRealTuningBrowser({host,key,origin}){
   await page.goto(site,{waitUntil:'domcontentloaded'});
   await page.locator('#file-input').setInputFiles({name:'tune-fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(fixture)});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
-  await page.locator('.jwoo-vocal-launch').click();const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]'),t=d.locator('[data-tuning-panel]'),canvas=panel.locator('canvas');
+  await page.locator('.jwoo-vocal-launch').click();const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]'),t=d.locator('[data-tuning-panel]'),canvas=panel.locator('[data-analysis-canvas]');
   await d.getByText('고급 · 수동 연결',{exact:true}).click();await d.locator('[data-token]').fill(key);await d.locator('[data-connect]').click();
   await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 2종'));
   const waitTune=async()=>{

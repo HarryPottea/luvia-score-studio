@@ -1,0 +1,110 @@
+// Timing editor, independent timeline and immutable pitch-stage input.
+import {createTimingHistory,validateTiming,splitSegment,mergeSegments,timingBody} from './vocal-timing.js';
+import {readPcmWav} from './vocal-workflow.js';
+import {sha256} from './vocal-project.js';
+const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+export function mountTimingPanel({host,getBase,request,available,locked,setLock,saveTuned,pauseOther}){
+ const box=el('section');box.className='vw-timing';box.dataset.timingPanel='';box.hidden=true;
+ const title=el('h3','TIMING / 실제 음원 시간 편집'),toolbar=el('div');toolbar.className='vw-tuning-tools';
+ const button=(text,id,fn)=>{const b=el('button',text);b.type='button';b.dataset.timingAction=id;b.onclick=fn;toolbar.append(b);return b;};
+ const split=button('선택 구간 분할','split',()=>{if(!canEdit())return;const s=history.value[selected];if(s)change(()=>splitSegment(history.value,selected,Math.round(s.start+(s.end-s.start)*splitAt.value/100),pcm.rate));});
+ const merge=button('다음 구간 병합','merge',()=>{if(canEdit())change(()=>mergeSegments(history.value,selected));});
+ const undo=button('↶ 실행 취소','undo',()=>step('undo')),redo=button('↷ 다시 실행','redo',()=>step('redo'));
+ const reset=button('시간 편집 초기화','reset',()=>{if(canEdit()&&history.reset()){selected=0;void process();}});
+ const apply=button('현재 시간 편집 처리','apply',()=>void process());
+ const original=button('A 원본 구간 듣기','original',()=>void play(false)),tuned=button('B 편집 구간 듣기','tuned',()=>void play(true)),stop=button('정지','stop',()=>{stopAudio();sync();}),save=button('시간 편집 WAV 저장','save',()=>{if(valid()){const out=output;void saveTuned(out.bytes,()=>output===out&&valid(),'timed-vocal');}});
+ const fields=el('div');fields.className='vw-tuning-fields';
+ function field(label,id,min,max,step){const l=el('label',label),i=el('input');i.type='number';i.min=min;i.max=max;i.step=step;i.dataset.timingField=id;i.setAttribute('aria-label',label);l.append(i);fields.append(l);return i;}
+ const at=field('시작 위치 (초)','at',0,600,.01),length=field('길이 (초)','length',.08,600,.01),splitAt=field('분할 위치 (%)','split',1,99,1);splitAt.value='50';
+ const loopStart=field('반복 시작 (초)','loop-start',0,600,.01),loopEnd=field('반복 끝 (초)','loop-end',.01,610,.01);
+ const loopLabel=el('label','구간 반복 '),loop=el('input');loop.type='checkbox';loop.checked=true;loopLabel.append(loop);fields.append(loopLabel);
+ const choice=el('select');choice.setAttribute('aria-label','시간 편집 구간 선택');choice.dataset.timingSelect='';fields.append(choice);
+ const canvas=el('canvas');canvas.dataset.timingCanvas='';canvas.setAttribute('role','img');canvas.setAttribute('aria-label','원본과 편집 구간 타임라인');
+ const zoom=el('select');zoom.setAttribute('aria-label','시간 편집 보기 범위');for(const [v,l] of [[0,'전체'],[10,'10초'],[4,'4초'],[1,'1초']])zoom.add(new Option(l,String(v)));fields.append(zoom);
+ const pan=el('input');pan.type='range';pan.min='0';pan.step='.01';pan.value='0';pan.setAttribute('aria-label','시간 편집 보기 시작');fields.append(pan);
+ const status=el('p','실제 보컬을 분석하세요.');status.dataset.timingStatus='';status.setAttribute('role','status');
+ const help=el('p','상단: 원본 시간 · 하단: 편집 시간. 구간 중앙을 좌우로 이동, 양쪽 가장자리를 드래그해 길이 변경. 편집 구간은 겹칠 수 없으며 전체 WAV 길이는 유지합니다. 발음 보호는 양끝 최대 40ms의 고정 보호 구간이며 정확한 음소 경계 검출은 아닙니다. 이동 대상의 쉼표 음원은 덮어쓸 수 있습니다.');help.className='vw-analysis-legend';
+ box.append(title,toolbar,fields,canvas,status,help);host.append(box);
+ let source=null,pcm=null,history=null,base=null,output=null,selected=0,revision=0,pending=false,gesture=null,ctx=null,node=null,prepared=null,playTicket=0;
+ const sameBase=()=>base&&getBase()?.bytes===base.bytes;
+ const valid=()=>!!output&&output.revision===revision&&sameBase();
+ const canEdit=()=>!!history&&!!base&&sameBase()&&!pending&&!locked()&&available();
+ function stopAudio(){playTicket++;if(node){const n=node;node=null;try{n.stop();}catch{}n.disconnect();}delete box.dataset.timingPlaying;}
+ function invalidate(){revision++;output=null;prepared=null;stopAudio();delete box.dataset.timingSha;box.dataset.timingState='stale';}
+ function clear(){invalidate();source=pcm=history=base=null;selected=0;gesture=null;box.hidden=true;box.dataset.timingState='empty';sync();}
+ function bind(s){clear();try{source=s;pcm=readPcmWav(s.bytes);history=createTimingHistory(s.plan,pcm.rate,pcm.frames);base=getBase();loopStart.value='0';loopEnd.value=String(Math.min(10,pcm.seconds));zoom.value='0';pan.value='0';box.hidden=!available();box.dataset.timingState='original';status.textContent='시간 편집 준비 · 원본 WAV 유지';updateChoice();updateFields();sync();paint();}catch(e){box.hidden=false;status.textContent=e.message;}}
+ function updateChoice(){if(!history)return;const a=history.value;selected=clamp(selected,0,a.length-1);choice.replaceChildren();for(const [i,s] of a.entries())choice.add(new Option((i+1)+' · '+(s.start/pcm.rate).toFixed(2)+'–'+(s.end/pcm.rate).toFixed(2)+'s',String(i)));choice.value=String(selected);}
+ function updateFields(){const s=history?.value[selected];if(s){at.value=(s.at/pcm.rate).toFixed(3);length.value=(s.length/pcm.rate).toFixed(3);}}
+ function sync(){
+  if(source&&history){const current=getBase();if(current?.bytes!==base?.bytes){invalidate();base=current;status.textContent=base?'피치 편집 입력이 갱신되었습니다. 시간 편집을 다시 처리하세요.':'피치 편집 결과가 준비되면 시간 편집을 처리할 수 있습니다.';paint();}box.hidden=!available();}
+  const edit=canEdit();for(const b of [split,merge,reset,apply])b.disabled=!edit;
+  undo.disabled=!edit||!history?.canUndo;redo.disabled=!edit||!history?.canRedo;for(const i of [at,length,splitAt,choice])i.disabled=!edit;
+  original.disabled=!source||pending||locked();tuned.disabled=save.disabled=!valid()||pending||locked();stop.disabled=!node;
+ }
+ function change(fn){if(!canEdit())return;try{const v=fn();if(history.commit(v)){updateChoice();updateFields();void process();}}catch(e){status.textContent=e.message;updateFields();paint();}}
+ function step(dir){if(!canEdit()||!history[dir]())return;updateChoice();updateFields();void process();}
+ function setSelected(i){selected=i;choice.value=String(i);updateFields();paint();}
+ choice.onchange=()=>setSelected(Number(choice.value));
+ for(const i of [at,length])i.onchange=()=>change(()=>history.value.map((s,j)=>j===selected?{...s,at:Math.round(Number(at.value)*pcm.rate),length:Math.round(Number(length.value)*pcm.rate)}:s));
+ function view(){const span=Math.min(pcm.seconds,Number(zoom.value)||pcm.seconds);return {span,start:clamp(Number(pan.value),0,Math.max(0,pcm.seconds-span))};}
+ function updatePan(){if(!pcm)return;pan.max=String(Math.max(0,pcm.seconds-view().span));pan.value=String(clamp(Number(pan.value),0,Number(pan.max)));pan.disabled=Number(pan.max)===0;}
+ zoom.onchange=()=>{updatePan();paint();};pan.oninput=paint;
+ function paint(){
+  if(!pcm||!history||box.hidden)return;
+  const w=Math.max(280,canvas.clientWidth),h=156,dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
+  const {span,start}=view(),left=54,right=w-8,x=t=>left+(t/pcm.rate-start)/span*(right-left);
+  c.fillStyle='#fafaf5';c.fillRect(0,0,w,h);c.font='11px system-ui';c.fillStyle='#52665b';c.fillText('원본',5,39);c.fillText('편집',5,96);
+  c.save();c.beginPath();c.rect(left,0,right-left,h);c.clip();
+  c.fillStyle='#e8ece4';c.fillRect(left,18,right-left,42);c.fillRect(left,75,right-left,42);
+  const step=span<=1?.2:span<=4?1:span<=10?2:Math.ceil(span/5);
+  for(let t=Math.ceil(start/step)*step;t<start+span;t+=step){const xx=x(t*pcm.rate);c.strokeStyle='#cbd6c8';c.beginPath();c.moveTo(xx,15);c.lineTo(xx,119);c.stroke();c.fillStyle='#52665b';c.fillText(t.toFixed(step<1?1:0)+'s',xx+3,12);}
+  for(const [i,s] of history.value.entries()){
+   const a=x(s.start),b=x(s.end),q=gesture?.index===i?gesture.preview:s,d=x(q.at),e=x(q.at+q.length);
+   c.fillStyle='#b7cbb3';c.fillRect(a,25,Math.max(1,b-a),27);
+   c.fillStyle=i===selected?'#b0d18f':'#c9dbc2';c.fillRect(d,82,Math.max(1,e-d),27);c.strokeStyle=i===selected?'#926833':'#819b7f';c.strokeRect(d,82,Math.max(1,e-d),27);
+   c.fillStyle='#365841';if(e-d>22){c.fillText(String(i+1),d+5,99);c.fillRect(d+1,84,4,23);c.fillRect(e-5,84,4,23);}
+  }
+  const preview=valid()?readPcmWav(output.bytes):base?readPcmWav(base.bytes):pcm,mid=137;c.strokeStyle='#62896a';
+  // Real PCM envelope sampled at a bounded number of points per display pixel.
+  for(let i=0;i<right-left;i++){const a=Math.max(0,Math.floor((start+span*i/(right-left))*pcm.rate)),b=Math.min(preview.frames,Math.ceil((start+span*(i+1)/(right-left))*pcm.rate));let lo=0,hi=0;for(let j=a;j<b;j+=Math.max(1,Math.floor((b-a)/32))){const v=preview.sample(j);lo=Math.min(lo,v);hi=Math.max(hi,v);}c.beginPath();c.moveTo(left+i,mid-hi*15);c.lineTo(left+i,mid-lo*15);c.stroke();}
+  c.restore();box.dataset.timingSegments=String(history.value.length);
+ }
+ function point(e){const r=canvas.getBoundingClientRect(),w=Math.max(280,canvas.clientWidth),v=view(),x=(e.clientX-r.left)*w/r.width;return {frame:Math.round((v.start+(x-54)/(w-62)*v.span)*pcm.rate),y:(e.clientY-r.top)*156/r.height,edge:Math.max(1,Math.round(7*v.span*pcm.rate/(w-62)))};}
+ canvas.addEventListener('pointerdown',e=>{if(e.button!==0||!canEdit())return;const p=point(e);if(p.y<75||p.y>117)return;const i=history.value.findIndex(s=>p.frame>=s.at-p.edge&&p.frame<=s.at+s.length+p.edge);if(i<0)return;setSelected(i);const s=history.value[i],mode=Math.abs(p.frame-s.at)<=p.edge?'left':Math.abs(p.frame-s.at-s.length)<=p.edge?'right':'move';gesture={id:e.pointerId,index:i,frame:p.frame,original:s,preview:s,mode};canvas.setPointerCapture(e.pointerId);e.preventDefault();});
+ canvas.addEventListener('pointermove',e=>{if(!gesture||e.pointerId!==gesture.id)return;const p=point(e),s=gesture.original,delta=Math.round((p.frame-gesture.frame)/(e.altKey?1:pcm.rate/100))*(e.altKey?1:pcm.rate/100),d=Math.round(delta);gesture.preview=gesture.mode==='move'?{...s,at:s.at+d}:gesture.mode==='left'?{...s,at:s.at+d,length:s.length-d}:{...s,length:s.length+d};paint();});
+ canvas.addEventListener('pointerup',e=>{const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);change(()=>history.value.map((s,i)=>i===g.index?g.preview:s));paint();});
+ for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{if(gesture){gesture=null;paint();}});
+ async function process(){
+  if(!canEdit())return;const captured=base,segments=history.value;invalidate();const stamp=revision;pending=true;box.dataset.timingState='processing';status.textContent='변경 구간만 처리하는 중…';setLock(true);sync();paint();
+  try{
+   const sha=await sha256(captured.bytes),body=timingBody(captured.bytes,sha,source.plan,segments),before=performance.now();
+   const r=await request('/timing',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});if(!r.ok)throw Error('시간 편집 실패 ('+r.status+')');
+   const declared=Number(r.headers.get('content-length')||0);if(declared>120*1024*1024)throw Error('WAV 크기 한도');
+   const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.byteLength>120*1024*1024)throw Error('WAV 크기 한도');const out=readPcmWav(bytes);
+   if(out.rate!==pcm.rate||out.frames!==pcm.frames||out.channels!==1||out.bits!==16||out.format!==1)throw Error('시간 편집 출력 형식 오류');
+   const hash=await sha256(bytes);
+   if(stamp!==revision||captured!==base||!sameBase())return;
+   output={bytes,revision:stamp,hash};box.dataset.timingSha=hash;box.dataset.timingState='ready';box.dataset.timingHits=r.headers.get('X-JWOO-Timing-Hits')||'0';box.dataset.timingMisses=r.headers.get('X-JWOO-Timing-Misses')||'0';box.dataset.timingMs=String(Math.round(performance.now()-before));
+   status.textContent='시간 편집 완료 · 캐시 '+box.dataset.timingHits+' / 신규 처리 '+box.dataset.timingMisses+' · AI 재생성 없음';
+  }catch(e){if(stamp===revision){box.dataset.timingState='error';status.textContent=e.message;}}
+  finally{pending=false;setLock(false);sync();paint();}
+ }
+ async function play(edited){
+  if(!source||pending||locked()||edited&&!valid())return;
+  try{
+   const begin=performance.now(),a=Number(loopStart.value),b=Number(loopEnd.value);
+   if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b>pcm.seconds+.000001||b-a<.05||b-a>30)throw Error('미리 듣기 구간은 0.05–30초입니다.');
+   const captured=edited?output:source,bytes=captured.bytes,tag=[edited?output.hash:'original',a,b].join(':');
+   stopAudio();const playStamp=playTicket;pauseOther?.();if(!ctx||ctx.state==='closed')ctx=new (window.AudioContext||window.webkitAudioContext)();
+   if(ctx.state==='suspended')await ctx.resume();
+   if(playStamp!==playTicket||!source||(!edited&&source!==captured)||edited&&(!valid()||output!==captured))return;
+   if(!prepared||prepared.tag!==tag){const p=readPcmWav(bytes),start=Math.round(a*p.rate),end=Math.min(p.frames,Math.round(b*p.rate)),buffer=ctx.createBuffer(1,end-start,p.rate),channel=buffer.getChannelData(0);for(let i=0;i<channel.length;i++)channel[i]=p.sample(start+i);prepared={tag,buffer};}
+   const n=ctx.createBufferSource();n.buffer=prepared.buffer;n.loop=loop.checked;n.loopStart=0;n.loopEnd=n.buffer.duration;n.connect(ctx.destination);node=n;
+   n.onended=()=>{if(node===n){node=null;n.disconnect();delete box.dataset.timingPlaying;sync();}};
+   n.start(ctx.currentTime+.02);box.dataset.timingPlaying=edited?'edited':'original';box.dataset.timingLoop=String(n.loop);box.dataset.timingScheduleMs=String(Math.round(performance.now()-begin));sync();
+  }catch(e){status.textContent=e.message;stopAudio();sync();}
+ }
+ const ro=new ResizeObserver(()=>{updatePan();paint();});ro.observe(canvas);
+ sync();return {bind,clear,sync,pause:()=>{stopAudio();sync();},hasEdits:()=>!!history&&(history.canUndo||history.canRedo),paint};
+}

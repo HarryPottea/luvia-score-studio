@@ -196,3 +196,10 @@
 .vw-analysis:has(.vw-tuning:not([hidden])) canvas{touch-action:none;cursor:ns-resize}
 .vw-analysis:has(.vw-tuning[data-tuning-mode=pen]:not([hidden])) canvas{cursor:crosshair}
 .vw-tuning[data-tuning-state=error] [data-tuning-status]{color:#a43a26}
+
+.vw-timing{border-top:1px solid #ccd8cb;margin-top:18px;padding-top:14px;min-width:0}
+.vw-timing[hidden]{display:none!important}
+.vw-timing h3{font-size:14px;color:#30483a}
+.vw-timing canvas{display:block;width:100%;height:156px;margin-top:12px;border:1px solid #d4ddd0;border-radius:6px;box-sizing:border-box;touch-action:none;cursor:ew-resize}
+.vw-timing .vw-tuning-fields input,.vw-timing .vw-tuning-fields select{max-width:100%;min-width:0}
+.vw-timing[data-timing-state=error] [data-timing-status]{color:#a43a26}

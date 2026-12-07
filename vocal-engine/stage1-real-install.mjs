@@ -74,6 +74,14 @@ try{
     await verifyRealTuningBrowser({host,key,origin});
    }
   }
+  if(process.env.JWOO_STAGE54_TIMING==='1'){
+   const {verifyActualTiming}=await import('./stage54-real-timing.mjs');
+   await verifyActualTiming({req,host,key,origin,models:duo});
+   if(process.env.JWOO_STAGE54_TIMING_BROWSER==='1'){
+    const {verifyRealTimingBrowser}=await import('../tests/vocal-54-real-timing-browser.mjs');
+    await verifyRealTimingBrowser({host,key,origin});
+   }
+  }
   if(process.env.JWOO_STAGE54_TUNING_LAB==='1'){
    const {runTuningLab}=await import('../research/tuning-stage1/run-real.mjs');
    await runTuningLab({root,req,models:duo});
