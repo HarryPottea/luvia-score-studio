@@ -26,11 +26,11 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  const status=el('p','실제 보컬을 분석하세요.');status.dataset.timingStatus='';status.setAttribute('role','status');
  const help=el('p','상단: 원본 시간 · 하단: 편집 시간. 구간 중앙을 좌우로 이동, 양쪽 가장자리를 드래그해 길이 변경. 편집 구간은 겹칠 수 없으며 전체 WAV 길이는 유지합니다. 발음 보호는 양끝 최대 40ms의 고정 보호 구간이며 정확한 음소 경계 검출은 아닙니다. 이동 대상의 쉼표 음원은 덮어쓸 수 있습니다.');help.className='vw-analysis-legend';
  box.append(title,toolbar,fields,canvas,status,help);host.append(box);
- let source=null,pcm=null,history=null,base=null,output=null,selected=0,revision=0,pending=false,gesture=null,ctx=null,node=null,prepared=null;
+ let source=null,pcm=null,history=null,base=null,output=null,selected=0,revision=0,pending=false,gesture=null,ctx=null,node=null,prepared=null,playTicket=0;
  const sameBase=()=>base&&getBase()?.bytes===base.bytes;
  const valid=()=>!!output&&output.revision===revision&&sameBase();
  const canEdit=()=>!!history&&!!base&&sameBase()&&!pending&&!locked()&&available();
- function stopAudio(){if(node){const n=node;node=null;try{n.stop();}catch{}n.disconnect();}delete box.dataset.timingPlaying;}
+ function stopAudio(){playTicket++;if(node){const n=node;node=null;try{n.stop();}catch{}n.disconnect();}delete box.dataset.timingPlaying;}
  function invalidate(){revision++;output=null;prepared=null;stopAudio();delete box.dataset.timingSha;box.dataset.timingState='stale';}
  function clear(){invalidate();source=pcm=history=base=null;selected=0;gesture=null;box.hidden=true;box.dataset.timingState='empty';sync();}
  function bind(s){clear();try{source=s;pcm=readPcmWav(s.bytes);history=createTimingHistory(s.plan,pcm.rate,pcm.frames);base=getBase();loopStart.value='0';loopEnd.value=String(Math.min(10,pcm.seconds));zoom.value='0';pan.value='0';box.hidden=!available();box.dataset.timingState='original';status.textContent='시간 편집 준비 · 원본 WAV 유지';updateChoice();updateFields();sync();paint();}catch(e){box.hidden=false;status.textContent=e.message;}}
@@ -96,9 +96,9 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
    const begin=performance.now(),a=Number(loopStart.value),b=Number(loopEnd.value);
    if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b>pcm.seconds+.000001||b-a<.05||b-a>30)throw Error('미리 듣기 구간은 0.05–30초입니다.');
    const captured=edited?output:source,bytes=captured.bytes,tag=[edited?output.hash:'original',a,b].join(':');
-   stopAudio();pauseOther?.();if(!ctx||ctx.state==='closed')ctx=new (window.AudioContext||window.webkitAudioContext)();
+   stopAudio();const playStamp=playTicket;pauseOther?.();if(!ctx||ctx.state==='closed')ctx=new (window.AudioContext||window.webkitAudioContext)();
    if(ctx.state==='suspended')await ctx.resume();
-   if(!source||edited&&(!valid()||output!==captured))return;
+   if(playStamp!==playTicket||!source||(!edited&&source!==captured)||edited&&(!valid()||output!==captured))return;
    if(!prepared||prepared.tag!==tag){const p=readPcmWav(bytes),start=Math.round(a*p.rate),end=Math.min(p.frames,Math.round(b*p.rate)),buffer=ctx.createBuffer(1,end-start,p.rate),channel=buffer.getChannelData(0);for(let i=0;i<channel.length;i++)channel[i]=p.sample(start+i);prepared={tag,buffer};}
    const n=ctx.createBufferSource();n.buffer=prepared.buffer;n.loop=loop.checked;n.loopStart=0;n.loopEnd=n.buffer.duration;n.connect(ctx.destination);node=n;
    n.onended=()=>{if(node===n){node=null;n.disconnect();delete box.dataset.timingPlaying;sync();}};
