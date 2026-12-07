@@ -2,9 +2,11 @@
 import {createTimingHistory,validateTiming,splitSegment,mergeSegments,timingBody} from './vocal-timing.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
+import {validateAnalysis} from './vocal-analysis.js';
+import {playbackPosition} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-export function mountTimingPanel({host,getBase,request,available,locked,setLock,saveTuned,pauseOther}){
+export function mountTimingPanel({host,getBase,request,available,locked,setLock,saveTuned,pauseOther,onView=()=>{},onSelect=()=>{},onOutput=()=>{},onClock=()=>{}}){
  const box=el('section');box.className='vw-timing';box.dataset.timingPanel='';box.hidden=true;
  const title=el('h3','TIMING / 실제 음원 시간 편집'),toolbar=el('div');toolbar.className='vw-tuning-tools';
  const button=(text,id,fn)=>{const b=el('button',text);b.type='button';b.dataset.timingAction=id;b.onclick=fn;toolbar.append(b);return b;};
@@ -26,12 +28,14 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  const status=el('p','실제 보컬을 분석하세요.');status.dataset.timingStatus='';status.setAttribute('role','status');
  const help=el('p','상단: 원본 시간 · 하단: 편집 시간. 구간 중앙을 좌우로 이동, 양쪽 가장자리를 드래그해 길이 변경. 편집 구간은 겹칠 수 없으며 전체 WAV 길이는 유지합니다. 발음 보호는 양끝 최대 40ms의 고정 보호 구간이며 정확한 음소 경계 검출은 아닙니다. 이동 대상의 쉼표 음원은 덮어쓸 수 있습니다.');help.className='vw-analysis-legend';
  box.append(title,toolbar,fields,canvas,status,help);host.append(box);
- let source=null,pcm=null,history=null,base=null,output=null,selected=0,revision=0,pending=false,gesture=null,ctx=null,node=null,prepared=null,playTicket=0;
+ let source=null,pcm=null,history=null,base=null,output=null,selected=0,revision=0,pending=false,gesture=null,ctx=null,node=null,prepared=null,playTicket=0,clock=null,raf=0;
  const sameBase=()=>base&&getBase()?.bytes===base.bytes;
  const valid=()=>!!output&&output.revision===revision&&sameBase();
+ const hasChanged=()=>!!history&&history.value.some(s=>s.at!==s.start||s.length!==s.end-s.start);
+ const latest=()=>valid()?output:hasChanged()?null:sameBase()?base:null;
  const canEdit=()=>!!history&&!!base&&sameBase()&&!pending&&!locked()&&available();
- function stopAudio(){playTicket++;if(node){const n=node;node=null;try{n.stop();}catch{}n.disconnect();}delete box.dataset.timingPlaying;}
- function invalidate(){revision++;output=null;prepared=null;stopAudio();delete box.dataset.timingSha;box.dataset.timingState='stale';}
+ function stopAudio(){playTicket++;cancelAnimationFrame(raf);clock=null;onClock(null);if(node){const n=node;node=null;try{n.stop();}catch{}n.disconnect();}delete box.dataset.timingPlaying;}
+ function invalidate(){revision++;output=null;onOutput(null);prepared=null;stopAudio();delete box.dataset.timingSha;box.dataset.timingState='stale';}
  function clear(){invalidate();source=pcm=history=base=null;selected=0;gesture=null;box.hidden=true;box.dataset.timingState='empty';sync();}
  function bind(s){clear();try{source=s;pcm=readPcmWav(s.bytes);history=createTimingHistory(s.plan,pcm.rate,pcm.frames);base=getBase();loopStart.value='0';loopEnd.value=String(Math.min(10,pcm.seconds));zoom.value='0';pan.value='0';box.hidden=!available();box.dataset.timingState='original';status.textContent='시간 편집 준비 · 원본 WAV 유지';updateChoice();updateFields();sync();paint();}catch(e){box.hidden=false;status.textContent=e.message;}}
  function updateChoice(){if(!history)return;const a=history.value;selected=clamp(selected,0,a.length-1);choice.replaceChildren();for(const [i,s] of a.entries())choice.add(new Option((i+1)+' · '+(s.start/pcm.rate).toFixed(2)+'–'+(s.end/pcm.rate).toFixed(2)+'s',String(i)));choice.value=String(selected);}
@@ -44,12 +48,12 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  }
  function change(fn){if(!canEdit())return;try{const v=fn();if(history.commit(v)){updateChoice();updateFields();void process();}}catch(e){status.textContent=e.message;updateFields();paint();}}
  function step(dir){if(!canEdit()||!history[dir]())return;updateChoice();updateFields();void process();}
- function setSelected(i){selected=i;choice.value=String(i);updateFields();paint();}
+ function setSelected(i,notify=true){selected=i;choice.value=String(i);updateFields();if(notify&&pcm)onSelect(history.value[i]?.start/pcm.rate);paint();}
  choice.onchange=()=>setSelected(Number(choice.value));
  for(const i of [at,length])i.onchange=()=>change(()=>history.value.map((s,j)=>j===selected?{...s,at:Math.round(Number(at.value)*pcm.rate),length:Math.round(Number(length.value)*pcm.rate)}:s));
  function view(){const span=Math.min(pcm.seconds,Number(zoom.value)||pcm.seconds);return {span,start:clamp(Number(pan.value),0,Math.max(0,pcm.seconds-span))};}
  function updatePan(){if(!pcm)return;pan.max=String(Math.max(0,pcm.seconds-view().span));pan.value=String(clamp(Number(pan.value),0,Number(pan.max)));pan.disabled=Number(pan.max)===0;}
- zoom.onchange=()=>{updatePan();paint();};pan.oninput=paint;
+ zoom.onchange=()=>{updatePan();paint();onView(zoom.value,Number(pan.value));};pan.oninput=()=>{paint();onView(zoom.value,Number(pan.value));};
  function paint(){
   if(!pcm||!history||box.hidden)return;
   const w=Math.max(280,canvas.clientWidth),h=156,dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
@@ -85,26 +89,28 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
    if(out.rate!==pcm.rate||out.frames!==pcm.frames||out.channels!==1||out.bits!==16||out.format!==1)throw Error('시간 편집 출력 형식 오류');
    const hash=await sha256(bytes);
    if(stamp!==revision||captured!==base||!sameBase())return;
-   output={bytes,revision:stamp,hash};box.dataset.timingSha=hash;box.dataset.timingState='ready';box.dataset.timingHits=r.headers.get('X-JWOO-Timing-Hits')||'0';box.dataset.timingMisses=r.headers.get('X-JWOO-Timing-Misses')||'0';box.dataset.timingMs=String(Math.round(performance.now()-before));
+   const ar=await request('/analyze',{method:'POST',headers:{'Content-Type':'audio/wav'},body:bytes});if(!ar.ok)throw Error('최종 출력 분석 실패');const observed=validateAnalysis(await ar.json());if(observed.sourceSha256!==hash||observed.samples!==out.frames||observed.rate!==out.rate)throw Error('최종 출력 분석 불일치');
+   if(stamp!==revision||captured!==base||!sameBase())return;
+   output={bytes,revision:stamp,hash,observed};onOutput(observed);box.dataset.timingSha=hash;box.dataset.timingState='ready';box.dataset.timingHits=r.headers.get('X-JWOO-Timing-Hits')||'0';box.dataset.timingMisses=r.headers.get('X-JWOO-Timing-Misses')||'0';box.dataset.timingMs=String(Math.round(performance.now()-before));
    status.textContent='시간 편집 완료 · 캐시 '+box.dataset.timingHits+' / 신규 처리 '+box.dataset.timingMisses+' · AI 재생성 없음';
   }catch(e){if(stamp===revision){box.dataset.timingState='error';status.textContent=e.message;}}
   finally{pending=false;setLock(false);sync();paint();}
  }
- async function play(edited){
-  if(!source||pending||locked()||edited&&!valid())return;
+ async function play(edited,useLatest=false,from=null){
+  if(!source||pending||locked()||edited&&!(useLatest?latest():valid()))return;
   try{
-   const begin=performance.now(),a=Number(loopStart.value),b=Number(loopEnd.value);
+   const begin=performance.now(),a=from===null?Number(loopStart.value):from,b=Number(loopEnd.value);
    if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b>pcm.seconds+.000001||b-a<.05||b-a>30)throw Error('미리 듣기 구간은 0.05–30초입니다.');
-   const captured=edited?output:source,bytes=captured.bytes,tag=[edited?output.hash:'original',a,b].join(':');
+   const captured=edited?(useLatest?latest():output):source,bytes=captured.bytes,tag=[edited?(captured.hash||captured.sha||'source'):'original',a,b].join(':');
    stopAudio();const playStamp=playTicket;pauseOther?.();if(!ctx||ctx.state==='closed')ctx=new (window.AudioContext||window.webkitAudioContext)();
    if(ctx.state==='suspended')await ctx.resume();
-   if(playStamp!==playTicket||!source||(!edited&&source!==captured)||edited&&(!valid()||output!==captured))return;
+   if(playStamp!==playTicket||!source||(!edited&&source!==captured)||edited&&(useLatest?latest()!==captured:!valid()||output!==captured))return;
    if(!prepared||prepared.tag!==tag){const p=readPcmWav(bytes),start=Math.round(a*p.rate),end=Math.min(p.frames,Math.round(b*p.rate)),buffer=ctx.createBuffer(1,end-start,p.rate),channel=buffer.getChannelData(0);for(let i=0;i<channel.length;i++)channel[i]=p.sample(start+i);prepared={tag,buffer};}
    const n=ctx.createBufferSource();n.buffer=prepared.buffer;n.loop=loop.checked;n.loopStart=0;n.loopEnd=n.buffer.duration;n.connect(ctx.destination);node=n;
-   n.onended=()=>{if(node===n){node=null;n.disconnect();delete box.dataset.timingPlaying;sync();}};
-   n.start(ctx.currentTime+.02);box.dataset.timingPlaying=edited?'edited':'original';box.dataset.timingLoop=String(n.loop);box.dataset.timingScheduleMs=String(Math.round(performance.now()-begin));sync();
+   n.onended=()=>{if(node===n){node=null;n.disconnect();cancelAnimationFrame(raf);clock=null;onClock(null);delete box.dataset.timingPlaying;sync();}};
+   const startClock=ctx.currentTime+.02;clock={startClock,from:a,to:b,loop:n.loop};n.start(startClock);const tick=()=>{if(node!==n||!clock)return;onClock(playbackPosition({...clock,now:ctx.currentTime}));raf=requestAnimationFrame(tick);};tick();box.dataset.timingPlaying=edited?'edited':'original';box.dataset.timingLoop=String(n.loop);box.dataset.timingScheduleMs=String(Math.round(performance.now()-begin));sync();
   }catch(e){status.textContent=e.message;stopAudio();sync();}
  }
  const ro=new ResizeObserver(()=>{updatePan();paint();});ro.observe(canvas);
- sync();return {bind,clear,sync,pause:()=>{stopAudio();sync();},hasEdits:()=>!!history&&(history.canUndo||history.canRedo),paint};
+ sync();return {bind,clear,sync,pause:()=>{stopAudio();sync();},hasEdits:()=>!!history&&(history.canUndo||history.canRedo),paint,view:(z,p)=>{if(!pcm)return;zoom.value=z;updatePan();pan.value=String(clamp(p,0,Number(pan.max)));paint();},selectSource:sec=>{if(!history||!pcm)return;const i=history.value.findIndex(s=>sec*pcm.rate>=s.start&&sec*pcm.rate<s.end);if(i>=0)setSelected(i,false);},segments:()=>history?.value||[],rate:()=>pcm?.rate||0,editRegion:(index,kind,delta)=>{if(!canEdit())return;change(()=>history.value.map((s,i)=>i!==index?s:kind==='move'?{...s,at:s.at+delta}:kind==='left'?{...s,at:s.at+delta,length:s.length-delta}:{...s,length:s.length+delta}));},playLatest:(edited,from=null)=>play(edited,true,from),playing:()=>!!node,latest,valid,canEdit,output:()=>valid()?output:null,selected:()=>selected,undo:()=>step('undo'),redo:()=>step('redo'),setLoop:(a,b,enabled)=>{if(!pcm)return;loopStart.value=String(a);loopEnd.value=String(b);loop.checked=enabled;},loopRange:()=>({start:Number(loopStart.value),end:Number(loopEnd.value),loop:loop.checked})};
 }
