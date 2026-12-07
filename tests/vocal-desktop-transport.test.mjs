@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {studioPlaybackWindow,studioClockPosition,noteAuditionWindow,studioBufferWindow} from '../src/vocal-desktop-transport.js';
+import {studioPlaybackWindow,studioClockPosition,noteAuditionWindow,studioBufferWindow,studioNoteHit} from '../src/vocal-desktop-transport.js';
 test('full song playback ignores legacy 10-second preview limit',()=>{
  assert.deepEqual(studioPlaybackWindow({duration:120,cursor:79}),{from:79,start:0,end:120,loop:false});
 });
@@ -60,4 +60,18 @@ test('large and legacy preview buffers remain clipped to requested PCM frames',(
  assert.deepEqual(studioBufferWindow({frames:48000000,rate:48000,start:2,end:3,shared:true}),{first:96000,last:144000,offset:0,duration:1,whole:false});
  assert.deepEqual(studioBufferWindow({frames:480000,rate:48000,start:2,end:3,shared:false}),{first:96000,last:144000,offset:0,duration:1,whole:false});
  assert.throws(()=>studioBufferWindow({frames:48000,rate:48000,start:0,end:2,shared:true}));
+});
+
+test('destination hit follows a shifted note and rejects its old source location',()=>{
+ const note={index:0,scoreStart:1,scoreEnd:2,centerCents:6000},seg={start:1000,end:2000,at:3000,length:1500};
+ assert.deepEqual(studioNoteHit(3.75,[note],[seg],1000,true),{note,index:0,start:3,end:4.5});
+ assert.equal(studioNoteHit(1.5,[note],[seg],1000,true),null);
+ assert.deepEqual(studioNoteHit(1.5,[note],[seg],1000,false),{note,index:0,start:1,end:2});
+});
+test('hit testing preserves the selected split segment and excludes destination gaps',()=>{
+ const note={index:0,scoreStart:1,scoreEnd:2,centerCents:6000};
+ const segments=[{start:1000,end:1500,at:3000,length:500},{start:1500,end:2000,at:5000,length:750}];
+ assert.deepEqual(studioNoteHit(5.25,[note],segments,1000,true),{note,index:1,start:5,end:5.75});
+ assert.equal(studioNoteHit(4,[note],segments,1000,true),null);
+ assert.equal(studioNoteHit(5.75,[note],segments,1000,true),null);
 });
