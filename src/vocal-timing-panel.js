@@ -107,13 +107,13 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
    stopAudio();const playStamp=playTicket;pauseOther?.();if(!ctx||ctx.state==='closed')ctx=new (window.AudioContext||window.webkitAudioContext)();
    if(ctx.state==='suspended')await ctx.resume();
    if(playStamp!==playTicket||!source||(!edited&&source!==captured)||edited&&(useLatest?latest()!==captured:!valid()||output!==captured))return;
-   const p=readPcmWav(bytes),window=studioBufferWindow({frames:p.frames,rate:p.rate,start:a,end:b,shared:!!shared});
-   const reused=!!prepared&&prepared.bytes===bytes&&prepared.ctx===ctx&&prepared.first===window.first&&prepared.last===window.last;
-   if(!reused){const buffer=ctx.createBuffer(1,window.last-window.first,p.rate),channel=buffer.getChannelData(0);for(let i=0;i<channel.length;i++)channel[i]=p.sample(window.first+i);prepared={bytes,ctx,first:window.first,last:window.last,buffer};}
+   const p=readPcmWav(bytes),pcmWindow=studioBufferWindow({frames:p.frames,rate:p.rate,start:a,end:b,shared:!!shared});
+   const reused=!!prepared&&prepared.bytes===bytes&&prepared.ctx===ctx&&prepared.first===pcmWindow.first&&prepared.last===pcmWindow.last;
+   if(!reused){const buffer=ctx.createBuffer(1,pcmWindow.last-pcmWindow.first,p.rate),channel=buffer.getChannelData(0);for(let i=0;i<channel.length;i++)channel[i]=p.sample(pcmWindow.first+i);prepared={bytes,ctx,first:pcmWindow.first,last:pcmWindow.last,buffer};}
    box.dataset.timingBufferReused=String(reused);
-   const n=ctx.createBufferSource();n.buffer=prepared.buffer;n.loop=repeat;n.loopStart=window.offset;n.loopEnd=Math.min(n.buffer.duration,window.offset+window.duration);n.connect(ctx.destination);node=n;
+   const n=ctx.createBufferSource();n.buffer=prepared.buffer;n.loop=repeat;n.loopStart=pcmWindow.offset;n.loopEnd=Math.min(n.buffer.duration,pcmWindow.offset+pcmWindow.duration);n.connect(ctx.destination);node=n;
    n.onended=()=>{if(node===n){node=null;n.disconnect();cancelAnimationFrame(raf);clock=null;onClock(b);delete box.dataset.timingPlaying;sync();}};
-   const startClock=ctx.currentTime+.02;clock={startClock,from:initial,to:b,loop:n.loop,loopStart:a};const offset=Math.max(0,Math.min(n.loopEnd,window.offset+initial-a));if(repeat)n.start(startClock,offset);else n.start(startClock,offset,Math.max(0,n.loopEnd-offset));box.dataset.timingStart=String(initial);box.dataset.timingLoopStart=String(a);const tick=()=>{if(node!==n||!clock)return;onClock(studioClockPosition({...clock,now:ctx.currentTime}));raf=requestAnimationFrame(tick);};tick();box.dataset.timingPlaying=edited?'edited':'original';box.dataset.timingLoop=String(n.loop);box.dataset.timingScheduleMs=String(Math.round(performance.now()-begin));sync();
+   const startClock=ctx.currentTime+.02;clock={startClock,from:initial,to:b,loop:n.loop,loopStart:a};const offset=Math.max(0,Math.min(n.loopEnd,pcmWindow.offset+initial-a));if(repeat)n.start(startClock,offset);else n.start(startClock,offset,Math.max(0,n.loopEnd-offset));box.dataset.timingStart=String(initial);box.dataset.timingLoopStart=String(a);const tick=()=>{if(node!==n||!clock)return;onClock(studioClockPosition({...clock,now:ctx.currentTime}));raf=requestAnimationFrame(tick);};tick();box.dataset.timingPlaying=edited?'edited':'original';box.dataset.timingLoop=String(n.loop);box.dataset.timingScheduleMs=String(Math.round(performance.now()-begin));sync();
   }catch(e){status.textContent=e.message;stopAudio();sync();}
  }
  const ro=new ResizeObserver(()=>{updatePan();paint();});ro.observe(canvas);
