@@ -5,6 +5,7 @@ import {fileSaver,canChooseLocation,saveResultText} from './file-save.js';
 import {ClipCache,verifyClip} from './vocal-ensemble-core.js';
 import {PROJECT_LIMIT,sha256,encodeProject,decodeProject,validateProjectForScore,historyList,historySave,historyDelete} from './vocal-project.js';
 import {mountEnsemble} from './vocal-ensemble.js';
+import {SESSION_LIMIT,packSession,unpackSession,validateSessionAudio,projectAudioInputs} from './vocal-session.js';
 import {mountNoteEditor} from './vocal-note-editor.js';
 import {mountVocalWorkspace} from './vocal-workspace.js';
 import {mountAudioAnalysis} from './vocal-analysis-panel.js';
@@ -39,8 +40,10 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   }
   function invalidate(reason){if(result||busy){clearAudio();message(reason||'가창 조건이 변경되었습니다. 다시 생성해 주세요.');}}
   function validResult(r=result){if(!r||r.doc!==state.doc)return false;try{return renderIdentity(getInputs())===r.identity;}catch{return false;}}
-  function buttons(){analysisPanel?.sync();review?.sync();workspace?.sync();voiceLibrary?.sync();noteEditor?.sync();ensemble?.sync();projectPanel?.sync();q('[data-render]').disabled=busy||exporting||projectBusy||libraryBusy||!currentModel();q('[data-logic]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-midi]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-download]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-save-mode]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-mix-preview]').disabled=busy||exporting||projectBusy||!result||!backing||!q('[data-backing-confirm]').checked;q('[data-vocal-preview]').disabled=!result||exporting||projectBusy;const aligned=q('[data-aligned-wav]');if(aligned)aligned.disabled=busy||exporting||projectBusy||libraryBusy||!result;}
-  function showVocal(){if(!result)return;audio.pause();if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}audio.src=url;audio.hidden=false;}
+  function latestResult(){return validResult()?analysisPanel?analysisPanel.latest():result:null;}
+  function latestGuard(captured,latest){return result===captured&&validResult()&&latestResult()===latest;}
+  function buttons(){analysisPanel?.sync();review?.sync();workspace?.sync();voiceLibrary?.sync();noteEditor?.sync();ensemble?.sync();projectPanel?.sync();q('[data-render]').disabled=busy||exporting||projectBusy||libraryBusy||!currentModel();q('[data-logic]').disabled=busy||exporting||projectBusy||libraryBusy||!latestResult();q('[data-midi]').disabled=busy||exporting||projectBusy||libraryBusy||!result;q('[data-download]').disabled=busy||exporting||projectBusy||libraryBusy||!latestResult();q('[data-save-mode]').disabled=busy||exporting||projectBusy||libraryBusy;q('[data-mix-preview]').disabled=busy||exporting||projectBusy||!latestResult()||!backing||!q('[data-backing-confirm]').checked;q('[data-vocal-preview]').disabled=!latestResult()||exporting||projectBusy;const aligned=q('[data-aligned-wav]');if(aligned)aligned.disabled=busy||exporting||projectBusy||libraryBusy||!latestResult();}
+  function showVocal(bytes=result?.bytes){if(!result||!bytes)return;audio.pause();if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}if(bytes===result.bytes)audio.src=url;else{previewUrl=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));audio.src=previewUrl;}audio.hidden=false;}
   function workerJob(kind,args){return new Promise((resolve,reject)=>{const w=new Worker(new URL('./vocal-workflow-worker.js',import.meta.url),{type:'module'});const finish=(fn,v)=>{clearTimeout(timer);w.terminate();fn(v);};const timer=setTimeout(()=>finish(reject,Error('오디오 처리 시간 한도 초과')),120000);w.onmessage=e=>e.data.ok?finish(resolve,e.data.result):finish(reject,Error(e.data.error));w.onerror=()=>finish(reject,Error('오디오 처리 실패'));w.onmessageerror=()=>finish(reject,Error('오디오 데이터 처리 실패'));w.postMessage({kind,args});});}
   function currentModel(){return engineAuthorized?models.find(m=>m.id===modelSel.value):undefined;}
   function syncStyle(){noteEditor?.sync();ensemble?.sync();const m=currentModel(),s=STYLES[q('[data-style]').value];for(const [key,,, ,cap,neutral] of controls){const i=exp.querySelector('[data-key="'+key+'"]');i.disabled=busy||projectBusy||!m?.expressions.includes(cap);i.value=!m?.expressions.includes(cap)?neutral:s[key];i.previousElementSibling.textContent=i.value;}q('[data-credit]').textContent=m?(m.credit.startsWith('Vocal: ')?m.credit:'Vocal: '+m.credit)+' · '+m.gender+' · '+m.termsUrl+(m.usageScope==='private-noncommercial'?' · 비상업적 개인 사용 전용':''):'';q('[data-render]').disabled=busy||projectBusy||libraryBusy||!m;q('[data-project]').disabled=busy||projectBusy||libraryBusy||!m;workspace?.sync();review?.sync();}
@@ -110,7 +113,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
       if(!reused&&bytes.byteLength<=singleCache.limit){singleCache.set(identity,bytes);audioLibrary.set(identity,{title:state.filename||'악보',model:model.label,credit:model.credit,range:plan.startMeasure+'–'+(plan.startMeasure+plan.measures.length-1),savedAt:new Date().toISOString()});for(const k of audioLibrary.keys())if(!singleCache.items.has(k))audioLibrary.delete(k);}
       const wav=new Blob([bytes],{type:'audio/wav'});
       result={bytes,plan,model,style,identity,doc};url=URL.createObjectURL(wav);renderPlan=plan;audio.src=url;audio.hidden=false;
-      q('[data-download]').hidden=false;
+      q('[data-download]').hidden=false;q('[data-download]').textContent='최신 구간 보컬 WAV 저장';
       q('[data-preview-actions]').hidden=false;
       message((reused?'캐시 재사용 · ':'보컬 WAV 반환 완료 · ')+((performance.now()-started)/1000).toFixed(2)+'초 · Vocal: '+model.credit+' · 청취 및 Logic 동기화를 확인하세요.');
     }catch(e){clearAudio();message(e.message);}finally{
@@ -119,33 +122,33 @@ export function mountVocalStudio({state,scoreParts,openScore}){
       q('[data-disconnect]').disabled=false;q('[data-render]').disabled=!m;q('[data-project]').disabled=!m;buttons();
     }
   };
-  q('[data-download]').onclick=()=>{if(!validResult()){invalidate('악보가 변경되었습니다. 새 가창을 생성해 주세요.');buttons();return;}const captured=result;void saveSingle('wav','vocal-guide',()=>captured.bytes,()=>result===captured&&validResult());};
+  q('[data-download]').onclick=()=>{const latest=latestResult();if(!latest){message('최신 편집 결과를 먼저 처리하세요.');buttons();return;}const captured=result;void saveSingle('wav','vocal-guide',()=>latest.bytes,()=>latestGuard(captured,latest));};
   q('[data-midi]').onclick=()=>{if(!validResult())return;const captured=result;void saveSingle('midi','tempo-map',()=>tempoMidi(captured.plan),()=>result===captured&&validResult());};
-  q('[data-vocal-preview]').onclick=()=>{if(!validResult()){invalidate();return;}showVocal();message('보컬 단독 미리 듣기');};
+  q('[data-vocal-preview]').onclick=()=>{const latest=latestResult();if(!latest)return;showVocal(latest.bytes);message('최신 보컬 단독 미리 듣기');};
   q('[data-mix-preview]').onclick=async()=>{
-    if(projectBusy||exporting||!validResult()||!backing||!q('[data-backing-confirm]').checked)return;
-    const captured=result,b=backing,options={backingOffset:Number(q('[data-backing-offset]').value),vocalGain:Number(q('[data-vocal-gain]').value)/100,backingGain:Number(q('[data-backing-gain]').value)/100};
+    if(projectBusy||exporting||!latestResult()||!backing||!q('[data-backing-confirm]').checked)return;
+    const captured=result,latest=latestResult(),b=backing,options={backingOffset:Number(q('[data-backing-offset]').value),vocalGain:Number(q('[data-vocal-gain]').value)/100,backingGain:Number(q('[data-backing-gain]').value)/100};
     exporting=true;buttons();message('반주와 보컬을 같은 시간축으로 합치는 중…');
     try{
-      const mix=await workerJob('mix',[captured.bytes,b.bytes,captured.plan,options]);
-      if(result!==captured||backing!==b||!validResult()||!q('[data-backing-confirm]').checked||options.backingOffset!==Number(q('[data-backing-offset]').value)||options.vocalGain!==Number(q('[data-vocal-gain]').value)/100||options.backingGain!==Number(q('[data-backing-gain]').value)/100)throw Error('반주 설정이 변경되어 미리듣기 결과를 폐기했습니다.');
+      const mix=await workerJob('mix',[latest.bytes,b.bytes,captured.plan,options]);
+      if(!latestGuard(captured,latest)||backing!==b||!q('[data-backing-confirm]').checked||options.backingOffset!==Number(q('[data-backing-offset]').value)||options.vocalGain!==Number(q('[data-vocal-gain]').value)/100||options.backingGain!==Number(q('[data-backing-gain]').value)/100)throw Error('반주 설정이 변경되어 미리듣기 결과를 폐기했습니다.');
       showVocal();previewUrl=URL.createObjectURL(new Blob([mix.wav],{type:'audio/wav'}));audio.src=previewUrl;
       message('보컬 + 반주 미리 듣기 · 클리핑 보호 '+(mix.peakReduction*100).toFixed(0)+'% · 자동 시간 늘이기 없음');
     }catch(e){message(e.message);}finally{exporting=false;buttons();}
   };
   q('[data-logic]').onclick=async()=>{
-    if(busy||projectBusy||exporting||libraryBusy||!validResult())return;
-    const captured=result;exporting=true;buttons();message('Logic용 정렬 WAV와 템포 MIDI를 만드는 중…');
+    if(busy||projectBusy||exporting||libraryBusy||!latestResult())return;
+    const captured=result,latest=latestResult();exporting=true;buttons();message('Logic용 최신 정렬 WAV와 템포 MIDI를 만드는 중…');
     try{
       const outcome=await saveFile('zip','Logic-guide',async()=>{
-      const aligned=await workerJob('aligned',[captured.bytes,captured.plan]);
-      const manifest=logicManifest(captured.plan,captured.model,captured.style,aligned);
+      const aligned=await workerJob('aligned',[latest.bytes,captured.plan]);
+      const manifest={...logicManifest(captured.plan,captured.model,captured.style,aligned),revision:{sourceSha256:await sha256(captured.bytes),outputSha256:await sha256(latest.bytes),alignedSha256:await sha256(aligned.wav),edited:latest.bytes!==captured.bytes}};
       const zip=new JSZip();zip.file('01-Vocal-from-score-start.wav',aligned.wav);
       zip.file('02-Tempo-map.mid',tempoMidi(captured.plan));zip.file('03-Timeline.json',JSON.stringify(manifest,null,2));
       zip.file('README.txt','J-WOO / Vocal: '+captured.model.credit+'\\nModel terms: '+captured.model.termsUrl+'\\nImport the aligned WAV at score start (usually bar 1, beat 1). Do not add the clip offset again.\\nKeep your existing tempo map if it matches. Optional MIDI contains tempo events, not notes or time signatures. Check pickups and meter manually.\\nNo backing audio included. No Flex/time stretch was applied. Audition and actual Logic alignment must be checked.\\n');
       const blob=await zip.generateAsync({type:'blob',compression:'STORE'});
       return blob;
-      },()=>result===captured&&validResult());message(saveResultText(outcome));
+      },()=>latestGuard(captured,latest));message(saveResultText(outcome));
     }catch(e){message(e.message);}finally{exporting=false;buttons();}
   };
   audio.ontimeupdate=()=>{if(!renderPlan)return;const i=renderPlan.measures.findIndex(m=>audio.currentTime>=secondsAt(renderPlan,m.start)&&audio.currentTime<secondsAt(renderPlan,m.end));q('[data-position]').textContent=i<0?'':(renderPlan.startMeasure+i)+'마디';};
@@ -171,11 +174,11 @@ export function mountVocalStudio({state,scoreParts,openScore}){
       if(!response.ok)throw Error('렌더 실패 ('+response.status+').');
       return boundedAudio(response);
     },
-    saveFile
+    saveFile,getEdited:()=>{const latest=latestResult();return latest&&result?{identity:result.identity,original:result.bytes,bytes:latest.bytes}:null;}
   });
   // Explicit local checkpoint workflow; no silent replacement of the user's score.
   const project=document.createElement('section');project.className='vocal-project-panel';
-  project.innerHTML='<h3>Project / 작업 저장</h3><p>악보·가창 설정·캐릭터·음표별 편집을 함께 저장합니다. 음원과 접근 키는 포함하지 않습니다.</p><label>프로젝트 이름<input data-project-title maxlength="160" placeholder="현재 악보 이름"></label><div class="vocal-actions"><button type="button" data-save-project>프로젝트 파일 저장</button><button type="button" data-checkpoint>로컬 이력 저장</button></div><label>저장한 프로젝트 파일 열기<input type="file" data-load-project accept=".json,application/json"></label><p data-project-status role="status" aria-live="polite"></p><div class="vocal-actions"><button type="button" data-project-restore hidden>확인 후 프로젝트 복원 (현재 악보 교체 가능)</button><button type="button" data-project-cancel hidden>복원 취소</button></div><h4>최근 로컬 저장 지점 (최대 5개)</h4><div data-project-history></div><h4>현재 연결의 단일 보컬 음원 보관함</h4><p>최대 128 MiB · 이전 결과는 현재 악보의 최신 음원으로 취급하지 않습니다. 연결을 다시 설정하면 비워집니다.</p><div data-audio-library></div><button type="button" data-audio-clear>보관함 비우기</button>';
+  project.innerHTML='<h3>Project / 작업 저장</h3><p>악보·가창 설정·캐릭터·음표별 편집을 함께 저장합니다. JSON은 기존 설정 전용입니다. 음원 프로젝트(.jwoo)는 원본·편집 WAV, 이력, 반주와 성부 음원을 포함합니다. 접근 키와 모델 파일은 포함하지 않습니다.</p><label>프로젝트 이름<input data-project-title maxlength="160" placeholder="현재 악보 이름"></label><div class="vocal-actions"><button type="button" data-save-project>설정 JSON 저장</button><button type="button" data-save-session>음원 프로젝트 저장 (.jwoo)</button><button type="button" data-checkpoint>로컬 이력 저장</button></div><label>저장한 프로젝트 파일 열기<input type="file" data-load-project accept=".json,.jwoo,application/json,application/octet-stream"></label><p data-project-status role="status" aria-live="polite"></p><div class="vocal-actions"><button type="button" data-project-restore hidden>확인 후 프로젝트 복원 (현재 악보 교체 가능)</button><button type="button" data-project-cancel hidden>복원 취소</button></div><h4>최근 로컬 저장 지점 (최대 5개)</h4><div data-project-history></div><h4>현재 연결의 단일 보컬 음원 보관함</h4><p>최대 128 MiB · 이전 결과는 현재 악보의 최신 음원으로 취급하지 않습니다. 연결을 다시 설정하면 비워집니다.</p><div data-audio-library></div><button type="button" data-audio-clear>보관함 비우기</button>';
   q('[data-save-settings]').insertAdjacentElement('afterend',project);const pq=s=>project.querySelector(s),pm=s=>pq('[data-project-status]').textContent=s;
   let pending=null,history=[],projectTicket=0,projectLock=[];
   function setProjectBusy(active){projectBusy=active;if(active){projectLock=[...dialog.querySelectorAll('button,input,select,textarea')].filter(e=>!project.contains(e)).map(e=>[e,e.disabled]);for(const [e] of projectLock)e.disabled=true;}else{for(const [e,disabled] of projectLock)e.disabled=disabled;projectLock=[];modelSel.disabled=!modelSel.options.length;const m=currentModel();for(const [key,,,,cap] of controls)exp.querySelector('[data-key="'+key+'"]').disabled=!m?.expressions.includes(cap);q('[data-project]').disabled=!m;buttons();}projectPanel.sync();}
@@ -192,23 +195,38 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     projectPanel?.sync();
   }
   function drawLibrary(){const box=pq('[data-audio-library]');box.replaceChildren();for(const [id,m] of [...audioLibrary].reverse()){if(!singleCache.items.has(id))continue;const row=document.createElement('div');row.className='vocal-library-row';const l=document.createElement('span');l.textContent=m.title+' · '+m.range+'마디 · '+m.model+' · '+new Date(m.savedAt).toLocaleTimeString();const b=document.createElement('button');b.type='button';b.dataset.libraryDownload='1';b.textContent='WAV 저장';b.onclick=()=>{const bytes=singleCache.get(id);if(bytes)void saveSingle('wav','archived-vocal-'+m.savedAt.replace(/[^0-9]/g,''),()=>bytes,()=>singleCache.items.has(id),m.title,pm);};row.append(l,b);box.append(row);}}
-  async function prepare(text){
+  async function prepare(text,session=null){
     if(busy||exporting||projectBusy||libraryBusy)return;const ticket=++projectTicket;pending=null;setProjectBusy(true);
-    try{const p=await decodeProject(text);const doc=new DOMParser().parseFromString(p.score.xml,'application/xml');if(doc.querySelector('parsererror')||doc.documentElement.localName!=='score-partwise')throw Error('MusicXML 형식 오류');validateProjectForScore(p,doc,models);if(ticket!==projectTicket)return;pending={p,doc};pm('복원 준비: '+p.title+' · '+p.tracks.length+'개 성부 · 저장된 악보와 설정을 불러오려면 확인하세요.');}catch(e){pm('복원 차단 · '+e.message);}finally{setProjectBusy(false);}
+    try{if(text instanceof Blob){if(text.name?.toLowerCase().endsWith('.jwoo')){session=await unpackSession(text);text=JSON.stringify(session.project);}else{if(text.size>PROJECT_LIMIT)throw Error('프로젝트 8 MiB 한도');text=await text.text();}}const p=await decodeProject(text);const doc=new DOMParser().parseFromString(p.score.xml,'application/xml');if(doc.querySelector('parsererror')||doc.documentElement.localName!=='score-partwise')throw Error('MusicXML 형식 오류');validateProjectForScore(p,doc,models);let verified=null;if(session){const expected=projectAudioInputs(p,doc,models);verified=await validateSessionAudio(session,expected.single,expected.rows);}if(ticket!==projectTicket)return;pending={p,doc,verified};pm('복원 준비: '+p.title+' · '+p.tracks.length+'개 성부 · 저장된 악보와 설정을 불러오려면 확인하세요.');}catch(e){pm('복원 차단 · '+e.message);}finally{setProjectBusy(false);}
   }
   function applySettings(p){const s=p.settings;refreshLanes();lane.value=JSON.stringify(s.lane);q('[data-verse]').value=s.verse;q('[data-bpm]').value=s.defaultBpm;q('[data-tempo-scale]').value=s.tempoScale;q('[data-from]').value=s.startMeasure;q('[data-to]').value=s.endMeasure??'';q('[data-chord]').value=s.chordMode;q('[data-missing]').value=s.missingLyric;q('[data-gender]').value=s.gender;q('[data-register]').value=s.register??'0';q('[data-style]').value=s.preset;fillModels();modelSel.value=s.modelId;syncStyle();for(const [key] of controls){const el=exp.querySelector('[data-key="'+key+'"]');el.value=s.style[key];el.previousElementSibling.textContent=el.value;}q('[data-backing-offset]').value=s.backingOffset;q('[data-vocal-gain]').value=s.vocalGain;q('[data-backing-gain]').value=s.backingGain;q('[data-backing-confirm]').checked=false;backingLoad++;backing=null;q('[data-backing]').value='';q('[data-backing-info]').textContent='반주 파일은 다시 불러오세요.';clearAudio();noteEditor.restore(p.singleEdits);ensemble.restore({tracks:p.tracks,edits:p.ensembleEdits});pq('[data-project-title]').value=p.title;review?.restore(p.workflow?.region);buttons();}
   pq('[data-project-restore]').onclick=async()=>{
-    if(!pending||busy||exporting||projectBusy||libraryBusy)return;const {p,doc}=pending;const ticket=++projectTicket;setProjectBusy(true);
+    if(!pending||busy||exporting||projectBusy||libraryBusy)return;const {p,doc,verified}=pending;const ticket=++projectTicket;setProjectBusy(true);
     try{validateProjectForScore(p,doc,models);const same=state.doc&&new XMLSerializer().serializeToString(state.doc)===p.score.xml;
       if(!same){if(!await openScore(doc,p.score.filename))throw Error('악보 열기 실패 · 기존 작업 보존');}
-      if(ticket!==projectTicket)throw Error('복원 취소');validateProjectForScore(p,state.doc,models);applySettings(p);pending=null;pm('프로젝트 복원 완료 · 반주는 다시 불러오고 음원은 생성하거나 보관함에서 확인하세요.');
+      if(ticket!==projectTicket)throw Error('복원 취소');validateProjectForScore(p,state.doc,models);applySettings(p);if(verified){if(verified.backing){backing=verified.backing;q('[data-backing-confirm]').checked=backing.confirmed;q('[data-backing-info]').textContent=backing.name+' · '+backing.seconds.toFixed(3)+'초 · 저장된 반주';ensemble.backingChanged();}if(verified.single){const inputs=getInputs();result={...inputs,bytes:verified.single.bytes,identity:renderIdentity(inputs),doc:state.doc};url=URL.createObjectURL(new Blob([result.bytes],{type:'audio/wav'}));renderPlan=result.plan;audio.src=url;audio.hidden=false;q('[data-download]').hidden=false;q('[data-preview-actions]').hidden=false;analysisPanel.restore(result,verified.single);}ensemble.restoreAudio(verified.tracks);buttons();}pending=null;pm(verified?'음원 프로젝트 복원 완료 · AI 재생성 없음':'프로젝트 복원 완료 · 반주는 다시 불러오고 음원은 생성하거나 보관함에서 확인하세요.');
     }catch(e){pm('복원 실패 · '+e.message);}finally{setProjectBusy(false);}
   };
   pq('[data-project-cancel]').onclick=()=>{pending=null;projectTicket++;pm('복원을 취소했습니다.');projectPanel.sync();};
-  pq('[data-load-project]').onchange=async()=>{const f=pq('[data-load-project]').files?.[0];pq('[data-load-project]').value='';if(!f)return;if(f.size>PROJECT_LIMIT){pm('프로젝트 8 MiB 한도');return;}try{await prepare(await f.text());}catch(e){pm(e.message);}};
+  pq('[data-load-project]').onchange=async()=>{const f=pq('[data-load-project]').files?.[0];pq('[data-load-project]').value='';if(!f)return;await prepare(f);};
+  async function sessionBlob(){
+   const p=await snapshot(),assets=Object.create(null),s={single:null,ensemble:[],backing:null};
+   if(validResult()){
+    const captured=result,x=analysisPanel.snapshot();s.single={plan:captured.plan,identity:captured.identity,source:'single-source',analysis:x?.analysis||null,pitch:null,timing:null};assets['single-source']=captured.bytes;
+    if(x){
+     s.single.pitch={history:x.pitch.history,output:null};s.single.timing={history:x.timing.history,output:null,loop:x.timing.loop};
+     if(x.pitch.output){assets['single-pitch']=x.pitch.output.bytes;s.single.pitch.output={asset:'single-pitch',observed:x.pitch.output.observed};}
+     if(x.timing.output){assets['single-timing']=x.timing.output.bytes;s.single.timing.output={asset:'single-timing',observed:x.timing.output.observed,inputSha:await sha256(x.pitch.history.current.length?x.pitch.output.bytes:captured.bytes)};}
+    }
+   }
+   for(const [i,t] of ensemble.audioSnapshot().entries()){const id='track-'+i;assets[id]=t.bytes;if(t.edited)assets[id+'-edited']=t.edited;s.ensemble.push({id:t.id,key:t.key,source:id,edited:t.edited?id+'-edited':null});}
+   if(backing){assets.backing=backing.bytes;s.backing={asset:'backing',name:backing.name.slice(0,180),confirmed:q('[data-backing-confirm]').checked};}
+   const expected=projectAudioInputs(p,state.doc,models);await validateSessionAudio({project:p,state:s,assets},expected.single,expected.rows);return packSession(p,s,assets);
+  }
+  pq('[data-save-session]').onclick=async()=>{if(busy||exporting||projectBusy||libraryBusy)return;setProjectBusy(true);const doc=state.doc,xml=new XMLSerializer().serializeToString(doc);try{const outcome=await saveFile('session','Vocal-Session',sessionBlob,()=>state.doc===doc&&new XMLSerializer().serializeToString(doc)===xml,pq('[data-project-title]').value.trim()||state.filename);pm(saveResultText(outcome));}catch(e){pm('음원 프로젝트 저장 실패 · '+e.message);}finally{setProjectBusy(false);}};
   async function save(kind){if(busy||exporting||projectBusy||libraryBusy)return;setProjectBusy(true);try{if(kind==='file'){const doc=state.doc,xml=new XMLSerializer().serializeToString(doc),title=pq('[data-project-title]').value.trim()||state.filename;const outcome=await saveFile('json','Vocal-Project',async()=>encodeProject(await snapshot()),()=>state.doc===doc&&new XMLSerializer().serializeToString(doc)===xml,title);pm(saveResultText(outcome));}else{const p=await snapshot();await historySave(p);await refreshHistory();pm('로컬 이력 저장 완료');}}catch(e){pm('저장 실패 · '+e.message);}finally{setProjectBusy(false);}}
   pq('[data-save-project]').onclick=()=>save('file');pq('[data-checkpoint]').onclick=()=>save('history');pq('[data-audio-clear]').onclick=()=>{if(busy||exporting||projectBusy)return;singleCache.clear();audioLibrary.clear();review?.clear();review?.sync();drawLibrary();pm('보관함을 비웠습니다. 현재 가창 결과는 유지합니다.');};
-  projectPanel={sync:()=>{const locked=busy||exporting||projectBusy||libraryBusy;for(const e of project.querySelectorAll('button,input'))e.disabled=locked;for(const key of ['[data-save-project]','[data-checkpoint]'])pq(key).disabled=locked||!state.doc||!currentModel();pq('[data-project-restore]').hidden=!pending;pq('[data-project-cancel]').hidden=!pending;drawLibrary();for(const e of pq('[data-audio-library]').querySelectorAll('button'))e.disabled=locked;}};
+  projectPanel={sync:()=>{const locked=busy||exporting||projectBusy||libraryBusy;for(const e of project.querySelectorAll('button,input'))e.disabled=locked;for(const key of ['[data-save-project]','[data-save-session]','[data-checkpoint]'])pq(key).disabled=locked||!state.doc||!currentModel();pq('[data-project-restore]').hidden=!pending;pq('[data-project-cancel]').hidden=!pending;drawLibrary();for(const e of pq('[data-audio-library]').querySelectorAll('button'))e.disabled=locked;}};
   q('.jwoo-vocal-launch').addEventListener('click',()=>{void refreshHistory();projectPanel.sync();});
   const libraryHost=document.createElement('div');q('[data-voice-hint]').before(libraryHost);
   async function refreshInstalled(model,guard=()=>true,select=false){
@@ -230,10 +248,10 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     onSelect:async model=>{try{await refreshInstalled(model,()=>!busy&&!projectBusy&&!exporting,true);}catch(e){message(e.message);}}
   });
   workspace=mountVocalWorkspace({dialog,libraryHost,project,getPlan:()=>currentModel()?getInputs().plan:getScorePlan(),canEdit:()=>!!currentModel()&&!busy&&!exporting&&!projectBusy&&!libraryBusy,selectNote:i=>noteEditor.selectNote(i),canPitch:()=>currentModel()?.noteEditVersion===1&&currentModel().expressions.includes('pitch'),editContext:()=>[state.doc,scoreSource(),currentModel()?.id,q('[data-register]').value],applyPitch:(i,points)=>noteEditor.pitch('single',i,points),applyGeometry:(indices,delta)=>{const {plan,model}=getInputs(false),shift=registerShift(plan,model,q('[data-register]').value);noteEditor.geometry('single',indices,delta,p=>applyVocalRegister(p,model,String(shift)));},stepHistory:direction=>{const {plan,model}=getInputs(false),shift=registerShift(plan,model,q('[data-register]').value);return noteEditor.history('single',direction,p=>applyVocalRegister(p,model,String(shift)));},onMessage:message,locked:()=>busy||exporting||projectBusy||libraryBusy});
-  analysisPanel=mountAudioAnalysis({host:dialog.querySelector('[data-workspace-section=editor]'),getResult:()=>validResult()?result:null,request,locked:()=>busy||exporting||projectBusy||libraryBusy,available:()=>analysisSupported&&engineAuthorized,tuningAvailable:()=>tuningSupported&&engineAuthorized,timingAvailable:()=>timingSupported&&engineAuthorized,pauseOther:()=>{audio.pause();dialog.querySelector('[data-ens-audio]')?.pause();review?.stop();},selectNote:i=>{noteEditor.selectNote(i);workspace?.select(i);},setLock:active=>{exporting=active;buttons();},saveTuned:(bytes,guard,suffix='tuned-vocal')=>saveSingle('wav',suffix,()=>bytes,guard)});
+  analysisPanel=mountAudioAnalysis({host:dialog.querySelector('[data-workspace-section=editor]'),getResult:()=>validResult()?result:null,request,locked:()=>busy||exporting||projectBusy||libraryBusy,available:()=>analysisSupported&&engineAuthorized,tuningAvailable:()=>tuningSupported&&engineAuthorized,timingAvailable:()=>timingSupported&&engineAuthorized,pauseOther:()=>{audio.pause();dialog.querySelector('[data-ens-audio]')?.pause();review?.stop();},selectNote:i=>{noteEditor.selectNote(i);workspace?.select(i);},setLock:active=>{exporting=active;if(active){audio.pause();dialog.querySelector('[data-ens-audio]')?.pause();}buttons();},saveTuned:(bytes,guard,suffix='tuned-vocal')=>saveSingle('wav',suffix,()=>bytes,guard)});
   const exportSection=dialog.querySelector('[data-workspace-section=export]');
   const alignedButton=document.createElement('button');alignedButton.type='button';alignedButton.dataset.alignedWav='1';alignedButton.textContent='Logic용 정렬 WAV만 저장';q('[data-logic]').before(alignedButton);
-  alignedButton.onclick=()=>{if(!validResult())return;const captured=result;void saveSingle('wav','score-start-aligned',async()=>(await workerJob('aligned',[captured.bytes,captured.plan])).wav,()=>result===captured&&validResult());};
+  alignedButton.onclick=()=>{const latest=latestResult();if(!latest)return;const captured=result;void saveSingle('wav','score-start-aligned',async()=>(await workerJob('aligned',[latest.bytes,captured.plan])).wav,()=>latestGuard(captured,latest));};
   review=mountIterationPanel({host:dialog.querySelector('[data-workspace-section=editor]'),cache:singleCache,getInputs,getFull:()=>validResult()?{...result,source:scoreSource()}:null,getDoc:()=>state.doc,getSource:scoreSource,render:async x=>{const r=await request('/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:x.plan,modelId:x.model.id,style:x.style})});if(!r.ok)throw Error('구간 가창 실패 ('+r.status+')');return boundedAudio(r);},locked:()=>busy||exporting||projectBusy||libraryBusy||!engineAuthorized||!currentModel(),setLock:active=>{exporting=active;buttons();},pauseMain:()=>{audio.pause();dialog.querySelector('[data-ens-audio]')?.pause();},onMetrics:()=>{dialog.dataset.planMemoHits=String(planMemo.hits);dialog.dataset.planMemoMisses=String(planMemo.misses);}});
   dialog.querySelector('[data-tuning-audio]')?.addEventListener('play',()=>{analysisPanel?.pauseTiming();audio.pause();dialog.querySelector('[data-ens-audio]')?.pause();review?.stop();});
   audio.addEventListener('play',()=>{analysisPanel?.pauseTiming();review?.stop();dialog.querySelector('[data-tuning-audio]')?.pause();});dialog.querySelector('[data-ens-audio]')?.addEventListener('play',()=>{analysisPanel?.pauseTiming();review?.stop();});

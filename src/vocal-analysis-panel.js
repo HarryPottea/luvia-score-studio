@@ -138,5 +138,5 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){(activeDomain==='timing'?timing:tuning)[e.shiftKey?'redo':'undo']();e.preventDefault();}
  });
  const ro=new ResizeObserver(()=>paint());ro.observe(canvas);
- reset();sync();return {sync,clear:reset,close:()=>{smart=null;tuning?.pause();timing?.pause();},pauseTiming:()=>timing?.pause()};
+ reset();sync();return {sync,clear:reset,latest:()=>source?timing?.latest()||(!tuning?.hasEdits()&&!timing?.hasEdits()?source:null):getResult(),snapshot:()=>source&&analysis?{analysis,pitch:tuning.snapshot(),timing:timing.snapshot()}:null,restore(captured,x){reset();if(!x?.analysis)return;source=captured;show(x.analysis,captured.plan);tuning.restore(x.pitch);timing.restore(x.timing);box.dataset.analysisState='ready';status.textContent='저장된 실제 음원 및 편집 이력 복원';sync();paint();},close:()=>{smart=null;tuning?.pause();timing?.pause();},pauseTiming:()=>timing?.pause()};
 }

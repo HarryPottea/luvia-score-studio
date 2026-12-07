@@ -5,6 +5,7 @@ const types=Object.freeze({
  zip:{mime:'application/zip',ext:'.zip',label:'ZIP 패키지'},
  ustx:{mime:'text/yaml',ext:'.ustx',label:'OpenUtau 프로젝트'},
  json:{mime:'application/json',ext:'.json',label:'J-WOO 프로젝트'},
+ session:{mime:'application/octet-stream',ext:'.jwoo',label:'J-WOO 음원 프로젝트'},
  musicxml:{mime:'application/vnd.recordare.musicxml+xml',ext:'.musicxml',label:'MusicXML 악보'}
 });
 const reserved=/^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i;

@@ -21,7 +21,7 @@ export function normalizeEdits(edits,count){
 }
 export function createTuningHistory(count){
  let current=[],past=[],future=[];const clone=x=>JSON.parse(JSON.stringify(x));
- return {get value(){return clone(current);},get canUndo(){return past.length>0;},get canRedo(){return future.length>0;},
+ return {get value(){return clone(current);},snapshot:()=>clone({current,past,future}),restore(h){if(!h||!Array.isArray(h.past)||!Array.isArray(h.future)||h.past.length+h.future.length>100)fail();const c=normalizeEdits(h.current,count),p=h.past.map(x=>normalizeEdits(x,count)),f=h.future.map(x=>normalizeEdits(x,count));current=c;past=p;future=f;},get canUndo(){return past.length>0;},get canRedo(){return future.length>0;},
  commit(edits){const n=normalizeEdits(edits,count);if(JSON.stringify(n)===JSON.stringify(current))return false;past.push(current);if(past.length>100)past.shift();current=n;future=[];return true;},
  undo(){if(!past.length)return false;future.push(current);current=past.pop();return true;},redo(){if(!future.length)return false;past.push(current);current=future.pop();return true;}};
 }
