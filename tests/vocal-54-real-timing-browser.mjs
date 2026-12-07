@@ -146,8 +146,12 @@ export async function verifyRealTimingBrowser({host,key,origin}){
     await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
     await page.locator('.jwoo-vocal-launch').click();await d.getByText('고급 · 수동 연결',{exact:true}).click();await d.locator('[data-token]').fill(key);await d.locator('[data-connect]').click();
     await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 2종'));
-    await project.locator('[data-load-project]').setInputFiles({name:pkg.name,mimeType:'application/octet-stream',buffer:pkg.bytes});
-     await page.waitForFunction(()=>/복원 준비:|복원 차단/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:60000});
+    const load=project.locator('[data-load-project]');
+     // Native connection can report voices before the asynchronous managed-library refresh unlocks project controls. A real user cannot choose a file while the input is disabled; setInputFiles alone does not enforce that gate.
+     await page.waitForFunction(()=>{const input=document.querySelector('[data-load-project]');return input&&!input.disabled&&document.querySelector('[data-engine]')?.textContent==='로컬 엔진 감지됨';},{},{timeout:60000});
+     assert.ok(await load.isEnabled(),'Project input must be enabled before selecting a file');
+     await load.setInputFiles({name:pkg.name,mimeType:'application/octet-stream',buffer:pkg.bytes});
+     try{await page.waitForFunction(()=>/복원 준비:|복원 차단/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:60000});}catch(e){console.error('JWOO54_SESSION_PREPARE_DIAGNOSTIC '+JSON.stringify({project:await project.locator('[data-project-status]').textContent(),library:await d.locator('[data-library-status]').textContent(),inputEnabled:await load.isEnabled(),restoreVisible:await project.locator('[data-project-restore]').isVisible(),pageErrors:errors}));throw e;}
      const preparation=await project.locator('[data-project-status]').textContent();assert.match(preparation,/^복원 준비:/,'Valid session rejected: '+preparation);
      await project.locator('[data-project-restore]').waitFor({state:'visible',timeout:60000});await project.locator('[data-project-restore]').click();
     await page.waitForFunction(()=>/음원 프로젝트 복원 완료|복원 실패/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:60000});
