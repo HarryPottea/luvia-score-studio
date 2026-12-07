@@ -5,13 +5,23 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm,realpath} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {_electron as electron} from 'playwright';
 if(process.platform!=='win32'||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted')throw Error('Hosted Windows CI only');
 const root=await mkdtemp(path.join(await realpath(process.env.RUNNER_TEMP),'jwoo-electron-'));
 const payload=path.join(root,'payload'),profile=path.join(root,'local','J-WOO Vocal Engine 5.1'),repo=process.cwd();
 const key=randomBytes(32).toString('hex'),proof=path.join(root,'proof.json'),savePath=path.join(root,'guide.wav'),wavPath=path.join(root,'fixture.wav');
-let application;
+let application,phase='fixture',passed=false;
+const mark=p=>{phase=p;console.log('DESKTOP_ELECTRON_PHASE '+p);};
+function terminateTestProcess(){
+ const p=application?.process();
+ if(p&&Number.isSafeInteger(p.pid)&&p.pid>0&&p.exitCode===null&&p.signalCode===null){
+  // Kill only the process tree created by this isolated hosted CI test.
+  try{execFileSync('taskkill.exe',['/PID',String(p.pid),'/T','/F'],{stdio:'ignore',timeout:5000,windowsHide:true});}catch{}
+ }
+}
+const limit=setTimeout(()=>{console.error('DESKTOP_ELECTRON_DEADLINE phase='+phase);terminateTestProcess();process.exit(1);},180000);limit.unref();
 try{
  await mkdir(profile,{recursive:true});await mkdir(path.join(payload,'runtime'),{recursive:true});await mkdir(path.join(payload,'vocal-engine'),{recursive:true});
  await writeFile(path.join(profile,'bridge.key'),key,{flag:'wx'});await copyFile(process.execPath,path.join(payload,'runtime','node.exe'));
@@ -45,34 +55,59 @@ try{
   "const rl=createInterface({input:process.stdin});rl.on('line',async line=>{if(line!=='STOP')return;await writeFile("+JSON.stringify(proof)+",JSON.stringify({calls,stopped:true}));await review.close();server.closeAllConnections();server.close(()=>process.exit(0));rl.close();});"
  ].join('\n'));
  const executable=path.join(repo,'desktop','node_modules','electron','dist','electron.exe');
+ mark('launch');
  application=await electron.launch({executablePath:executable,args:[path.join(repo,'desktop'),'--user-data-dir='+path.join(root,'userdata')],env:{...process.env,LOCALAPPDATA:path.join(root,'local'),JWOO_DESKTOP_DEV_PAYLOAD:payload},timeout:90000});
- const page=await application.firstWindow({timeout:90000}),errors=[];
+ mark('first-window');
+ const page=await application.firstWindow({timeout:45000}),errors=[];
+ page.setDefaultTimeout(15000);
  page.on('pageerror',e=>errors.push(String(e)));
- await page.waitForLoadState('domcontentloaded');
+ mark('document-ready');
+ await page.waitForLoadState('domcontentloaded',{timeout:15000});
+ mark('preload-marker');
  assert.equal(await page.evaluate(()=>window.jwooDesktop?.active),true);
  assert.equal(await page.evaluate(()=>typeof window.require),'undefined');
+ mark('sandbox-preferences');
  const prefs=await application.evaluate(({BrowserWindow})=>{const p=BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();return {sandbox:p.sandbox,contextIsolation:p.contextIsolation,nodeIntegration:p.nodeIntegration,webSecurity:p.webSecurity};});
  assert.deepEqual(prefs,{sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true});
+ mark('load-score');
  const fixture=await readFile(new URL('./fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
  await page.locator('#file-input').setInputFiles({name:'desktop.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ mark('open-vocal-studio');
  await page.locator('.jwoo-vocal-launch').click();
  const d=page.locator('.jwoo-vocal-dialog');
+ mark('automatic-auth');
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'),{},{timeout:30000});
  assert.equal(await d.locator('[data-pair]').isVisible(),false);
  assert.equal(await d.locator('[data-token]').inputValue(),'desktop-window');
+ mark('remote-denied');
  assert.equal(await page.evaluate(()=>window.open('https://example.invalid/')===null),true);
  assert.equal(await page.evaluate(async()=>{try{await fetch('http://127.0.0.1:19470/pair',{method:'POST'});return false;}catch{return true;}}),true);
+ mark('render-and-analyze');
  await d.locator('[data-render]').click();
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:30000});
  // Replace only the native dialog selection in this test harness, not in app code.
+ mark('native-save');
  await application.evaluate(({dialog},selected)=>{dialog.showSaveDialogSync=()=>selected;},savePath);
  await d.locator('[data-workspace-nav=export]').click();await d.locator('[data-download]').click();
  let saved=null;for(let i=0;i<80;i++){try{saved=await readFile(savePath);if(saved.equals(await readFile(wavPath)))break;}catch{}await sleep(250);}
  assert.deepEqual(saved,await readFile(wavPath));assert.deepEqual(errors,[]);
+ mark('graceful-stop');
  await application.evaluate(({dialog,app})=>{dialog.showMessageBox=async()=>({response:1});setTimeout(()=>app.quit(),100);});
  let stop=null;for(let i=0;i<80;i++){try{stop=JSON.parse(await readFile(proof,'utf8'));break;}catch{}await sleep(250);}
  assert.equal(stop?.stopped,true);assert.ok(stop.calls.includes('/voices')&&stop.calls.includes('/session')&&stop.calls.includes('/render')&&stop.calls.includes('/analyze'));
  assert.equal(stop.calls.includes('/pair'),false);
+ passed=true;mark('accepted');
  console.log('PASS_DESKTOP_ELECTRON_SYNTHETIC actualElectron=true sandbox=true automaticAuth=true remoteDenied=true nativeSaveBytes=true gracefulStop=true nativeSinging=false OSDialogInteraction=false');
-}finally{await application?.close().catch(()=>{});await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:500});}
+ }catch(error){
+ console.error('DESKTOP_ELECTRON_FAILED phase='+phase, error);
+ throw error;
+}finally{
+ // Failed test cleanup must not depend on a modal confirmation or renderer state.
+ if(!passed)terminateTestProcess();
+ if(application){
+  await Promise.race([application.close().catch(()=>{}),sleep(5000)]);terminateTestProcess();
+ }
+ clearTimeout(limit);
+ await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:500});
+}
