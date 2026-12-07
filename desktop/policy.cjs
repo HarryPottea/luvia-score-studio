@@ -18,10 +18,10 @@ function requestPolicy({url,method,resourceType,webContentsId},owner){
   const u=new URL(url);
   if(resourceType==='mainFrame')return isStudioNavigation(url);
   if(resourceType==='subFrame'||resourceType==='webSocket')return false;
-  if(u.origin===SITE)return method==='GET'||method==='HEAD';
-  if(u.origin===ENGINE)return isEngineRequest(url,method)&&resourceType==='xhr';
+  if(u.protocol==='http:'&&u.origin===SITE)return method==='GET'||method==='HEAD';
+  if(u.protocol==='http:'&&u.origin===ENGINE)return isEngineRequest(url,method)&&resourceType==='xhr';
   // Local media/download blobs only; never execute a blob/data script.
-  if(u.protocol==='blob:')return u.origin===SITE&&['image','media','other','font'].includes(resourceType);
+  if(u.protocol==='blob:')return u.origin===SITE&&['GET','HEAD'].includes(method)&&['image','media','other','font'].includes(resourceType);
   if(u.protocol==='data:')return ['image','font'].includes(resourceType);
   return false;
  }catch{return false;}
