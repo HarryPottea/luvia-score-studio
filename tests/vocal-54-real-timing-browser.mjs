@@ -52,7 +52,7 @@ export async function verifyRealTimingBrowser({host,key,origin}){
    await act('merge').click();const joined=await waitTime();assert.equal(joined.meta.segments.length,1);assert.equal(joined.sha,rendered.sha);
    const p=await field('gain',-6);assert.equal(p.input,rendered.sha);
    assert.equal(await act('save').isEnabled(),false);
-   async function point(s){await canvas.scrollIntoViewIfNeeded();const box=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth));assert.ok(box);return {x:box.x+(54+s/rendered.seconds*(w-62))*box.width/w,y:box.y+95*box.height/156,px:((w-62)/rendered.seconds)*box.width/w};}
+   async function point(s){await canvas.scrollIntoViewIfNeeded();const box=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth));assert.ok(box);return {x:box.x+(48+s/rendered.seconds*(w-56))*box.width/w,y:box.y+95*box.height/156,px:((w-56)/rendered.seconds)*box.width/w};}
    const s=base[0],mid=(s.at+s.length/2)/rendered.rate,point1=await point(mid);
    await page.mouse.move(point1.x,point1.y);await page.mouse.down();await page.mouse.move(point1.x-.1*point1.px,point1.y,{steps:8});await page.mouse.up();
    const moved=await waitTime();assert.equal(moved.input,p.sha);assert.ok(Math.abs(moved.meta.segments[0].at/rendered.rate-(s.at/rendered.rate-.1))<=.02);
