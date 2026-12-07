@@ -67,6 +67,9 @@ jobs:
       - run: node tests/vocal-desktop-electron.mjs
         env:
           DEBUG: pw:browser
+      - run: node tests/vocal-desktop-electron.mjs --packaged-synthetic
+        env:
+          DEBUG: pw:browser
       - name: Identify dependency audit findings
         if: always()
         shell: pwsh
