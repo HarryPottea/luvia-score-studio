@@ -57,7 +57,7 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  function paint(){
   if(!pcm||!history||box.hidden)return;
   const w=Math.max(280,canvas.clientWidth),h=156,dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
-  const {span,start}=view(),left=54,right=w-8,x=t=>left+(t/pcm.rate-start)/span*(right-left);
+  const {span,start}=view(),left=48,right=w-8,x=t=>left+(t/pcm.rate-start)/span*(right-left);
   c.fillStyle='#fafaf5';c.fillRect(0,0,w,h);c.font='11px system-ui';c.fillStyle='#52665b';c.fillText('원본',5,39);c.fillText('편집',5,96);
   c.save();c.beginPath();c.rect(left,0,right-left,h);c.clip();
   c.fillStyle='#e8ece4';c.fillRect(left,18,right-left,42);c.fillRect(left,75,right-left,42);
@@ -74,7 +74,7 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
   for(let i=0;i<right-left;i++){const a=Math.max(0,Math.floor((start+span*i/(right-left))*pcm.rate)),b=Math.min(preview.frames,Math.ceil((start+span*(i+1)/(right-left))*pcm.rate));let lo=0,hi=0;for(let j=a;j<b;j+=Math.max(1,Math.floor((b-a)/32))){const v=preview.sample(j);lo=Math.min(lo,v);hi=Math.max(hi,v);}c.beginPath();c.moveTo(left+i,mid-hi*15);c.lineTo(left+i,mid-lo*15);c.stroke();}
   c.restore();box.dataset.timingSegments=String(history.value.length);
  }
- function point(e){const r=canvas.getBoundingClientRect(),w=Math.max(280,canvas.clientWidth),v=view(),x=(e.clientX-r.left)*w/r.width;return {frame:Math.round((v.start+(x-54)/(w-62)*v.span)*pcm.rate),y:(e.clientY-r.top)*156/r.height,edge:Math.max(1,Math.round(7*v.span*pcm.rate/(w-62)))};}
+ function point(e){const r=canvas.getBoundingClientRect(),w=Math.max(280,canvas.clientWidth),v=view(),x=(e.clientX-r.left)*w/r.width;return {frame:Math.round((v.start+(x-48)/(w-56)*v.span)*pcm.rate),y:(e.clientY-r.top)*156/r.height,edge:Math.max(1,Math.round(7*v.span*pcm.rate/(w-56)))};}
  canvas.addEventListener('pointerdown',e=>{if(e.button!==0||!canEdit())return;const p=point(e);if(p.y<75||p.y>117)return;const i=history.value.findIndex(s=>p.frame>=s.at-p.edge&&p.frame<=s.at+s.length+p.edge);if(i<0)return;setSelected(i);const s=history.value[i],mode=Math.abs(p.frame-s.at)<=p.edge?'left':Math.abs(p.frame-s.at-s.length)<=p.edge?'right':'move';gesture={id:e.pointerId,index:i,frame:p.frame,original:s,preview:s,mode};canvas.setPointerCapture(e.pointerId);e.preventDefault();});
  canvas.addEventListener('pointermove',e=>{if(!gesture||e.pointerId!==gesture.id)return;const p=point(e),s=gesture.original,delta=Math.round((p.frame-gesture.frame)/(e.altKey?1:pcm.rate/100))*(e.altKey?1:pcm.rate/100),d=Math.round(delta);gesture.preview=gesture.mode==='move'?{...s,at:s.at+d}:gesture.mode==='left'?{...s,at:s.at+d,length:s.length-d}:{...s,length:s.length+d};paint();});
  canvas.addEventListener('pointerup',e=>{const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);change(()=>history.value.map((s,i)=>i===g.index?g.preview:s));paint();});
