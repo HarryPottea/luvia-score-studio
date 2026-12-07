@@ -66,13 +66,13 @@ try{
  await panel.locator('[data-studio-seek]').evaluate(x=>{x.value='.25';x.dispatchEvent(new Event('input',{bubbles:true}));});
  await d.locator('[data-desktop-action=actual]').focus();await page.keyboard.press('Space');
  const t=d.locator('[data-timing-panel]');
- await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited');
+ try{await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited',{},{timeout:5000});}catch(e){throw new Error('Playback did not start: '+await d.locator('[data-timing-status]').textContent(),{cause:e});}
  assert.ok(Math.abs(Number(await t.getAttribute('data-timing-start'))-.25)<.011);
  assert.equal(await t.getAttribute('data-timing-loop'),'false');
  await page.keyboard.press('Space');assert.equal(await t.getAttribute('data-timing-playing'),null);
  await page.keyboard.press('Home');assert.equal(Number(await panel.getAttribute('data-studio-position')),0);
  await panel.locator('[data-studio-action=audition-note]').click();
- await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited');
+ try{await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited',{},{timeout:5000});}catch(e){throw new Error('Playback did not start: '+await d.locator('[data-timing-status]').textContent(),{cause:e});}
  assert.equal(await t.getAttribute('data-timing-loop'),'false');
  assert.equal(await t.getAttribute('data-timing-buffer-reused'),'true');
  assert.ok(Math.abs(Number(await t.getAttribute('data-timing-start'))-secondsAt(plan,plan.notes[0].position))<.011);
