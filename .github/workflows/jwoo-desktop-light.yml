@@ -8,6 +8,10 @@ on:
       - 'src/vocal-analysis-panel.js'
       - 'src/vocal-timing-panel.js'
       - 'tests/vocal-desktop-transport.test.mjs'
+      - 'src/vocal-desktop-workspace.js'
+      - 'src/vocal-desktop-workspace.css'
+      - 'src/vocal-studio.js'
+      - 'tests/vocal-desktop-workspace-browser.mjs'
 permissions:
   contents: read
 concurrency:
@@ -28,3 +32,6 @@ jobs:
       - run: node --test tests/vocal-desktop-transport.test.mjs
       - run: npm ci
       - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/vocal-desktop-workspace-browser.mjs
