@@ -79,7 +79,7 @@ try{
   await assert.rejects(()=>(win?assembleWindowsStudio:assembleMacStudio)({stage:payload,electronDist,out:path.join(root,win?'studio':'J-WOO Studio.app')}));
  }
  mark('launch');
- application=await electron.launch({executablePath:executable,args:[...(packaged?[]:[path.join(repo,'desktop')]),'--user-data-dir='+path.join(root,'userdata')],env:{...process.env,LOCALAPPDATA:path.join(root,'local'),JWOO_DESKTOP_DEV_PAYLOAD:payload},timeout:90000});
+ application=await electron.launch({executablePath:executable,args:[...(packaged?[]:[path.join(repo,'desktop')]),'--user-data-dir='+path.join(root,'userdata')],env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='JWOO_DESKTOP_DEV_PAYLOAD')),LOCALAPPDATA:path.join(root,'local'),...(packaged?{}:{JWOO_DESKTOP_DEV_PAYLOAD:payload})},timeout:90000});
  ownedProcess=application.process();
  mark('first-window');
  const page=await application.firstWindow({timeout:45000}),errors=[];
