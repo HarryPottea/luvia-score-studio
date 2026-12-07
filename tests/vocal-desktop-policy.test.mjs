@@ -25,3 +25,9 @@ test('local scripts and blob audio permitted without injecting engine key',()=>{
  assert.ok(requestPolicy(req('blob:'+SITE+'/test','GET','media'),owner));
  assert.equal(authorizeHeaders(req(SITE+'/assets/app.js','GET','script'),owner,'b'.repeat(64)),null);
 });
+
+test('deny foreign blob origins and active blob/data scripts',()=>{
+ for(const r of [req('blob:https://example.com/foreign','GET','media'),req('blob:'+SITE+'/script','GET','script'),req('data:text/javascript,alert(1)','GET','script'),req('data:text/html,hello','GET','other')])assert.equal(requestPolicy(r,owner),false);
+ assert.equal(requestPolicy(req('data:image/png;base64,AA','GET','image'),owner),true);
+ assert.equal(requestPolicy(req('blob:'+SITE+'/download','GET','other'),owner),true);
+});
