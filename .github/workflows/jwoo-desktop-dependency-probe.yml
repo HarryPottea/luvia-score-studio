@@ -18,7 +18,14 @@ jobs:
       - name: Resolve patched transitive tar in disposable checkout
         shell: bash
         run: |
-          npm pkg set 'overrides.opensheetmusicdisplay.gl.node-gyp.tar=8.0.2'
+          npm --version
+          npm view tar@8.0.2 version engines dependencies --json
+          # npm 10 can retain an old hoisted resolution when only a deep override is added.
+          # Force the existing optional node-gyp dependency to resolve again, retaining the
+          # other locked packages wherever npm permits. Never commit from this workflow.
+          npm pkg set 'overrides.node-gyp.tar=8.0.2'
+          npm update tar --package-lock-only --ignore-scripts --no-audit --no-fund
+          node -e "const p=require('./package-lock.json').packages;console.log('TAR_RESOLVED '+JSON.stringify(Object.entries(p).filter(([k])=>k.endsWith('/tar')).map(([k,v])=>[k,v.version])));"
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           node -e "const p=require('./package-lock.json').packages;const a=Object.entries(p).filter(([k])=>k.endsWith('/tar'));if(!a.length||a.some(([,v])=>v.version!=='8.0.2'))throw Error('Unexpected tar resolution');console.log('TAR_CANDIDATE '+JSON.stringify(a.map(([k,v])=>[k,v.version])));"
           git diff --no-ext-diff -- package.json package-lock.json
