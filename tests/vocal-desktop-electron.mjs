@@ -27,7 +27,7 @@ function terminateTestProcess(){
   try{if(win)execFileSync('taskkill.exe',['/PID',String(p.pid),'/T','/F'],{stdio:'ignore',timeout:5000,windowsHide:true});else p.kill('SIGKILL');}catch{}
  }
 }
-const limit=setTimeout(()=>{console.error('DESKTOP_ELECTRON_DEADLINE phase='+phase);terminateTestProcess();process.exit(1);},180000);limit.unref();
+const limit=setTimeout(()=>{console.error('DESKTOP_ELECTRON_DEADLINE phase='+phase);terminateTestProcess();process.exit(1);},240000);limit.unref();
 try{
  await mkdir(path.dirname(profile),{recursive:true});await mkdir(profile);ownedProfile=true;await mkdir(path.join(payload,'runtime'),{recursive:true});await mkdir(path.join(payload,'vocal-engine'),{recursive:true});
  await writeFile(path.join(profile,'bridge.key'),key,{flag:'wx'});await copyFile(process.execPath,path.join(payload,'runtime',win?'node.exe':'node'));
@@ -119,11 +119,46 @@ try{
  await d.locator('[data-workspace-nav=export]').click();await d.locator('[data-download]').click();
  let saved=null;for(let i=0;i<80;i++){try{saved=await readFile(savePath);if(saved.equals(await readFile(wavPath)))break;}catch{}await sleep(250);}
  assert.deepEqual(saved,await readFile(wavPath));assert.deepEqual(errors,[]);
+ mark('project-checkpoint');
+ await d.locator('[data-workspace-nav=project]').click();
+ await d.locator('[data-project-title]').fill('Desktop restart checkpoint');
+ await d.locator('[data-checkpoint]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent==='로컬 이력 저장 완료');
+ assert.equal(await d.locator('[data-history-load]').count(),1);
  mark('graceful-stop');
  await application.evaluate(({dialog,app})=>{dialog.showMessageBox=async()=>({response:1});setTimeout(()=>app.quit(),100);});
  let stop=null;for(let i=0;i<80;i++){try{stop=JSON.parse(await readFile(proof,'utf8'));break;}catch{}await sleep(250);}
  assert.equal(stop?.stopped,true);assert.ok(stop.calls.includes('/voices')&&stop.calls.includes('/session')&&stop.calls.includes('/render')&&stop.calls.includes('/analyze'));
  assert.equal(stop.calls.includes('/pair'),false);
+ for(let i=0;i<120&&ownedProcess.exitCode===null&&ownedProcess.signalCode===null;i++)await sleep(250);
+ assert.equal(ownedProcess.exitCode,0);
+ await application.close();
+ mark('restart-with-same-profile');
+ application=await electron.launch({executablePath:executable,args:[...(packaged?[]:[path.join(repo,'desktop')]),'--user-data-dir='+path.join(root,'userdata')],env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='JWOO_DESKTOP_DEV_PAYLOAD')),LOCALAPPDATA:path.join(root,'local'),...(packaged?{}:{JWOO_DESKTOP_DEV_PAYLOAD:payload})},timeout:90000});
+ ownedProcess=application.process();
+ const restarted=await application.firstWindow({timeout:45000});
+ await restarted.waitForURL('http://127.0.0.1:19474/?studio=desktop',{waitUntil:'domcontentloaded',timeout:20000});
+ await restarted.locator('#file-input').setInputFiles({name:'desktop.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
+ await restarted.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:20000});
+ await restarted.locator('.jwoo-vocal-launch').click();
+ const rd=restarted.locator('.jwoo-vocal-dialog');
+ await restarted.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'),{},{timeout:30000});
+ await rd.locator('[data-workspace-nav=project]').click();
+ const checkpoint=rd.locator('[data-history-load]');
+ await checkpoint.waitFor({state:'visible',timeout:15000});
+ assert.equal(await checkpoint.count(),1);
+ assert.ok((await rd.locator('[data-project-history]').textContent()).includes('Desktop restart checkpoint'));
+ await checkpoint.click();
+ await rd.locator('[data-project-restore]').waitFor({state:'visible'});
+ await rd.locator('[data-project-restore]').click();
+ await restarted.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.startsWith('프로젝트 복원 완료'),{},{timeout:15000});
+ assert.equal(await rd.locator('[data-project-title]').inputValue(),'Desktop restart checkpoint');
+ assert.equal(await rd.locator('[data-token]').inputValue(),'desktop-window');
+ mark('restart-graceful-stop');
+ await application.evaluate(({dialog,app})=>{dialog.showMessageBox=async()=>({response:1});setTimeout(()=>app.quit(),100);});
+ for(let i=0;i<120&&ownedProcess.exitCode===null&&ownedProcess.signalCode===null;i++)await sleep(250);
+ assert.equal(ownedProcess.exitCode,0);
+ console.log('PASS_DESKTOP_PROJECT_RESTART explicitCheckpoint=true sameProfile=true restoredSettings=true syntheticBridge=true audioRecovery=false');
  passed=true;mark('accepted');
  console.log('PASS_DESKTOP_ELECTRON_SYNTHETIC packaged='+packaged+' actualElectron=true sandbox=true automaticAuth=true remoteDenied=true nativeSaveBytes=true gracefulStop=true nativeSinging=false OSDialogInteraction=false');
  }catch(error){

@@ -34,7 +34,9 @@ async function requestClose(){
 }
 async function openWindow(){
  if(!/^[a-f0-9]{64}$/.test(key))throw Error('Invalid launch credential');
- const isolated=session.fromPartition('jwoo-desktop-local');
+ // A dedicated on-disk partition retains explicit project checkpoints across
+ // restarts; never share the default browser session or persist the launch key.
+ const isolated=session.fromPartition('persist:jwoo-desktop-local',{cache:false});
  isolated.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
  isolated.setPermissionCheckHandler(()=>false);
  window=new BrowserWindow({title:'J-WOO Studio',width:1440,height:900,minWidth:1024,minHeight:640,show:false,backgroundColor:'#efeee8',webPreferences:{session:isolated,preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,devTools:false}});
