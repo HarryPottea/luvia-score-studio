@@ -4,6 +4,9 @@ on:
     branches: [feature/jwoo-studio-desktop-20261207]
     paths:
       - '.github/workflows/jwoo-desktop-native-pronunciation.yml'
+      - 'src/vocal-korean-pronunciation.js'
+      - 'src/vocal-iteration-panel.js'
+      - 'desktop/verify-native-pronunciation.mjs'
   workflow_dispatch:
 permissions:
   contents: read
