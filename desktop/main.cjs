@@ -2,7 +2,8 @@
 const {app,BrowserWindow,session,dialog,Menu}=require('electron');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
-const {readFile,lstat,realpath}=require('node:fs/promises');
+const {lstat,realpath}=require('node:fs/promises');
+const {randomBytes}=require('node:crypto');
 const {SITE,isStudioNavigation,requestPolicy,authorizeHeaders}=require('./policy.cjs');
 const win=process.platform==='win32',mac=process.platform==='darwin';
 let child=null,window=null,key='',ready=false,quitting=false,finished=false,deadline=null,buffer='',closingPrompt=false;
@@ -32,10 +33,7 @@ async function requestClose(){
  }finally{closingPrompt=false;}
 }
 async function openWindow(){
- const profile=win?path.join(process.env.LOCALAPPDATA,'J-WOO Vocal Engine 5.1'):path.join(app.getPath('home'),'Library','Application Support','J-WOO Vocal Engine 5.1');
- const file=path.join(profile,'bridge.key'),st=await lstat(file);
- if(!st.isFile()||st.isSymbolicLink()||st.size!==64)throw Error('Invalid engine credential');
- key=await readFile(file,'utf8');if(!/^[a-f0-9]{64}$/.test(key))throw Error('Invalid engine credential');
+ if(!/^[a-f0-9]{64}$/.test(key))throw Error('Invalid launch credential');
  const isolated=session.fromPartition('jwoo-desktop-local');
  isolated.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
  isolated.setPermissionCheckHandler(()=>false);
@@ -72,6 +70,7 @@ async function start(){
  const runtime=path.join(root,'runtime',win?'node.exe':'node'),bootstrap=path.join(root,'vocal-engine','desktop-bootstrap.mjs');
  for(const f of [runtime,bootstrap]){const s=await lstat(f);if(!s.isFile()||s.isSymbolicLink())throw Error('Invalid payload');}
  const env={...process.env};for(const k of Object.keys(env))if(k.startsWith('JWOO_')||k.startsWith('OPENUTAU_')||['NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE'].includes(k))delete env[k];
+ key=randomBytes(32).toString('hex');env.JWOO_STUDIO_LAUNCH_TOKEN=key;
  child=spawn(runtime,[bootstrap],{cwd:root,env,stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
  child.stdin.on('error',()=>{});child.stderr.resume();
  child.on('error',fail);
