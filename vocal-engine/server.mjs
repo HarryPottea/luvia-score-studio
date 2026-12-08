@@ -16,6 +16,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildUstx,validatePlan,secondsAt} from '../src/vocal-core.js';
 const key=process.env.JWOO_VOCAL_KEY||'',backendKey=process.env.OPENUTAU_API_KEY||'';
+const desktopToken=process.env.JWOO_STUDIO_LAUNCH_TOKEN||'';delete process.env.JWOO_STUDIO_LAUNCH_TOKEN;
+if(desktopToken&&(!/^[a-f0-9]{64}$/.test(desktopToken)||desktopToken===key))throw Error('Invalid desktop launch credential');
+const desktopRoutes=new Map([['/voices','GET'],['/session','GET'],['/catalog','GET'],['/install/status','GET'],['/install','POST'],['/install/cancel','POST'],['/install/remove','POST'],['/install/retry','POST'],['/render','POST'],['/analyze','POST'],['/tune','POST'],['/timing','POST']]);
 const origin=process.env.JWOO_ORIGIN||'';
 const port=Number(process.env.JWOO_PORT||19470);if(![19470,19473].includes(port))throw Error('Invalid local engine port');
 const renderer=process.env.JWOO_RENDERER||'', pairing=process.env.JWOO_PAIRING==='1';
@@ -35,7 +38,9 @@ const timingService=process.env.JWOO_ANALYZER?createTimingService(process.env.JW
 const session=process.env.JWOO_SESSION_FILE?await createSessionStore(process.env.JWOO_SESSION_FILE):null;
 const instanceId=randomUUID();
 const bearer=value=>typeof value==='string'&&value.startsWith('Bearer ')?value.slice(7):'';
-const auth=(value)=>{const a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);return (a.length===b.length&&timingSafeEqual(a,b))||!!session?.matches(bearer(value));};
+const auth=(req)=>{const value=req.headers.authorization,a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);if(a.length===b.length&&timingSafeEqual(a,b))return true;
+ if(desktopToken){const d=Buffer.from('Bearer '+desktopToken);if(a.length===d.length&&timingSafeEqual(a,d))return !!reviewOrigin&&req.headers.origin===reviewOrigin&&desktopRoutes.get(req.url)===req.method;}
+ return !!session?.matches(bearer(value));};
 const upstream=(path,options={})=>fetch(new URL(path,backend),{...options,headers:{'X-Api-Key':backendKey,...options.headers},redirect:'error',signal:AbortSignal.timeout(path.includes('render')?570000:8000)});
 let voiceDiscovery=null;
 // Opt-in managed profile only. Stage 3 owns the actual desktop onboarding.
@@ -87,7 +92,7 @@ const server=http.createServer(async(req,res)=>{
   pairBusy=true;lastPair=Date.now();
   try{if(process.platform==='win32'){const command="Add-Type -AssemblyName System.Windows.Forms; if ([System.Windows.Forms.MessageBox]::Show('Allow J-WOO to connect to this computer?','J-WOO Vocal Engine','YesNo','Question') -ne 'Yes') { exit 1 }";await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{timeout:60000,windowsHide:true});}else await run('/usr/bin/osascript',['-e','display dialog "J-WOO 웹사이트가 이 Mac의 보컬 엔진에 연결하려고 합니다. 이 연결을 승인할까요?" buttons {"거부", "연결 승인"} default button "연결 승인" cancel button "거부"'],{timeout:60000});json(200,{key:session?await session.issue():key});}catch{json(403,{error:'Pairing denied'});}finally{pairBusy=false;}return;
  }
- if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
+ if(!auth(req)){json(401,{error:'Unauthorized'});return;}
  try{
  if(session&&req.method==='GET'&&req.url==='/session'){json(200,{authorized:true,instanceId});return;}
  if(session&&req.method==='POST'&&req.url==='/disconnect'){
@@ -103,7 +108,7 @@ const server=http.createServer(async(req,res)=>{
    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'JSON_REQUIRED'});return;}
    const x=await body(req);
    if(closing){json(503,{error:'Engine stopping'});return;}
-   if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
+   if(!auth(req)){json(401,{error:'Unauthorized'});return;}
    // A render can begin while the request body is streaming.
    if(rendering||analyzing){json(409,{error:'RENDER_BUSY'});return;}
    if(!['/install','/install/remove'].includes(req.url)&&(!x||Object.keys(x).join(',')!=='jobId'||typeof x.jobId!=='string')){json(400,{error:'INVALID_REQUEST'});return;}
@@ -118,9 +123,9 @@ const server=http.createServer(async(req,res)=>{
   if(!/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'TIMING_BODY_REQUIRED'});return;}
   analyzing=true;
   try{
-   const input=await readTuneBody(req);if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
+   const input=await readTuneBody(req);if(!auth(req)){json(401,{error:'Unauthorized'});return;}
    const {wav,hits,misses}=await timingService.transform(input);
-   if(!auth(req.headers.authorization)){timingService.clear();json(401,{error:'Unauthorized'});return;}
+   if(!auth(req)){timingService.clear();json(401,{error:'Unauthorized'});return;}
    res.setHeader('Access-Control-Expose-Headers','X-JWOO-Timing-Hits, X-JWOO-Timing-Misses');
    res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length,'X-JWOO-Timing-Hits':String(hits),'X-JWOO-Timing-Misses':String(misses)});res.end(wav);
   }finally{analyzing=false;}return;
@@ -131,9 +136,9 @@ const server=http.createServer(async(req,res)=>{
   if(!/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'TUNING_BODY_REQUIRED'});return;}
   analyzing=true;
   try{
-   const input=await readTuneBody(req);if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
+   const input=await readTuneBody(req);if(!auth(req)){json(401,{error:'Unauthorized'});return;}
    const wav=await tuneWav(process.env.JWOO_ANALYZER,analysisService,input);
-   if(!auth(req.headers.authorization)){analysisService.clear();json(401,{error:'Unauthorized'});return;}
+   if(!auth(req)){analysisService.clear();json(401,{error:'Unauthorized'});return;}
    res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);
   }finally{analyzing=false;}return;
  }
@@ -143,9 +148,9 @@ const server=http.createServer(async(req,res)=>{
   if(!/^audio\/wav(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'WAV_REQUIRED'});return;}
   analyzing=true;
   try{
-   const bytes=await readAnalysisBody(req);if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}
+   const bytes=await readAnalysisBody(req);if(!auth(req)){json(401,{error:'Unauthorized'});return;}
    const result=await analysisService.analyze(bytes);
-   if(!auth(req.headers.authorization)){analysisService.clear();json(401,{error:'Unauthorized'});return;}
+   if(!auth(req)){analysisService.clear();json(401,{error:'Unauthorized'});return;}
    res.setHeader('Access-Control-Expose-Headers','X-JWOO-Analysis-Cache');
    res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(result.body),'X-JWOO-Analysis-Cache':result.hit?'hit':'miss'});res.end(result.body);
   }finally{analyzing=false;}return;
@@ -153,7 +158,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.method==='POST'&&req.url==='/render'){
   if(rendering||analyzing||installer?.busy()){json(409,{error:'Engine busy'});return;}
   rendering=true;
-  try{const x=await body(req);if(!auth(req.headers.authorization)){json(401,{error:'Unauthorized'});return;}validatePlan(x.plan);const model=(await voices()).find(v=>v.id===x.modelId);if(!model)throw Error('Model unavailable');const ustx=buildUstx(x.plan,model,x.style);const form=new FormData();form.append('file',new Blob([ustx],{type:'text/yaml'}),'jwoo.ustx');const wav=renderer?await renderNative(ustx,x.plan):await boundedWav(await upstream('/api/project/render?format=wav',{method:'POST',body:form}),x.plan);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);}
+  try{const x=await body(req);if(!auth(req)){json(401,{error:'Unauthorized'});return;}validatePlan(x.plan);const model=(await voices()).find(v=>v.id===x.modelId);if(!model)throw Error('Model unavailable');const ustx=buildUstx(x.plan,model,x.style);const form=new FormData();form.append('file',new Blob([ustx],{type:'text/yaml'}),'jwoo.ustx');const wav=renderer?await renderNative(ustx,x.plan):await boundedWav(await upstream('/api/project/render?format=wav',{method:'POST',body:form}),x.plan);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);}
   finally{rendering=false;}return;
  }
  json(404,{error:'Not found'});
