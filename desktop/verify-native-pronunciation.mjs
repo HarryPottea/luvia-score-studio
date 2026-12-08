@@ -55,6 +55,31 @@ export async function verifyNativePronunciation(page,mark){
  console.log(JSON.stringify({status:'PASS_DESKTOP_NATIVE_PRONUNCIATION_AB',actualNative:true,model:voice.catalogId,matchedScore:true,sourceExact:true,changes:pair.changes.length,results,humanListening:'NOT_RUN',qualityImproved:'UNKNOWN',releaseAuthorized:false}));
 }
 
+// Capture the genuine fetch response at its origin, before Chromium's network
+// inspector may discard the body. Return the untouched response to the app.
+async function observeNativeResponses(page,paths){
+ await page.evaluate(paths=>{
+  if(window.__jwooNativeResponseObservation)throw Error('Response observer already installed');
+  const original=window.fetch,records=[];
+  window.__jwooNativeResponseObservation={records,restore:()=>{window.fetch=original;delete window.__jwooNativeResponseObservation;}};
+  window.fetch=async function(input,init){
+   const response=await Reflect.apply(original,this,[input,init]);
+   const url=String(input);
+   if(init?.method==='POST'&&paths.some(p=>url==='http://127.0.0.1:19470'+p)&&response.ok){
+    const clone=response.clone(),bytes=await clone.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+    records.push({url,status:response.status,bytes:bytes.byteLength,hash,...(url.endsWith('/analyze')?{json:JSON.parse(new TextDecoder().decode(bytes))}:{})});
+   }
+   return response;
+  };
+ },paths);
+}
+async function observedResponses(page,path){
+ return page.evaluate(path=>window.__jwooNativeResponseObservation.records.filter(r=>r.url==='http://127.0.0.1:19470'+path),path);
+}
+async function restoreNativeResponses(page){
+ await page.evaluate(()=>window.__jwooNativeResponseObservation?.restore()).catch(()=>{});
+}
 // Exercise the real packaged UI, not a mocked bridge or a direct API substitute.
 async function verifyPronunciationUI(page,mark,voice){
  mark('pronunciation-ui-score');
@@ -64,6 +89,7 @@ async function verifyPronunciationUI(page,mark,voice){
  const collect=r=>{if(r.url()==='http://127.0.0.1:19470/render'&&r.request().method()==='POST')renders.push(r);};
  const onError=e=>errors.push(String(e));
  page.on('response',collect);page.on('pageerror',onError);
+ await observeNativeResponses(page,['/render']);
  try{
   await page.locator('#file-input').setInputFiles({name:'pronunciation-ui.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:30000});
@@ -93,7 +119,7 @@ async function verifyPronunciationUI(page,mark,voice){
   assert.equal(a.modelId,voice.id);assert.equal(b.modelId,voice.id);assert.deepEqual(a.style,b.style);
   const expected=pronunciationComparison(a.plan,voice);assert.deepEqual(b.plan,expected.b);
   for(const r of renders)assert.equal(r.status(),200);
-  const [wa,wb]=await Promise.all(renders.map(r=>r.body()));assert.ok(wa.length>44&&wb.length>44);assert.equal(wa.length,wb.length);assert.notDeepEqual(wa,wb);
+  const captured=await observedResponses(page,'/render');assert.equal(captured.length,2);const [wa,wb]=captured;assert.ok(wa.bytes>44&&wb.bytes>44);assert.equal(wa.bytes,wb.bytes);assert.notEqual(wa.hash,wb.hash);
   mark('pronunciation-ui-listen');
   const audio=d.locator('[data-review-audio]');
   await d.locator('[data-compare-play=A]').click();
@@ -107,7 +133,7 @@ async function verifyPronunciationUI(page,mark,voice){
   assert.deepEqual(errors,[]);
   await d.locator('[data-close]').click();
   console.log('PASS_DESKTOP_NATIVE_PRONUNCIATION_UI matchedPayload=true nativeWav=true twoSlots=true playback=true humanListening=false');
- }finally{page.off('response',collect);page.off('pageerror',onError);}
+ }finally{await restoreNativeResponses(page);page.off('response',collect);page.off('pageerror',onError);}
 }
 
 // One isolated note with silence on both sides. Require actual native timing
@@ -136,6 +162,7 @@ async function verifyNativeDirectEditing(page,mark,voice){
    return Reflect.apply(original,this,[input,init]);
   };
  });
+ await observeNativeResponses(page,['/render','/analyze','/timing']);
  try{
   await page.locator('#file-input').setInputFiles({name:'direct-edit.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:30000});
@@ -150,7 +177,7 @@ async function verifyNativeDirectEditing(page,mark,voice){
   await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:600000});
   const render=calls.find(r=>r.url().endsWith('/render')),analyze=calls.find(r=>r.url().endsWith('/analyze'));
   assert.equal(render.status(),200);assert.equal(analyze.status(),200);
-  const plan=render.request().postDataJSON().plan,obs=await analyze.json(),map=mapAnalysisToScore(obs,plan),n=map.notes[0];
+  const rendered=await observedResponses(page,'/render'),analyses=await observedResponses(page,'/analyze');assert.equal(rendered.length,1);assert.equal(analyses.length,1);const plan=render.request().postDataJSON().plan,obs=analyses[0].json;assert.equal(obs.sourceSha256,rendered[0].hash);const map=mapAnalysisToScore(obs,plan),n=map.notes[0];
   assert.equal(map.notes.length,1);assert.ok(Number.isFinite(n.centerCents)&&n.scoreStart>=.4);
   let lo=n.tone,hi=n.tone;for(const f of obs.frames)if(f[0]){const m=midiFromHz(f[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}
   let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
@@ -163,9 +190,7 @@ async function verifyNativeDirectEditing(page,mark,voice){
    const r=times.at(-1);assert.equal(r.status(),200);
    const records=await page.evaluate(()=>window.__jwooTimingObservation.records);assert.equal(records.length,count);
    const meta=records.at(-1);assert.equal(meta.segments.length,1);
-   const bytes=await r.body();assert.ok(bytes.length>44);
-   const hash=await import('node:crypto').then(({createHash})=>createHash('sha256').update(bytes).digest('hex'));
-   assert.equal(await tp.getAttribute('data-timing-sha'),hash);
+   const outputs=await observedResponses(page,'/timing');assert.equal(outputs.length,count);const output=outputs.at(-1);assert.ok(output.bytes>44);assert.equal(await tp.getAttribute('data-timing-sha'),output.hash);
    return meta.segments[0];
   }
   mark('direct-edit-move');
@@ -186,6 +211,7 @@ async function verifyNativeDirectEditing(page,mark,voice){
   await d.locator('[data-close]').click();
   console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true humanListening=false');
  }finally{
+  await restoreNativeResponses(page);
   await page.evaluate(()=>window.__jwooTimingObservation?.restore()).catch(()=>{});
   page.off('response',collect);page.off('pageerror',onError);
  }
