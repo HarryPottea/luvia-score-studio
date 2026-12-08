@@ -62,6 +62,26 @@ try{
  for(const selector of ['[data-studio-action=play-latest]','[data-studio-seek]','[data-analysis-canvas]','[data-tuning-action=smart]','[data-timing-action=split]','[data-desktop-action=timing]']){
   const rect=await d.locator(selector).boundingBox();assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=768,selector+' outside viewport');
  }
+ // Exercise real pointer events on the engine-backed analysis surface (synthetic bridge only).
+ const cv=panel.locator('[data-analysis-canvas]'),bounds=await cv.boundingBox();assert.ok(bounds);
+ const span0=Number(await cv.getAttribute('data-view-span')),h0=Number(await cv.getAttribute('data-block-height'));
+ const p0=Number(await panel.getAttribute('data-studio-position'));
+ const cx=bounds.x+bounds.width*.5,cy=bounds.y+bounds.height*.36;
+ await page.mouse.move(cx,cy);await page.keyboard.down('Control');await page.mouse.wheel(0,-740);await page.keyboard.up('Control');
+ await page.waitForFunction(s=>Number(document.querySelector('[data-analysis-canvas]').dataset.viewSpan)<=s/4,span0);
+ await page.mouse.move(cx,cy);await page.keyboard.down('Alt');await page.mouse.wheel(0,-400);await page.keyboard.up('Alt');
+ await page.waitForFunction(h=>Number(document.querySelector('[data-analysis-canvas]').dataset.blockHeight)>=h*2,h0);
+ assert.equal(Number(await panel.getAttribute('data-studio-position')),p0);
+ await panel.locator('[data-desktop-view-fit]').click();
+ assert.ok(Math.abs(Number(await cv.getAttribute('data-view-span'))-span0)<1e-7);
+ assert.ok(Math.abs(Number(await cv.getAttribute('data-block-height'))-h0)<1e-7);
+ const b=await cv.boundingBox(),w=Math.max(280,await cv.evaluate(e=>e.clientWidth));
+ const sx=u=>b.x+(48+u*(w-56))*b.width/w,sy=b.y+8*b.height/320;
+ await page.mouse.move(sx(.2),sy);await page.mouse.down();await page.mouse.move(sx(.45),b.y+b.height*.4,{steps:6});
+ assert.ok(Math.abs(Number(await panel.getAttribute('data-studio-position'))-.45*span0)<span0*.015);
+ await page.mouse.move(sx(.65),b.y+b.height*.6,{steps:6});await page.mouse.up();
+ assert.ok(Math.abs(Number(await panel.getAttribute('data-studio-position'))-.65*span0)<span0*.015);
+ console.log('PASS_DESKTOP_UX_NAVIGATION actualPointer=true horizontalScale>=4 verticalScale>=2 cursorPreserved=true capturedRulerDrag=true nativeQuality=false');
  await d.locator('[data-workspace-nav=editor]').click();
  await panel.locator('[data-studio-seek]').evaluate(x=>{x.value='.25';x.dispatchEvent(new Event('input',{bubbles:true}));});
  await d.locator('[data-desktop-action=actual]').focus();await page.keyboard.press('Space');

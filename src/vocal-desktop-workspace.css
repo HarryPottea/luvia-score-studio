@@ -29,3 +29,10 @@
 .jwoo-vocal-dialog[data-desktop-studio=true] .desktop-direct-tools button,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-transport button{padding:5px 7px;font-size:11px}
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector .vw-tuning-fields{gap:6px}
 @media(max-width:760px){.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-synthesis,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-layout{grid-template-columns:minmax(0,1fr) minmax(160px,36%)}.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-layers{display:none}}
+
+/* Stage 3 navigation increment; preserve legacy controls and audio pipeline. */
+.vw-desktop-navigation{display:none}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation label{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation input[type=range]{width:80px;min-width:0;margin:0;accent-color:#426b50}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-analysis-canvas]{touch-action:none}
