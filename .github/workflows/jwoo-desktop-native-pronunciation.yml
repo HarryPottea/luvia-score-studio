@@ -12,6 +12,27 @@ on:
       - 'vocal-engine/server.mjs'
       - 'vocal-engine/desktop-entry.mjs'
       - 'vocal-engine/desktop-bootstrap.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'desktop/package.json'
+      - 'desktop/preload.cjs'
+      - 'desktop/package-windows.mjs'
+      - 'desktop/package-mac.mjs'
+      - 'desktop/verify-native-candidate.mjs'
+      - 'src/vocal-desktop-transport.js'
+      - 'src/vocal-desktop-workspace.js'
+      - 'src/vocal-desktop-workspace.css'
+      - 'src/vocal-analysis-panel.js'
+      - 'src/vocal-timing-panel.js'
+      - 'src/vocal-note-editor.js'
+      - 'src/vocal-studio.js'
+      - 'src/vocal-core.js'
+      - 'src/vocal-analysis.js'
+      - 'vocal-engine/voice-catalog.mjs'
+      - 'vocal-engine/windows/build-preview.ps1'
+      - 'vocal-engine/macos/build-preview.sh'
+      - 'vocal-engine/analysis/**'
+      - 'tests/fixtures/J-WOO-5.3-device-fixture.musicxml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +49,12 @@ jobs:
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
+      - name: Verify exact candidate commit
+        shell: bash
+        run: |
+          actual=$(git rev-parse HEAD)
+          test "$actual" = "$GITHUB_SHA"
+          echo "JWOO_NATIVE_CANDIDATE_COMMIT=$actual"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
