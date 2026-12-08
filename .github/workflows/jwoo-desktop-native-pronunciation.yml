@@ -7,6 +7,11 @@ on:
       - 'src/vocal-korean-pronunciation.js'
       - 'src/vocal-iteration-panel.js'
       - 'desktop/verify-native-pronunciation.mjs'
+      - 'desktop/main.cjs'
+      - 'desktop/policy.cjs'
+      - 'vocal-engine/server.mjs'
+      - 'vocal-engine/desktop-entry.mjs'
+      - 'vocal-engine/desktop-bootstrap.mjs'
   workflow_dispatch:
 permissions:
   contents: read
