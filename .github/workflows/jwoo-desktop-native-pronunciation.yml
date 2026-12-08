@@ -1,0 +1,68 @@
+name: J-WOO Desktop private native pronunciation candidate
+on:
+  push:
+    branches: [feature/jwoo-studio-desktop-20261207]
+    paths:
+      - '.github/workflows/jwoo-desktop-native-pronunciation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-desktop-native-pronunciation-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  native-pronunciation:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npm install --prefix desktop --package-lock=false
+      - name: Install pinned Electron binary explicitly
+        working-directory: desktop
+        shell: bash
+        run: |
+          npx --no install-electron
+          node -e "const fs=require('node:fs');const p=require('electron');if(typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing Electron binary');console.log('ELECTRON_BINARY_READY '+require('electron/package.json').version)"
+      - name: Compile pinned WORLD and Signalsmith native engine
+        shell: bash
+        run: |
+          cmake -S vocal-engine/analysis -B build-world54 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world54 --target jwoo_world_analysis --config Release --parallel 2
+          python3 -c "import pathlib,os; p=pathlib.Path('build-world54'); name='jwoo_world_analysis.exe' if os.name=='nt' else 'jwoo_world_analysis'; exe=list(p.rglob(name)); assert len(exe)==1,exe; lic=p/'_deps/world-src/LICENSE.txt'; assert lic.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_ANALYZER='+str(exe[0].resolve())+'\nJWOO_WORLD_LICENSE='+str(lic.resolve())+'\n'); f.close(); deps=p/'_deps'; stretch=deps/'signalsmith-stretch-src'/'LICENSE.txt'; linear=deps/'signalsmith-linear-src'/'LICENSE.txt'; assert stretch.is_file() and linear.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_STRETCH_LICENSE='+str(stretch.resolve())+'\nJWOO_LINEAR_LICENSE='+str(linear.resolve())+'\n'); f.close()"
+      - name: Build and verify real packaged Windows engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./vocal-engine/windows/build-preview.ps1
+        env:
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_DESKTOP_NATIVE_CANDIDATE: '1'
+          JWOO_DESKTOP_NATIVE_PRONUNCIATION: '1'
+          DEBUG: pw:browser
+      - name: Build and verify real packaged macOS engine
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_DESKTOP_NATIVE_CANDIDATE: '1'
+          JWOO_DESKTOP_NATIVE_PRONUNCIATION: '1'
+          DEBUG: pw:browser
+      # Disposable licensed model install only; no model/WAV/installer artifact upload.
+      # Acoustic intelligibility remains human-reviewed.
