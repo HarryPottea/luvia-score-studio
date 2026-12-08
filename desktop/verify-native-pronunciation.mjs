@@ -118,6 +118,24 @@ async function verifyNativeDirectEditing(page,mark,voice){
  const calls=[],errors=[];
  const collect=r=>{const u=new URL(r.url());if(u.origin==='http://127.0.0.1:19470'&&['/render','/analyze','/timing'].includes(u.pathname)&&r.request().method()==='POST')calls.push(r);};
  const onError=e=>errors.push(String(e));page.on('response',collect);page.on('pageerror',onError);
+ // Chromium's Network.requestWillBeSent omits Blob upload bytes on some
+ // platforms. Observe the immutable Blob before passing the original arguments
+ // to the genuine fetch; no request, response or native engine is substituted.
+ await page.evaluate(()=>{
+  if(window.__jwooTimingObservation)throw Error('Observer already installed');
+  const original=window.fetch,records=[];
+  window.__jwooTimingObservation={records,restore:()=>{window.fetch=original;delete window.__jwooTimingObservation;}};
+  window.fetch=async function(input,init){
+   if(String(input)==='http://127.0.0.1:19470/timing'&&init?.method==='POST'){
+    if(!(init.body instanceof Blob))throw Error('Expected timing Blob');
+    const prefix=await init.body.slice(0,4).arrayBuffer(),size=new DataView(prefix).getUint32(0,true);
+    if(size<1||size>2*1024*1024||size+4>=init.body.size)throw Error('Invalid timing metadata length');
+    const metadata=JSON.parse(await init.body.slice(4,4+size).text());
+    records.push(metadata);
+   }
+   return Reflect.apply(original,this,[input,init]);
+  };
+ });
  try{
   await page.locator('#file-input').setInputFiles({name:'direct-edit.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:30000});
@@ -142,7 +160,13 @@ async function verifyNativeDirectEditing(page,mark,voice){
    await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-timing-panel]')?.dataset.timingState),{},{timeout:150000});
    assert.equal(await tp.getAttribute('data-timing-state'),'ready',await tp.locator('[data-timing-status]').textContent());
    const times=calls.filter(r=>r.url().endsWith('/timing'));assert.equal(times.length,count);
-   const r=times.at(-1);assert.equal(r.status(),200);const b=r.request().postDataBuffer(),meta=JSON.parse(b.subarray(4,4+b.readUInt32LE(0)).toString());return meta.segments[0];
+   const r=times.at(-1);assert.equal(r.status(),200);
+   const records=await page.evaluate(()=>window.__jwooTimingObservation.records);assert.equal(records.length,count);
+   const meta=records.at(-1);assert.equal(meta.segments.length,1);
+   const bytes=await r.body();assert.ok(bytes.length>44);
+   const hash=await import('node:crypto').then(({createHash})=>createHash('sha256').update(bytes).digest('hex'));
+   assert.equal(await tp.getAttribute('data-timing-sha'),hash);
+   return meta.segments[0];
   }
   mark('direct-edit-move');
   await drag((n.scoreStart+n.scoreEnd)/2,-.2);
@@ -161,5 +185,8 @@ async function verifyNativeDirectEditing(page,mark,voice){
   assert.deepEqual(errors,[]);
   await d.locator('[data-close]').click();
   console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true humanListening=false');
- }finally{page.off('response',collect);page.off('pageerror',onError);}
+ }finally{
+  await page.evaluate(()=>window.__jwooTimingObservation?.restore()).catch(()=>{});
+  page.off('response',collect);page.off('pageerror',onError);
+ }
 }
