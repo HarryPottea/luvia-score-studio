@@ -6,8 +6,13 @@ import {VOICE_CATALOG} from '../vocal-engine/voice-catalog.mjs';
 import {validatePlan,STYLES} from '../src/vocal-core.js';
 import {pronunciationComparison} from '../src/vocal-korean-pronunciation.js';
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
+import JSZip from 'jszip';
+import {unpackSession} from '../src/vocal-session.js';
+import {readPcmWav,tempoMidi,timelineFor} from '../src/vocal-workflow.js';
 import {mapAnalysisToScore,midiFromHz} from '../src/vocal-analysis.js';
-export async function verifyNativePronunciation(page,mark){
+export async function verifyNativePronunciation(page,mark,{application,root}){
  if(process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.env.JWOO_DESKTOP_NATIVE_PRONUNCIATION!=='1')throw Error('Private hosted pronunciation gate only');
  const model=VOICE_CATALOG.find(m=>m.id==='tiger-v106');
  assert.equal(model.usageScope,'private-noncommercial');
@@ -51,7 +56,7 @@ export async function verifyNativePronunciation(page,mark){
  assert.equal(results[0].rate,results[1].rate);assert.equal(results[0].samples,results[1].samples);
  assert.notEqual(results[0].hash,results[1].hash,'Candidate must produce a distinct native output');
  await verifyPronunciationUI(page,mark,voice);
- await verifyNativeDirectEditing(page,mark,voice);
+ await verifyNativeDirectEditing(page,mark,voice,{application,root});
  console.log(JSON.stringify({status:'PASS_DESKTOP_NATIVE_PRONUNCIATION_AB',actualNative:true,model:voice.catalogId,matchedScore:true,sourceExact:true,changes:pair.changes.length,results,humanListening:'NOT_RUN',qualityImproved:'UNKNOWN',releaseAuthorized:false}));
 }
 
@@ -138,7 +143,7 @@ async function verifyPronunciationUI(page,mark,voice){
 
 // One isolated note with silence on both sides. Require actual native timing
 // responses, destination-aware hit testing and real browser audio scheduling.
-async function verifyNativeDirectEditing(page,mark,voice){
+async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
  mark('direct-edit-score');
  const fixture=await readFile(new URL('../tests/fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
  const calls=[],errors=[];
@@ -207,6 +212,8 @@ async function verifyNativeDirectEditing(page,mark,voice){
   assert.ok(Math.abs(Number(await tp.getAttribute('data-timing-start'))-resized.at/obs.rate)<.011);
   assert.equal(await tp.getAttribute('data-timing-loop'),'false');
   await panel.locator('[data-studio-action=stop]').click();
+  const finalAudio=(await observedResponses(page,'/timing')).at(-1);
+  await verifyNativeSessionExport({page,mark,application,root,d,panel,tp,plan,sourceHash:rendered[0].hash,editedHash:finalAudio.hash,calls});
   assert.deepEqual(errors,[]);
   await d.locator('[data-close]').click();
   console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true humanListening=false');
@@ -216,3 +223,67 @@ async function verifyNativeDirectEditing(page,mark,voice){
   page.off('response',collect);page.off('pageerror',onError);
  }
 }
+
+ // Real Electron save and load, retaining native-generated/edited WAV bytes.
+ // Intercept only the OS destination chooser; no engine or renderer substitution.
+ const digest=b=>createHash('sha256').update(b).digest('hex');
+ async function nativeSave(application,button,destination,read){
+  await application.evaluate(({dialog},dest)=>{dialog.showSaveDialogSync=()=>dest;},destination);
+  await button.click();
+  let error;
+  for(let i=0;i<120;i++){
+   try{return await read(await readFile(destination));}catch(e){error=e;}
+   await sleep(250);
+  }
+  throw Error('Native save verification failed: '+String(error));
+ }
+ async function verifyNativeSessionExport({page,mark,application,root,d,panel,tp,plan,sourceHash,editedHash,calls}){
+  mark('native-session-save');
+  assert.notEqual(sourceHash,editedHash);
+  const loop=panel.locator('[data-studio-action=loop-toggle]');
+  assert.equal(await loop.getAttribute('aria-pressed'),'false');
+  await loop.click();
+  assert.equal(await loop.getAttribute('aria-pressed'),'true');
+  await d.locator('[data-workspace-nav=project]').click();
+  await d.locator('[data-project-title]').fill('Native edited session');
+  const file=path.join(root,'native-edited.jwoo');
+  const session=await nativeSave(application,d.locator('[data-save-session]'),file,async b=>{
+   const project=await unpackSession(new Blob([b]));
+   assert.equal(digest(project.assets['single-source']),sourceHash);
+   assert.equal(digest(project.assets['single-timing']),editedHash);
+   return {bytes:b,project};
+  });
+  assert.equal(session.project.state.single.timing.loop.loop,true);
+  const previousCalls=calls.length;
+  mark('native-session-corruption-rejection');
+  const corrupt=Buffer.from(session.bytes);corrupt[corrupt.length-1]^=1;
+  const input=d.locator('[data-load-project]');
+  await input.setInputFiles({name:'corrupt.jwoo',mimeType:'application/octet-stream',buffer:corrupt});
+  await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('복원 차단'));
+  assert.equal(await d.locator('[data-project-restore]').isVisible(),false);
+  assert.equal(await tp.getAttribute('data-timing-sha'),editedHash);
+  mark('native-session-restore');
+  await input.setInputFiles(file);
+  await d.locator('[data-project-restore]').waitFor({state:'visible'});
+  await d.locator('[data-project-restore]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('음원 프로젝트 복원 완료'));
+  assert.equal(await d.locator('[data-project-title]').inputValue(),'Native edited session');
+  assert.equal(await tp.getAttribute('data-timing-sha'),editedHash);
+  assert.equal(await loop.getAttribute('aria-pressed'),'true');
+  assert.equal(calls.length,previousCalls,'Restore must not rerender or reanalyze');
+  mark('native-logic-export');
+  if(await d.getAttribute('data-desktop-settings')!=='export')await d.locator('[data-workspace-nav=export]').click();
+  const zip=await nativeSave(application,d.locator('[data-logic]'),path.join(root,'native-logic.zip'),b=>JSZip.loadAsync(b,{checkCRC32:true}));
+  assert.deepEqual(Object.keys(zip.files).sort(),['01-Vocal-from-score-start.wav','02-Tempo-map.mid','03-Timeline.json','README.txt'].sort());
+  const wav=await zip.file('01-Vocal-from-score-start.wav').async('uint8array'),midi=await zip.file('02-Tempo-map.mid').async('uint8array'),manifest=JSON.parse(await zip.file('03-Timeline.json').async('string'));
+  const original=readPcmWav(session.project.assets['single-timing']),aligned=readPcmWav(wav),timeline=timelineFor(plan);
+  const offset=Math.round(timeline.offsetSeconds*original.rate);
+  assert.equal(aligned.rate,original.rate);assert.equal(aligned.channels,original.channels);
+  assert.equal(aligned.frames,Math.max(Math.round(timeline.totalSeconds*original.rate),offset+original.frames));
+  assert.equal(manifest.audio.offsetFrames,offset);assert.equal(manifest.audio.frames,aligned.frames);
+  for(let f=0;f<aligned.frames;f++)for(let c=0;c<aligned.channels;c++)assert.equal(aligned.sample(f,c),original.sample(f-offset,c));
+  assert.deepEqual(midi,tempoMidi(plan));
+  assert.equal(manifest.revision.sourceSha256,sourceHash);assert.equal(manifest.revision.outputSha256,editedHash);assert.equal(manifest.revision.alignedSha256,digest(wav));assert.equal(manifest.revision.edited,true);
+  assert.equal(calls.length,previousCalls);
+  console.log('PASS_DESKTOP_NATIVE_SESSION_LOGIC sourceExact=true editedExact=true corruptRejected=true restoredLoop=true noRerender=true alignedSamples=true tempoMidi=true actualLogicImport=false humanListening=false');
+ }

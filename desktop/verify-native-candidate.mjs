@@ -49,7 +49,7 @@ try{
  const voices=await page.evaluate(async()=>{const r=await fetch('http://127.0.0.1:19470/voices',{headers:{Authorization:'Bearer desktop-window'}});if(!r.ok)throw Error('voices '+r.status);return r.json();});
  assert.deepEqual(voices.voices,[]);
  const keyStat=await lstat(path.join(profile,'bridge.key'));assert.ok(keyStat.isFile()&&!keyStat.isSymbolicLink()&&keyStat.size===64);
- if(pronunciation)await verifyNativePronunciation(page,mark);
+ if(pronunciation)await verifyNativePronunciation(page,mark,{application,root});
  mark('shutdown');
  await application.evaluate(({dialog,app})=>{dialog.showMessageBox=async()=>({response:1});setTimeout(()=>app.quit(),100);});
  for(let i=0;i<120&&ownedProcess.exitCode===null&&ownedProcess.signalCode===null;i++)await sleep(250);
