@@ -1,5 +1,5 @@
 # J-WOO Studio Desktop — UX rebuild contract
-Status: DRAFT / DESIGN NOT APPROVED / IMPLEMENTATION NOT STARTED
+Status: DESIGN_V1_APPROVED / STAGE_2_PROTOTYPE_LOCAL_TESTED / OWNER_REVIEW_PENDING
 Date: 2026-12-08 KST
 Baseline application commit: 0697e7718cff0c144496b71c77ce75efdb905b47 (stage 8 automated run 47976513724, 14/14 PASS).
 Packaging-only previous PR #64 head: 011b6ba03640c46d1e15a8ad295fd8646ddccd7c. Do not modify or merge that PR. Keep existing release and production unchanged.
@@ -12,7 +12,7 @@ Physical Windows feedback: fixed-small note blocks, inability to zoom sufficient
 - Logic Flex Pitch: https://support.apple.com/guide/logicpro/edit-pitch-and-timing-with-flex-pitch-lgcpc53e6bef/12.3/mac/15.6
 Use contextual note manipulation, independently zoomable timeline/pitch viewport, direct transport, shared note/curve display. Original J-WOO visual identity; do not copy proprietary artwork or claim feature parity.
 
-## Proposed non-negotiable acceptance (design details subject to owner approval)
+## Non-negotiable acceptance (V1 approved 2026-12-08)
 UX01 ONE WORKSPACE: one persistent editable timeline before/after synthesis. Same viewport, playhead and selection across generation, undo, save/restore. No mandatory input/actual tab switch. Distinguish planned notes, measured output and stale results. Original score remains protected.
 UX02 BLOB GEOMETRY: duration controls width, zoom controls time scale and pitch lane scale; dragging visibly previews movement. Contextual body/edge handles and selected-state feedback. No fixed 16px block height limitation; short notes remain selectable with zoom.
 UX03 NAVIGATION: continuous independently adjustable horizontal/vertical zoom and pan; anchor around pointer or selection; fit all/selection; visible axes and scrollbar; mouse, trackpad, keyboard. Proposed 4x time-scale change and 2x pitch-lane scale verified numerically in a controlled fixture, then owner approves practical range.
@@ -28,7 +28,7 @@ UX08 REAL ACCEPTANCE: automated pointer actions using mouse.move/down/up/wheel, 
 3 Integration: retain existing engine and score workflow, implement unified viewport/state and actual audio editing/transport, save/restore/export; targeted automated tests + actual native output evidence.
 4 Full regression and private candidate: exact-commit full previous 14-job coverage plus stronger UX gates and screenshots, no old tests weakened, private Windows/macOS candidate.
 5 Physical acceptance: Windows first, then Mac; user evaluates work scenario, Korean singing listening, offline and actual Logic import. Resolve all blocking defects and revalidate changed commit. Final completion only when all gates met. Release separately authorized.
-Stage 1-5 progress = number of fully accepted stages / 5, not overall old software implementation; no partial stage credit. Current 0/5. An automated PASS does not equal owner acceptance.
+Stage 1-5 progress = number of fully accepted stages / 5, not overall old software implementation; no partial stage credit. Current 1/5 (20%). An automated PASS does not equal owner acceptance.
 
 ## Cross-chat protocol
-At beginning of every development chat read this contract and docs/J-WOO-UX-HANDOFF.md from actual branch head; check current commit/diff and workflow status/logs for that exact SHA. Never rely on old percentages or stale chat summaries alone. At each meaningful checkpoint update handoff, with commit or test evidence SHA, approved decisions, pending gates, known defects, next exact task and user action. Avoid moving goalposts. Keep immutable baseline and prior evidence. Before switching chats, commit checkpoint and give short resume message. If work is awaiting GitHub status, do not pretend to run asynchronously; report run URL and next action. If a design or acceptance decision is needed, ask once at stage boundary. Low-risk authorized implementation work proceeds within approved stage, not repeated requests for permission. No code changes before stage 1 visual direction approval.
+At beginning of every development chat read this contract and docs/J-WOO-UX-HANDOFF.md from actual branch head; check current commit/diff and workflow status/logs for that exact SHA. Never rely on old percentages or stale chat summaries alone. At each meaningful checkpoint update handoff, with commit or test evidence SHA, approved decisions, pending gates, known defects, next exact task and user action. Avoid moving goalposts. Keep immutable baseline and prior evidence. Before switching chats, commit checkpoint and give short resume message. If work is awaiting GitHub status, do not pretend to run asynchronously; report run URL and next action. If a design or acceptance decision is needed, ask once at stage boundary. Low-risk authorized implementation work proceeds within approved stage, not repeated requests for permission. Stage 1 design approved by owner on 2026-12-08; stage 2 fixture-only prototype authorized. No runtime integration before stage 2 owner acceptance.

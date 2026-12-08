@@ -2,9 +2,8 @@
 2026-12-08 KST
 Branch: feature/jwoo-desktop-ux-rebuild-20261208
 Baseline: 0697e7718cff0c144496b71c77ce75efdb905b47
-Contract: docs/J-WOO-UX-REBUILD.md
-Stage 1 / 5 — DESIGN_REVIEW_PENDING; accepted 0/5 (0%).
-Official references reviewed and visual V1 static mockup rendered with optional inspector. Sample data only; no interaction or engine verification. Read docs/J-WOO-UX-DESIGN-V1.md and docs/ux-design-v1.html (local browser; ?panel=1). Existing stage8 14/14 automated pass run 47976513724; Windows owner UX FAILED. Prior PR #64 and release unchanged.
-Blocker: owner design/workflow approval. No application runtime change or CI execution in this doc-only checkpoint. No merge/release.
-Next: obtain approval or revise V1 from feedback. If approved, stage 1 accepted 20%; implement stage 2 isolated fixture-only interactive prototype and real mouse tests per design; stage 2 acceptance requires owner review. 
-New chat: read docs/J-WOO-UX-REBUILD.md, docs/J-WOO-UX-HANDOFF.md, docs/J-WOO-UX-DESIGN-V1.md and design HTML at current branch HEAD; confirm actual commit and evidence. Do not skip owner approval.
+Contract: docs/J-WOO-UX-REBUILD.md; design: docs/J-WOO-UX-DESIGN-V1.md.
+Stage 1 ACCEPTED by owner. Stage 2 INTERACTIVE_PROTOTYPE_LOCAL_TESTED / OWNER_REVIEW_PENDING. Accepted 1/5 = 20%, not 40%.
+Stage 2 source: docs/ux-prototype/J-WOO_UX_Prototype_v1.html, SHA256 58ac4683883c7585e1e26442874a67436ccf5a4dfee45b70b1dd55df162733cc. Reproducible test, result and limitations in docs/ux-prototype/README.md. 38 local browser assertions passed; time/pitch 4.22x/2.14x, mouse playhead drag verified, two viewport sizes. No real engine, audio, native app, full CI, or physical acceptance. Prototype example only. Prior Windows feedback UX FAILED, old PR #64 unchanged. Existing actual runtime sources preserved.
+Blocker: owner hands-on acceptance and resolve any blocking prototype defects. User next: download standalone HTML, open Chrome/Edge, try listed controls; report feedback or explicitly approve stage 2. On approval and satisfied gates stage 2 = 40%, proceed stage 3 actual integration. Do not merge/release.
+New chat: read this handoff, contract, design and prototype README, verify exact HEAD and evidence, continue pending stage.

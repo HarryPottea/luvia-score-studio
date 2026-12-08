@@ -1,0 +1,41 @@
+SOURCE_SHA256 58ac4683883c7585e1e26442874a67436ccf5a4dfee45b70b1dd55df162733cc
+start 51.833333333333336 23.125 7.992 []
+PASS P01 persistent canvas and state
+PASS P02 visible drag preview before commit
+PASS P02 pitch drag
+PASS P02 undo
+PASS P02 redo
+PASS P02 horizontal drag
+PASS P02 right edge
+PASS P02 left edge
+PASS P02 Escape cancel
+PASS P03 zoom ratios
+PASS P03 pointer anchor and cursor
+ratios 4.220695816996552 2.1382762204968184
+PASS P03 fit selection
+PASS P04 continuous scrub
+PASS P04 captured seek release
+PASS P04 resume after seek
+PASS P05 stale and preservation
+PASS P05 stale edit guard
+PASS P05 regenerate and archive
+PASS split
+PASS merge
+PASS double click lyric
+PASS fixture pitch target curve
+PASS shift multi selection
+PASS overview pan
+PASS loop handle independent of playhead
+PASS P04 direct playhead handle
+PASS P03 time slider keyboard
+PASS P03 pitch slider keyboard
+PASS P05 edited audio fixture
+PASS P05 preserve edited audio after plan edit
+PASS P05 explicit edited fixture archive
+PASS P05 before generation plan only
+PASS P01 same canvas through generation
+PASS P06 1366x768 closed
+PASS P06 1366x768 open
+PASS P06 1920x1080 closed
+PASS P06 1920x1080 open
+PASS P07 no external network / errors

@@ -1,5 +1,5 @@
 # J-WOO Studio Desktop — UX design V1
-2026-12-08 KST | DESIGN_REVIEW_PENDING | Stage 1/5, accepted 0/5
+2026-12-08 KST | DESIGN_V1_APPROVED | Stage 1 accepted 1/5
 Contract: docs/J-WOO-UX-REBUILD.md
 Static visual: docs/ux-design-v1.html (local browser; ?panel=1 displays inspector). Sample data only; controls are not interactive. Local source SHA-256 d1772b60f11c232fc3241f58fbb721d58d31f841aa1cba66d38cca3e6511ca32, 12289 bytes. Static 1440x900 preview generated, 1366x768 layout measured at document 1366x768 and canvas 1336x496; no script errors in Chromium. No runtime/engine acceptance or pointer tests.
 ## References checked 2026-12-08
@@ -16,4 +16,4 @@ Navigation proposal: wheel vertical pan, Shift+wheel horizontal pan, Ctrl/Cmd+wh
 ## Stage 2 fixture-only acceptance
 P01 actual same canvas and stable viewport, playhead, selection through target switch/simulated generation/inspector. P02 real mouse body vertical/horizontal drags and edges, visible preview, model deltas, cancel, undo/redo. P03 actual mouse wheel/slider zoom yields >=4x widths and >=2x lane heights, pointer anchor error <=2 CSS px in unclamped fixture; pan/fit selection. P04 ruler drag and pointer capture, continuous cursor and final error <=2 CSS px; simulated playback only, no actual audio claim. P05 planned vs measured state, stale guard, no data discard. P06 screenshots at 1366x768/1920x1080, no clipped essential controls/page scroll, optional panel bounded. P07 no live engine/auth/network; fixture only; owner hands-on approval. Stage 3 actual engine/audio transport/output hashes/session/Logic export; retain old regressions, stage 4 exact-head full CI, stage 5 physical user acceptance.
 ## Owner decision
-V1 design and workflow pending approval. If approved, stage 1 accepted 20%; proceed to stage 2. Do not change application runtime until approved. No release or merge.
+2026-12-08: owner explicitly approved design V1 and authorized stage 2 interactive fixture-only prototype. Stage 1 accepted, 20%. Stage 2 owner acceptance is separate. No runtime integration, release or merge before appropriate gates.
