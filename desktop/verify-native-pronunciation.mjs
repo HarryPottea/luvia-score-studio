@@ -72,6 +72,14 @@ async function verifyPronunciationUI(page,mark,voice){
   assert.equal(await d.locator('[data-model]').inputValue(),voice.id);
   await d.locator('[data-desktop-action=review]').click();
   const ab=d.locator('[data-pronunciation-ab]'),info=d.locator('[data-region-info]');
+  // The voice library asynchronously checks installed assets on opening.
+  // Require the actual control to become usable; do not bypass its lock.
+  try{
+   await page.waitForFunction(()=>{const b=document.querySelector('[data-pronunciation-ab]');return !!b&&!b.disabled;},{},{timeout:30000});
+  }catch(e){
+   const state=await d.evaluate(x=>({library:x.querySelector('[data-library-status]')?.textContent,job:x.querySelector('[data-library-job-state]')?.textContent,status:x.querySelector('[data-status]')?.textContent,model:x.querySelector('[data-model]')?.value,review:x.dataset.desktopSettings}));
+   throw Error('Pronunciation control did not become ready: '+JSON.stringify(state),{cause:e});
+  }
   assert.ok(await ab.isEnabled());
   mark('pronunciation-ui-render');
   await ab.click();
