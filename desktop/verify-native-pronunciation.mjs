@@ -48,5 +48,53 @@ export async function verifyNativePronunciation(page,mark){
  }
  assert.equal(results[0].rate,results[1].rate);assert.equal(results[0].samples,results[1].samples);
  assert.notEqual(results[0].hash,results[1].hash,'Candidate must produce a distinct native output');
+ await verifyPronunciationUI(page,mark,voice);
  console.log(JSON.stringify({status:'PASS_DESKTOP_NATIVE_PRONUNCIATION_AB',actualNative:true,model:voice.catalogId,matchedScore:true,sourceExact:true,changes:pair.changes.length,results,humanListening:'NOT_RUN',qualityImproved:'UNKNOWN',releaseAuthorized:false}));
+}
+
+// Exercise the real packaged UI, not a mocked bridge or a direct API substitute.
+async function verifyPronunciationUI(page,mark,voice){
+ mark('pronunciation-ui-score');
+ const notes=[['C','같'],['D','이'],['E','국'],['F','물']].map(([step,lyric])=>'<note><pitch><step>'+step+'</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type><lyric number="1"><text>'+lyric+'</text></lyric></note>').join('');
+ const fixture=Buffer.from('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Vocal</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="120"/></direction>'+notes+'</measure></part></score-partwise>');
+ const renders=[],errors=[];
+ const collect=r=>{if(r.url()==='http://127.0.0.1:19470/render'&&r.request().method()==='POST')renders.push(r);};
+ const onError=e=>errors.push(String(e));
+ page.on('response',collect);page.on('pageerror',onError);
+ try{
+  await page.locator('#file-input').setInputFiles({name:'pronunciation-ui.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:30000});
+  await page.locator('.jwoo-vocal-launch').click();
+  const d=page.locator('.jwoo-vocal-dialog');
+  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'),{},{timeout:30000});
+  if(await d.getAttribute('data-desktop-settings')!=='library')await d.locator('[data-workspace-nav=library]').click();
+  await d.locator('[data-gender]').selectOption('남성');
+  assert.equal(await d.locator('[data-model]').inputValue(),voice.id);
+  await d.locator('[data-desktop-action=review]').click();
+  const ab=d.locator('[data-pronunciation-ab]'),info=d.locator('[data-region-info]');
+  assert.ok(await ab.isEnabled());
+  mark('pronunciation-ui-render');
+  await ab.click();
+  await page.waitForFunction(()=>document.querySelector('[data-region-info]')?.textContent.includes('프로젝트는 변경하지 않았습니다.'),{},{timeout:600000});
+  assert.ok((await info.textContent()).includes('A 원본 / B 발음 후보'));
+  assert.equal(renders.length,2);
+  const a=renders[0].request().postDataJSON(),b=renders[1].request().postDataJSON();
+  assert.equal(a.modelId,voice.id);assert.equal(b.modelId,voice.id);assert.deepEqual(a.style,b.style);
+  const expected=pronunciationComparison(a.plan,voice);assert.deepEqual(b.plan,expected.b);
+  for(const r of renders)assert.equal(r.status(),200);
+  const [wa,wb]=await Promise.all(renders.map(r=>r.body()));assert.ok(wa.length>44&&wb.length>44);assert.equal(wa.length,wb.length);assert.notDeepEqual(wa,wb);
+  mark('pronunciation-ui-listen');
+  const audio=d.locator('[data-review-audio]');
+  await d.locator('[data-compare-play=A]').click();
+  await page.waitForFunction(()=>{const a=document.querySelector('[data-review-audio]');return a&&!a.paused&&a.currentTime>.02;},{},{timeout:15000});
+  const src=await audio.getAttribute('src');assert.ok(src?.startsWith('blob:'));
+  await d.locator('[data-compare-play=B]').click();
+  await page.waitForFunction(old=>{const a=document.querySelector('[data-review-audio]');return a&&!a.paused&&a.src!==old&&a.currentTime>.02;},src,{timeout:15000});
+  await d.locator('[data-compare-clear]').click();
+  assert.ok(await audio.evaluate(a=>a.paused));
+  assert.equal(renders.length,2);
+  assert.deepEqual(errors,[]);
+  await d.locator('[data-close]').click();
+  console.log('PASS_DESKTOP_NATIVE_PRONUNCIATION_UI matchedPayload=true nativeWav=true twoSlots=true playback=true humanListening=false');
+ }finally{page.off('response',collect);page.off('pageerror',onError);}
 }
