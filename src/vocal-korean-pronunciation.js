@@ -1,3 +1,4 @@
+import {validatePlan,validateNoteEdit,secondsAt} from './vocal-core.js';
 // Review-only Hangul surface pronunciation candidates for adjacent singing notes.
 // This is not a morphological analyzer: note boundaries are not word boundaries.
 // No implicit model change, original lyric rewrite, or claims of native quality.
@@ -35,4 +36,17 @@ export function suggestKoreanPronunciation(notes,{protectedIndices=[]}={}){
   if(right!==result[i+1]){result[i+1]=right;add(i+1,rule);}
  }
  return result.flatMap((lyric,index)=>lyric!==notes[index].lyric?[{index,original:notes[index].lyric,lyric,reasons:reasons.get(index)||[]}]:[]);
+}
+
+// Identical model, score, geometry and expressions; change only reviewed lyric overrides.
+// Do not apply the B plan to the user's project or rewrite the score.
+export function pronunciationComparison(plan,model){
+ if(model?.phonemizer!=='diffsinger-dictionary'||model.noteEditVersion!==1)throw Error('사전 기반 보컬의 발음 비교만 지원합니다.');
+ validatePlan(plan);if(secondsAt(plan,plan.duration)>30)throw Error('발음 비교는 30초 이하 구간을 선택하세요.');
+ const changes=suggestKoreanPronunciation(plan.notes);
+ if(!changes.length)throw Error('비교할 발음 후보가 없습니다.');
+ if(changes.length>24)throw Error('발음 후보가 24개를 초과합니다. 더 짧은 구간을 선택하세요.');
+ const a=structuredClone(plan),b=structuredClone(plan);
+ for(const c of changes){const n=b.notes[c.index];if(n.lyric!==c.original||n.edit?.lyric!==undefined)throw Error('기존 발음 편집 보호');n.edit={...n.edit,lyric:c.lyric};validateNoteEdit(n.edit,n,model);}
+ validatePlan(b);return {a,b,changes};
 }
