@@ -147,7 +147,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
  mark('direct-edit-score');
  const fixture=await readFile(new URL('../tests/fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
  const calls=[],errors=[];
- const collect=r=>{const u=new URL(r.url());if(u.origin==='http://127.0.0.1:19470'&&['/render','/analyze','/timing'].includes(u.pathname)&&r.request().method()==='POST')calls.push(r);};
+ const collect=r=>{const u=new URL(r.url());if(u.origin==='http://127.0.0.1:19470'&&['/render','/analyze','/timing','/tune'].includes(u.pathname)&&r.request().method()==='POST')calls.push(r);};
  const onError=e=>errors.push(String(e));page.on('response',collect);page.on('pageerror',onError);
  // Chromium's Network.requestWillBeSent omits Blob upload bytes on some
  // platforms. Observe the immutable Blob before passing the original arguments
@@ -167,7 +167,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
    return Reflect.apply(original,this,[input,init]);
   };
  });
- await observeNativeResponses(page,['/render','/analyze','/timing']);
+ await observeNativeResponses(page,['/render','/analyze','/timing','/tune']);
  try{
   await page.locator('#file-input').setInputFiles({name:'direct-edit.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:30000});
@@ -188,23 +188,44 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
   async function point(sec){const b=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth));assert.ok(b);return {x:b.x+(48+sec/map.duration*(w-56))*b.width/w,y:b.y+(238-(n.centerCents/100-min)/(max-min)*216)*b.height/320,px:(w-56)/map.duration*b.width/w};}
   async function drag(sec,delta){const p=await point(sec);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+delta*p.px,p.y,{steps:8});await page.mouse.up();}
-  async function timingResult(count){
+  async function timingResult(count,expectedSegments=1){
    await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-timing-panel]')?.dataset.timingState),{},{timeout:150000});
    assert.equal(await tp.getAttribute('data-timing-state'),'ready',await tp.locator('[data-timing-status]').textContent());
    const times=calls.filter(r=>r.url().endsWith('/timing'));assert.equal(times.length,count);
    const r=times.at(-1);assert.equal(r.status(),200);
    const records=await page.evaluate(()=>window.__jwooTimingObservation.records);assert.equal(records.length,count);
-   const meta=records.at(-1);assert.equal(meta.segments.length,1);
+   const meta=records.at(-1);assert.equal(meta.segments.length,expectedSegments);
    const outputs=await observedResponses(page,'/timing');assert.equal(outputs.length,count);const output=outputs.at(-1);assert.ok(output.bytes>44);assert.equal(await tp.getAttribute('data-timing-sha'),output.hash);
-   return meta.segments[0];
+   return expectedSegments===1?meta.segments[0]:meta.segments;
   }
+  mark('direct-edit-pitch');
+  const pitchPanel=d.locator('[data-tuning-panel]'),pitchPoint=await point((n.scoreStart+n.scoreEnd)/2);
+  const bounds=await canvas.boundingBox();assert.ok(bounds);
+  await page.mouse.move(pitchPoint.x,pitchPoint.y);await page.mouse.down();await page.mouse.move(pitchPoint.x,pitchPoint.y-100/(max-min)/100*216*bounds.height/320,{steps:8});await page.mouse.up();
+  await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-tuning-panel]')?.dataset.tuningState),{},{timeout:150000});
+  assert.equal(await pitchPanel.getAttribute('data-tuning-state'),'ready',await pitchPanel.locator('[data-tuning-status]').textContent());
+  assert.equal(await pitchPanel.getAttribute('data-tuning-edits'),'1');
+  const tuned=await observedResponses(page,'/tune');assert.equal(tuned.length,1);assert.notEqual(tuned[0].hash,rendered[0].hash);assert.equal(await pitchPanel.getAttribute('data-tuning-sha'),tuned[0].hash);
+  const tuningAnalyses=await observedResponses(page,'/analyze');assert.equal(tuningAnalyses.at(-1).json.sourceSha256,tuned[0].hash);
+  await pitchPanel.locator('[data-tuning-action=reset-all]').click();
+  await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-tuning-panel]')?.dataset.tuningState)&&document.querySelector('[data-tuning-panel]')?.dataset.tuningEdits==='0',{},{timeout:150000});
+  assert.equal(await pitchPanel.getAttribute('data-tuning-state'),'ready',await pitchPanel.locator('[data-tuning-status]').textContent());
+  assert.equal((await observedResponses(page,'/tune')).at(-1).hash,rendered[0].hash,'Neutral pitch reset must return original PCM bytes');
   mark('direct-edit-move');
   await drag((n.scoreStart+n.scoreEnd)/2,-.2);
   const moved=await timingResult(1);assert.ok(Math.abs(moved.at/obs.rate-(n.scoreStart-.2))<=.02);
+  mark('direct-edit-split-merge-history');
+  await d.locator('[data-timing-action=split]').click();
+  const parts=await timingResult(2,2);assert.equal(parts[0].start,moved.start);assert.equal(parts[1].end,moved.end);assert.equal(parts[0].at,moved.at);assert.equal(parts[0].at+parts[0].length,parts[1].at);assert.equal(parts[0].length+parts[1].length,moved.length);
+  await d.locator('[data-timing-action=merge]').click();assert.deepEqual(await timingResult(3),moved);
+  await d.locator('[data-desktop-action=timing]').click();
+  await tp.locator('[data-timing-action=undo]').click();assert.deepEqual(await timingResult(4,2),parts);
+  await tp.locator('[data-timing-action=redo]').click();assert.deepEqual(await timingResult(5),moved);
+  await d.locator('[data-desktop-action=pitch]').click();
   mark('direct-edit-resize-destination');
   const edge=(moved.at+moved.length)/obs.rate;
   await drag(edge-.005,.1);
-  const resized=await timingResult(2);assert.equal(resized.at,moved.at);assert.ok(Math.abs(resized.length/obs.rate-(moved.length/obs.rate+.1))<=.02);
+  const resized=await timingResult(6);assert.equal(resized.at,moved.at);assert.ok(Math.abs(resized.length/obs.rate-(moved.length/obs.rate+.1))<=.02);
   mark('direct-edit-audition-destination');
   const p=await point((resized.at/obs.rate+n.scoreStart)/2);
   await page.mouse.click(p.x,p.y);
@@ -216,7 +237,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   await verifyNativeSessionExport({page,mark,application,root,d,panel,tp,plan,sourceHash:rendered[0].hash,editedHash:finalAudio.hash,calls});
   assert.deepEqual(errors,[]);
   await d.locator('[data-close]').click();
-  console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true humanListening=false');
+  console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true nativePitch=true neutralPitchReset=true split=true merge=true undo=true redo=true humanListening=false');
  }finally{
   await restoreNativeResponses(page);
   await page.evaluate(()=>window.__jwooTimingObservation?.restore()).catch(()=>{});
