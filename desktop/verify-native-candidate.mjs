@@ -10,6 +10,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {_electron as electron} from 'playwright';
 import {assembleWindowsStudio} from './package-windows.mjs';
 import {assembleMacStudio} from './package-mac.mjs';
+import {verifyNativePronunciation} from './verify-native-pronunciation.mjs';
 const win=process.platform==='win32',mac=process.platform==='darwin';
 if((!win&&!mac)||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.env.JWOO_DESKTOP_NATIVE_CANDIDATE!=='1'||process.argv.length!==4)throw Error('Hosted native candidate gate only');
 const stage=await realpath(process.argv[2]),out=path.resolve(process.argv[3]);
@@ -22,7 +23,8 @@ function terminate(){
   try{if(win)execFileSync('taskkill.exe',['/PID',String(ownedProcess.pid),'/T','/F'],{stdio:'ignore',timeout:5000,windowsHide:true});else ownedProcess.kill('SIGKILL');}catch{}
  }
 }
-const deadline=setTimeout(()=>{console.error('DESKTOP_NATIVE_DEADLINE '+phase);terminate();process.exit(1);},300000);deadline.unref();
+const pronunciation=process.env.JWOO_DESKTOP_NATIVE_PRONUNCIATION==='1';
+const deadline=setTimeout(()=>{console.error('DESKTOP_NATIVE_DEADLINE '+phase);terminate();process.exit(1);},pronunciation?35*60*1000:300000);deadline.unref();
 try{
  await mkdir(path.dirname(profile),{recursive:true});
  // Never use or delete an existing profile.
@@ -47,11 +49,12 @@ try{
  const voices=await page.evaluate(async()=>{const r=await fetch('http://127.0.0.1:19470/voices',{headers:{Authorization:'Bearer desktop-window'}});if(!r.ok)throw Error('voices '+r.status);return r.json();});
  assert.deepEqual(voices.voices,[]);
  const keyStat=await lstat(path.join(profile,'bridge.key'));assert.ok(keyStat.isFile()&&!keyStat.isSymbolicLink()&&keyStat.size===64);
+ if(pronunciation)await verifyNativePronunciation(page,mark);
  mark('shutdown');
  await application.evaluate(({dialog,app})=>{dialog.showMessageBox=async()=>({response:1});setTimeout(()=>app.quit(),100);});
  for(let i=0;i<120&&ownedProcess.exitCode===null&&ownedProcess.signalCode===null;i++)await sleep(250);
  assert.equal(ownedProcess.exitCode,0);
- passed=true;console.log('PASS_DESKTOP_NATIVE_BOOTSTRAP packaged=true realEngine=true cleanProfile=true nativeSinging=false releaseAuthorized=false');
+ passed=true;console.log('PASS_DESKTOP_NATIVE_BOOTSTRAP packaged=true realEngine=true cleanProfile=true nativeSinging='+pronunciation+' releaseAuthorized=false');
 } catch(e){console.error('DESKTOP_NATIVE_FAILED phase='+phase,e);throw e;}
 finally{
  if(!passed)terminate();
