@@ -1,0 +1,32 @@
+name: J-WOO Desktop dependency compatibility probe
+on:
+  push:
+    branches: [feature/jwoo-studio-desktop-20261207]
+    paths: ['.github/workflows/jwoo-desktop-dependency-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Resolve patched transitive tar in disposable checkout
+        shell: bash
+        run: |
+          npm pkg set 'overrides.opensheetmusicdisplay.gl.node-gyp.tar=8.0.2'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node -e "const p=require('./package-lock.json').packages;const a=Object.entries(p).filter(([k])=>k.endsWith('/tar'));if(!a.length||a.some(([,v])=>v.version!=='8.0.2'))throw Error('Unexpected tar resolution');console.log('TAR_CANDIDATE '+JSON.stringify(a.map(([k,v])=>[k,v.version])));"
+          git diff --no-ext-diff -- package.json package-lock.json
+      - name: Check candidate audit without ignoring optional dependencies
+        run: npm audit --audit-level=high
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/vocal-desktop-workspace-browser.mjs
+      # No lockfile change is committed by this probe; review actual diff first.
