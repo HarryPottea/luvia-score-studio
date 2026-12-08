@@ -254,6 +254,8 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
    return {bytes:b,project};
   });
   assert.equal(session.project.state.single.timing.loop.loop,true);
+  assert.equal(session.project.project.tracks.length,0,'Exercise valid single-vocal session without ensemble tracks');
+  assert.deepEqual(session.project.state.ensemble,[]);
   const previousCalls=calls.length;
   mark('native-session-corruption-rejection');
   const corrupt=Buffer.from(session.bytes);corrupt[corrupt.length-1]^=1;
@@ -266,7 +268,9 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   await input.setInputFiles(file);
   await d.locator('[data-project-restore]').waitFor({state:'visible'});
   await d.locator('[data-project-restore]').click();
-  await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('음원 프로젝트 복원 완료'));
+  await page.waitForFunction(()=>/음원 프로젝트 복원 완료|복원 실패/.test(document.querySelector('[data-project-status]')?.textContent||''));
+  const restoreStatus=await d.locator('[data-project-status]').textContent();
+  assert.ok(restoreStatus.includes('음원 프로젝트 복원 완료'),restoreStatus);
   assert.equal(await d.locator('[data-project-title]').inputValue(),'Native edited session');
   assert.equal(await tp.getAttribute('data-timing-sha'),editedHash);
   assert.equal(await loop.getAttribute('aria-pressed'),'true');
