@@ -1,0 +1,81 @@
+name: J-WOO Desktop independent fast checks
+on:
+  push:
+    branches: [feature/jwoo-studio-desktop-20261207]
+    paths:
+      - '.github/workflows/jwoo-desktop-fast.yml'
+      - 'src/vocal-desktop-transport.js'
+      - 'src/vocal-analysis-panel.js'
+      - 'src/vocal-timing-panel.js'
+      - 'src/vocal-desktop-workspace.js'
+      - 'src/vocal-desktop-workspace.css'
+      - 'src/vocal-studio.js'
+      - 'src/vocal-korean-pronunciation.js'
+      - 'src/vocal-note-editor.js'
+      - 'src/vocal-iteration-panel.js'
+      - 'desktop/**'
+      - 'vocal-engine/windows/build-preview.ps1'
+      - 'vocal-engine/macos/build-preview.sh'
+      - 'tests/vocal-desktop*.mjs'
+      - 'tests/vocal-korean-pronunciation.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-desktop-fast-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node --check src/vocal-desktop-transport.js
+      - run: node --check src/vocal-analysis-panel.js
+      - run: node --check src/vocal-timing-panel.js
+      - run: node --check desktop/main.cjs
+      - run: node --check desktop/verify-native-candidate.mjs
+      - run: node --check src/vocal-iteration-panel.js
+      - run: bash -n vocal-engine/macos/build-preview.sh
+      - run: node --check desktop/preload.cjs
+      - run: node --check desktop/policy.cjs
+      - run: node --test tests/vocal-desktop-transport.test.mjs tests/vocal-desktop-policy.test.mjs tests/vocal-korean-pronunciation.test.mjs
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/vocal-desktop-workspace-browser.mjs
+  electron-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npm install --prefix desktop --package-lock=false
+      - name: Install pinned Electron binary explicitly
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npx --no install-electron
+          if ($LASTEXITCODE -ne 0) { throw 'Electron binary installation failed' }
+          node -e "const fs=require('node:fs');const p=require('electron');if(typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing Electron binary');console.log('ELECTRON_BINARY_READY '+require('electron/package.json').version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Electron binary preflight failed' }
+      - run: node tests/vocal-desktop-electron.mjs
+        env:
+          DEBUG: pw:browser
+      - run: node tests/vocal-desktop-electron.mjs --packaged-synthetic
+        env:
+          DEBUG: pw:browser
+      - name: Identify dependency audit findings
+        if: always()
+        shell: pwsh
+        run: |
+          npm audit --json | Set-Content -Encoding utf8 audit-root.json
+          node -e "const fs=require('fs');const x=JSON.parse(fs.readFileSync('audit-root.json','utf8').replace(/^\uFEFF/,''));console.log(JSON.stringify({vulnerabilities:x.vulnerabilities,metadata:x.metadata?.vulnerabilities}));"

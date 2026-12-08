@@ -1,0 +1,31 @@
+/* Scoped to the local Desktop candidate; the production and 5.4 review layout is preserved. */
+.jwoo-vocal-dialog[data-desktop-studio=true][open]{width:100vw;height:100dvh;border:0;border-radius:0;margin:0;overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}
+.jwoo-vocal-dialog[data-desktop-studio=true] [hidden]{display:none!important}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-header{padding:8px 14px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-body{position:relative;display:block;padding:8px;overflow:hidden;min-height:0;height:100%;box-sizing:border-box}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-center{display:block;height:100%;min-height:0;overflow:hidden}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-workspace-section=editor]{display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;padding:8px;gap:6px;overflow:hidden}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-workspace-section=editor]>.vw-section-title{display:none}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-editor-bar,.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-direct-tools,.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-inspector-tabs{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-editor-bar{flex:none}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-editor-state{font-size:12px;margin-left:8px}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-desktop-action][aria-pressed=true],.jwoo-vocal-dialog[data-desktop-studio=true] .vw-nav button[aria-pressed=true]{background:#dbe5d7;color:#273b2f}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-synthesis{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,28%);gap:8px;flex:1;min-height:0;overflow:hidden}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-synthesis .vw-roll{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-synthesis .vw-roll-view{flex:1;height:auto;min-height:0}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-synthesis .vw-inspector{height:100%;min-height:0;box-sizing:border-box;overflow:auto;margin:0;padding:10px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-sidebar{position:absolute;z-index:10;right:8px;top:8px;bottom:8px;height:auto;width:min(420px,92%);display:block;background:#fbfaf6;border:1px solid #c9d2c7;border-radius:8px;padding:10px;box-shadow:-8px 4px 28px #26392c22;overflow:auto;box-sizing:border-box}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-settings-head{position:sticky;top:-10px;background:#fbfaf6;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #d6ddd3}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-sidebar .vw-section{margin-top:8px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;margin:0;padding:8px;gap:6px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-head,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-transport,.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-direct-tools{flex:none;margin:0;gap:5px}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-analysis-status]{font-size:11px;margin:0}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-layout{flex:1;min-height:0;overflow:hidden;grid-template-columns:minmax(0,1fr) minmax(240px,27%);align-items:stretch;gap:8px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-plot{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-analysis-canvas]{flex:1;height:0;min-height:120px;width:100%;margin:0}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector{min-height:0;overflow:auto;padding:8px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector[data-desktop-detail=pitch]>.vw-timing,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector[data-desktop-detail=timing]>.vw-tuning{display:none!important}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-timing-canvas],.jwoo-vocal-dialog[data-desktop-studio=true] [data-studio-action=focus],.jwoo-vocal-dialog[data-desktop-studio=true] [data-roll-action=focus],.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-plot>.vw-analysis-legend,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis>.vw-analysis-legend{display:none!important}
+.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-direct-tools button,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-transport button{padding:5px 7px;font-size:11px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector .vw-tuning-fields{gap:6px}
+@media(max-width:760px){.jwoo-vocal-dialog[data-desktop-studio=true] .desktop-synthesis,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-layout{grid-template-columns:minmax(0,1fr) minmax(160px,36%)}.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-layers{display:none}}

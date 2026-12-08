@@ -15,5 +15,10 @@
   },
   "devDependencies": {
     "vite": "^7.1.12"
+  },
+  "overrides": {
+    "node-gyp": {
+      "tar": "8.0.2"
+    }
   }
 }

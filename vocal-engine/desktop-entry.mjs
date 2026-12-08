@@ -29,6 +29,8 @@ try{
   root=windows?path.join(process.env.LOCALAPPDATA,'J-WOO Vocal Engine 5.1'):path.join(homedir(),'Library','Application Support','J-WOO Vocal Engine 5.1');
  }
  phase='profile';await dir(root);const key=await keyAt(path.join(root,'bridge.key')),port=ci?19473:19470;
+ const studioToken=process.env.JWOO_STUDIO_LAUNCH_TOKEN||'';
+ if(studioToken&&(ci||! /^[a-f0-9]{64}$/.test(studioToken)||studioToken===key))throw Error('Invalid Studio launch token');
  for(const k of Object.keys(process.env))if(k.startsWith('JWOO_')||k.startsWith('OPENUTAU_'))delete process.env[k];
  Object.assign(process.env,{JWOO_PORT:String(port),JWOO_VOCAL_KEY:key,JWOO_ORIGIN:origin,JWOO_MODELS:path.join(root,'models.managed.json'),JWOO_RENDERER:path.join(payload,'engine',windows?'JwooRender.exe':'JwooRender'),JWOO_ENGINE_DATA:path.join(root,'ManagedData'),JWOO_PAIRING:ci?'0':'1',JWOO_MANAGED_INSTALL:'1',JWOO_SESSION_FILE:path.join(root,'browser-session.json')});
  const analyzer=path.join(payload,'engine',windows?'jwoo_world_analysis.exe':'jwoo_world_analysis');
@@ -41,11 +43,13 @@ try{
  phase='review-site';const reviewDir=path.join(payload,'vocal-engine','review-site');
  const reviewStat=await lstat(reviewDir).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
  if(reviewStat){if(!reviewStat.isDirectory()||reviewStat.isSymbolicLink())throw Error('Invalid review directory');review=await startReviewSite(reviewDir);process.env.JWOO_REVIEW_ORIGIN=REVIEW_ORIGIN;}
+ if(studioToken){if(!review)throw Error('Studio review site required');process.env.JWOO_STUDIO_LAUNCH_TOKEN=studioToken;}
  phase='bridge-import';bridge=await import('./server.mjs');
  const call=async(route,token=key,from=origin)=>fetch('http://127.0.0.1:'+port+route,{headers:{Origin:from,...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(125000)});
  phase='health';const h=await call('/health');if(!h.ok)throw Error('Managed bridge startup failed');const health=await h.json();if(!health.managedInstall||health.releaseVersion!=='5.4')throw Error('Managed bridge release mismatch');
  if(!health.audioAnalysis||!health.audioTuning||!health.audioTiming||!health.reviewSite)throw Error('Incomplete J-WOO 5.4 release payload');
  phase='native-discovery';const r=await call('/voices');if(!r.ok||!Array.isArray((await r.json()).voices))throw Error('Native renderer unavailable');
+ if(studioToken){const local=await call('/voices',studioToken,REVIEW_ORIGIN);if(!local.ok||!Array.isArray((await local.json()).voices))throw Error('Studio launch authorization failed');if((await call('/voices',studioToken,origin)).status!==401)throw Error('Studio origin scope failed');}
  console.log('JWOO_DESKTOP_READY');
  if(ci){
   phase='initial-gates';assert.equal((await call('/catalog',null)).status,401);assert.equal((await call('/catalog',key,'https://untrusted.invalid')).status,403);

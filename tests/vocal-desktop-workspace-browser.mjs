@@ -1,0 +1,90 @@
+// Lightweight synthetic UI test; does not claim acoustic or native quality.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {chromium} from 'playwright';
+import {encodePcm16} from '../src/vocal-workflow.js';
+import {secondsAt} from '../src/vocal-core.js';
+import {ANALYSIS_VERSION} from '../src/vocal-analysis.js';
+const site='http://127.0.0.1:19474',local='http://127.0.0.1:19470';
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','19474','--strictPort'],{stdio:'ignore'});
+let browser;
+try{
+ let ready=false;for(let i=0;i<80;i++){try{if((await fetch(site)).ok){ready=true;break;}}catch{}await sleep(250);}assert.ok(ready);
+ browser=await chromium.launch({headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+ const page=await browser.newPage({viewport:{width:1366,height:768},acceptDownloads:true}),errors=[],requests=[];
+ page.on('pageerror',e=>errors.push(String(e)));
+ const voices=[{id:'fixture',label:'Synthetic only',gender:'여성',credit:'Fixture only',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']}];
+ const cors={'access-control-allow-origin':site,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
+ let wav,plan;
+ await page.route(local+'/**',async route=>{
+  const req=route.request(),p=new URL(req.url()).pathname;
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+  if(p==='/health')return route.fulfill({json:{engine:'jwoo-vocal',version:2,pairing:true,releaseVersion:'5.4',audioAnalysis:true,audioTuning:true,audioTiming:true},headers:cors});
+  assert.equal(req.headers().authorization,'Bearer '+'x'.repeat(32));
+  if(p==='/voices')return route.fulfill({json:{voices},headers:cors});
+  if(p==='/render'){
+   requests.push(p);plan=req.postDataJSON().plan;
+   const rate=16000,frames=Math.round(secondsAt(plan,plan.duration)*rate);
+   wav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.15*Math.sin(2*Math.PI*329.62756*i/rate)}));
+   return route.fulfill({status:200,contentType:'audio/wav',body:wav,headers:cors});
+  }
+  if(p==='/analyze'){
+   requests.push(p);const bytes=req.postDataBuffer();assert.deepEqual(bytes,wav);
+   const rate=16000,samples=(wav.length-44)/2;
+   return route.fulfill({json:{version:ANALYSIS_VERSION,sourceSha256:createHash('sha256').update(bytes).digest('hex'),rate,samples,hopMs:10,frames:Array.from({length:Math.ceil(samples/(rate/100))},()=>[329.62756,-.15,.15,.10])},headers:cors});
+  }
+  return route.fulfill({status:404,headers:cors});
+ });
+ const fixture=await readFile(new URL('./fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
+ await page.goto(site+'/?studio=desktop',{waitUntil:'domcontentloaded'});
+ await page.locator('#file-input').setInputFiles({name:'desktop.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
+ await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ await page.locator('.jwoo-vocal-launch').click();
+ const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]');
+ assert.equal(await d.getAttribute('data-desktop-studio'),'true');
+ await d.getByText('고급 · 수동 연결',{exact:true}).click();
+ await d.locator('[data-token]').fill('x'.repeat(32));await d.locator('[data-connect]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
+ await d.locator('[data-render]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:20000});
+ assert.deepEqual(requests,['/render','/analyze']);
+ assert.equal(await d.getAttribute('data-desktop-editor'),'actual');
+ assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);
+ assert.equal(await d.locator('[data-timing-canvas]').isVisible(),false);
+ assert.equal(await d.locator('[data-analysis-canvas]').isVisible(),true);
+ assert.equal(await d.getAttribute('data-desktop-settings'),'closed');
+ assert.equal(await d.locator('[data-tuning-panel]').getAttribute('data-tuning-mode'),'smart');
+ const dimensions=await d.evaluate(x=>Object.fromEntries(['.vw-body','.vw-center','[data-workspace-section=editor]','.vw-analysis'].map(s=>{const e=x.querySelector(s);return [s,{h:e.clientHeight,scroll:e.scrollHeight}]})));
+ for(const [selector,v] of Object.entries(dimensions))assert.ok(v.scroll<=v.h+2,selector+' unexpectedly overflows '+JSON.stringify(v));
+ for(const selector of ['[data-studio-action=play-latest]','[data-studio-seek]','[data-analysis-canvas]','[data-tuning-action=smart]','[data-timing-action=split]','[data-desktop-action=timing]']){
+  const rect=await d.locator(selector).boundingBox();assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=768,selector+' outside viewport');
+ }
+ await d.locator('[data-workspace-nav=editor]').click();
+ await panel.locator('[data-studio-seek]').evaluate(x=>{x.value='.25';x.dispatchEvent(new Event('input',{bubbles:true}));});
+ await d.locator('[data-desktop-action=actual]').focus();await page.keyboard.press('Space');
+ const t=d.locator('[data-timing-panel]');
+ try{await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited',{},{timeout:5000});}catch(e){throw new Error('Playback did not start: '+await d.locator('[data-timing-status]').textContent(),{cause:e});}
+ assert.ok(Math.abs(Number(await t.getAttribute('data-timing-start'))-.25)<.011);
+ assert.equal(await t.getAttribute('data-timing-loop'),'false');
+ await page.keyboard.press('Space');assert.equal(await t.getAttribute('data-timing-playing'),null);
+ await page.keyboard.press('Home');assert.equal(Number(await panel.getAttribute('data-studio-position')),0);
+ await panel.locator('[data-studio-action=audition-note]').click();
+ try{await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited',{},{timeout:5000});}catch(e){throw new Error('Playback did not start: '+await d.locator('[data-timing-status]').textContent(),{cause:e});}
+ assert.equal(await t.getAttribute('data-timing-loop'),'false');
+ assert.equal(await t.getAttribute('data-timing-buffer-reused'),'true');
+ assert.ok(Math.abs(Number(await t.getAttribute('data-timing-start'))-secondsAt(plan,plan.notes[0].position))<.011);
+ await panel.locator('[data-studio-action=stop]').click();
+ await d.locator('[data-desktop-action=timing]').click();
+ assert.equal(await t.isVisible(),true);assert.equal(await d.locator('[data-tuning-panel]').isVisible(),false);
+ await d.locator('[data-workspace-nav=export]').click();assert.equal(await d.locator('[data-download]').isVisible(),true);
+ const event=page.waitForEvent('download');await d.locator('[data-download]').click();const download=await event;
+ assert.deepEqual(await readFile(await download.path()),wav);
+ await d.locator('[data-desktop-action=settings]').click();
+ await d.locator('[data-desktop-action=input]').click();assert.equal(await d.locator('.desktop-synthesis').isVisible(),true);assert.equal(await panel.isVisible(),false);
+ await d.locator('[data-desktop-action=actual]').click();assert.equal(await panel.isVisible(),true);assert.deepEqual(requests,['/render','/analyze']);
+ assert.deepEqual(errors,[]);
+ console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
+}finally{await browser?.close();server.kill('SIGTERM');}

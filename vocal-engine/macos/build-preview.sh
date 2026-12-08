@@ -133,6 +133,10 @@ hdiutil detach "$MOUNT"
 mv "$TEMP" "$IMAGE"
 shasum -a 256 "$IMAGE" > "$IMAGE.sha256"
 echo "MAC_DMG_VERIFIED rid=$RID"
+if [[ "${JWOO_DESKTOP_NATIVE_CANDIDATE:-0}" = 1 ]]; then
+  [[ "${CI:-}" = true && "${RUNNER_ENVIRONMENT:-}" = github-hosted && "${JWOO_STAGE7_RELEASE:-0}" = 1 ]] || exit 1
+  (cd "$ROOT"; "$NODE" "$ROOT/desktop/verify-native-candidate.mjs" "$STAGE" "$OUT/J-WOO Studio $RID candidate.app")
+fi
 if [[ "${JWOO_STAGE0_PACKAGE_POC:-0}" = 1 ]]; then
   bash "$ROOT/vocal-engine/stage0-package-mac.sh" "$STAGE"
 fi

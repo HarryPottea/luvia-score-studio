@@ -64,6 +64,13 @@ try {
     & "$stage\runtime\node.exe" "$root\vocal-engine\stage4-real-update.mjs" "$stage" --ci-stage4-update; Check
     & "$root\vocal-engine\stage3-package-windows.ps1" -Stage $stage -Out $out
   }
+  if ($env:JWOO_DESKTOP_NATIVE_CANDIDATE -eq '1') {
+    if ($env:CI -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:JWOO_STAGE7_RELEASE -ne '1') { throw 'Hosted Studio candidate only' }
+    Push-Location $root
+    try {
+      & $node "$root\desktop\verify-native-candidate.mjs" $stage (Join-Path $out 'J-WOO Studio win-x64 candidate'); Check
+    } finally { Pop-Location }
+  }
   Compress-Archive -Path "$stage\*" -DestinationPath "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Force
   (Get-FileHash "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Algorithm SHA256).Hash | Set-Content "$out\J-WOO-Vocal-Engine-win-x64-preview.zip.sha256"
 } finally { Remove-Item $work -Recurse -Force }
