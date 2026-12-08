@@ -5,6 +5,8 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {VOICE_CATALOG} from '../vocal-engine/voice-catalog.mjs';
 import {validatePlan,STYLES} from '../src/vocal-core.js';
 import {pronunciationComparison} from '../src/vocal-korean-pronunciation.js';
+import {readFile} from 'node:fs/promises';
+import {mapAnalysisToScore,midiFromHz} from '../src/vocal-analysis.js';
 export async function verifyNativePronunciation(page,mark){
  if(process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.env.JWOO_DESKTOP_NATIVE_PRONUNCIATION!=='1')throw Error('Private hosted pronunciation gate only');
  const model=VOICE_CATALOG.find(m=>m.id==='tiger-v106');
@@ -49,6 +51,7 @@ export async function verifyNativePronunciation(page,mark){
  assert.equal(results[0].rate,results[1].rate);assert.equal(results[0].samples,results[1].samples);
  assert.notEqual(results[0].hash,results[1].hash,'Candidate must produce a distinct native output');
  await verifyPronunciationUI(page,mark,voice);
+ await verifyNativeDirectEditing(page,mark,voice);
  console.log(JSON.stringify({status:'PASS_DESKTOP_NATIVE_PRONUNCIATION_AB',actualNative:true,model:voice.catalogId,matchedScore:true,sourceExact:true,changes:pair.changes.length,results,humanListening:'NOT_RUN',qualityImproved:'UNKNOWN',releaseAuthorized:false}));
 }
 
@@ -104,5 +107,59 @@ async function verifyPronunciationUI(page,mark,voice){
   assert.deepEqual(errors,[]);
   await d.locator('[data-close]').click();
   console.log('PASS_DESKTOP_NATIVE_PRONUNCIATION_UI matchedPayload=true nativeWav=true twoSlots=true playback=true humanListening=false');
+ }finally{page.off('response',collect);page.off('pageerror',onError);}
+}
+
+// One isolated note with silence on both sides. Require actual native timing
+// responses, destination-aware hit testing and real browser audio scheduling.
+async function verifyNativeDirectEditing(page,mark,voice){
+ mark('direct-edit-score');
+ const fixture=await readFile(new URL('../tests/fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
+ const calls=[],errors=[];
+ const collect=r=>{const u=new URL(r.url());if(u.origin==='http://127.0.0.1:19470'&&['/render','/analyze','/timing'].includes(u.pathname)&&r.request().method()==='POST')calls.push(r);};
+ const onError=e=>errors.push(String(e));page.on('response',collect);page.on('pageerror',onError);
+ try{
+  await page.locator('#file-input').setInputFiles({name:'direct-edit.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'),{},{timeout:30000});
+  await page.locator('.jwoo-vocal-launch').click();
+  const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]'),tp=d.locator('[data-timing-panel]'),canvas=d.locator('[data-analysis-canvas]');
+  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종')||document.querySelector('[data-model]')?.value!==''&&document.querySelector('[data-engine]')?.textContent==='로컬 엔진 감지됨',{},{timeout:30000});
+  if(await d.getAttribute('data-desktop-settings')!=='library')await d.locator('[data-workspace-nav=library]').click();
+  await d.locator('[data-gender]').selectOption('남성');
+  assert.equal(await d.locator('[data-model]').inputValue(),voice.id);
+  await d.locator('[data-render]').click({timeout:30000});
+  mark('direct-edit-render');
+  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:600000});
+  const render=calls.find(r=>r.url().endsWith('/render')),analyze=calls.find(r=>r.url().endsWith('/analyze'));
+  assert.equal(render.status(),200);assert.equal(analyze.status(),200);
+  const plan=render.request().postDataJSON().plan,obs=await analyze.json(),map=mapAnalysisToScore(obs,plan),n=map.notes[0];
+  assert.equal(map.notes.length,1);assert.ok(Number.isFinite(n.centerCents)&&n.scoreStart>=.4);
+  let lo=n.tone,hi=n.tone;for(const f of obs.frames)if(f[0]){const m=midiFromHz(f[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}
+  let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
+  async function point(sec){const b=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth));assert.ok(b);return {x:b.x+(48+sec/map.duration*(w-56))*b.width/w,y:b.y+(238-(n.centerCents/100-min)/(max-min)*216)*b.height/320,px:(w-56)/map.duration*b.width/w};}
+  async function drag(sec,delta){const p=await point(sec);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+delta*p.px,p.y,{steps:8});await page.mouse.up();}
+  async function timingResult(count){
+   await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-timing-panel]')?.dataset.timingState),{},{timeout:150000});
+   assert.equal(await tp.getAttribute('data-timing-state'),'ready',await tp.locator('[data-timing-status]').textContent());
+   const times=calls.filter(r=>r.url().endsWith('/timing'));assert.equal(times.length,count);
+   const r=times.at(-1);assert.equal(r.status(),200);const b=r.request().postDataBuffer(),meta=JSON.parse(b.subarray(4,4+b.readUInt32LE(0)).toString());return meta.segments[0];
+  }
+  mark('direct-edit-move');
+  await drag((n.scoreStart+n.scoreEnd)/2,-.2);
+  const moved=await timingResult(1);assert.ok(Math.abs(moved.at/obs.rate-(n.scoreStart-.2))<=.02);
+  mark('direct-edit-resize-destination');
+  const edge=(moved.at+moved.length)/obs.rate;
+  await drag(edge-.005,.1);
+  const resized=await timingResult(2);assert.equal(resized.at,moved.at);assert.ok(Math.abs(resized.length/obs.rate-(moved.length/obs.rate+.1))<=.02);
+  mark('direct-edit-audition-destination');
+  const p=await point((resized.at/obs.rate+n.scoreStart)/2);
+  await page.mouse.click(p.x,p.y);
+  await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited',{},{timeout:5000});
+  assert.ok(Math.abs(Number(await tp.getAttribute('data-timing-start'))-resized.at/obs.rate)<.011);
+  assert.equal(await tp.getAttribute('data-timing-loop'),'false');
+  await panel.locator('[data-studio-action=stop]').click();
+  assert.deepEqual(errors,[]);
+  await d.locator('[data-close]').click();
+  console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true humanListening=false');
  }finally{page.off('response',collect);page.off('pageerror',onError);}
 }
