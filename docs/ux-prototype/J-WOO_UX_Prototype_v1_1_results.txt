@@ -1,0 +1,61 @@
+V1.1 SOURCE SHA256 ed13f6d44036e475b5bebb00d55f2bc358c7c22b44ec962d01fd338750a4ee96
+SOURCE_SHA256 ed13f6d44036e475b5bebb00d55f2bc358c7c22b44ec962d01fd338750a4ee96
+start 51.833333333333336 23.125 7.992 []
+PASS P01 persistent canvas and state
+PASS P02 visible drag preview before commit
+PASS P02 pitch drag
+PASS P02 undo
+PASS P02 redo
+PASS P02 horizontal drag
+PASS P02 right edge
+PASS P02 left edge
+PASS P02 Escape cancel
+PASS P03 zoom ratios
+PASS P03 pointer anchor and cursor
+ratios 4.220695816996552 2.1382762204968184
+PASS P03 fit selection
+PASS P04 continuous scrub
+PASS P04 captured seek release
+PASS P04 resume after seek
+PASS P05 stale and preservation
+PASS P05 stale edit guard
+PASS P05 regenerate and archive
+PASS split
+PASS merge
+PASS double click lyric
+PASS fixture pitch target curve
+PASS shift multi selection
+PASS overview pan
+PASS loop handle independent of playhead
+PASS P04 direct playhead handle
+PASS P03 time slider keyboard
+PASS P03 pitch slider keyboard
+PASS P05 edited audio fixture
+PASS P05 preserve edited audio after plan edit
+PASS P05 explicit edited fixture archive
+PASS P05 before generation plan only
+PASS P01 same canvas through generation
+PASS P06 1366x768 closed
+PASS P06 1366x768 open
+PASS P06 1920x1080 closed
+PASS P06 1920x1080 open
+PASS P07 no external network / errors
+
+ADDITIONAL CHECKS
+PASS note edge wins hit test when overlapping playhead
+PASS playhead line remains draggable outside blocks
+PASS original A/B shows read-only original
+PASS A/B original protected during drag
+PASS A/B returns edited state
+PASS marquee selects two adjacent notes
+PASS multi-note drag applies equal pitch delta
+PASS new input note creation
+PASS new note undo
+PASS Home resets playhead
+PASS Space starts simulated playback
+PASS Space pauses simulated playback
+PASS simulated clock wraps within loop
+PASS waveform collapse control
+PASS Shift-wheel pans without changing scale
+PASS no external requests or JS errors
+RESULT: 16 / 16
