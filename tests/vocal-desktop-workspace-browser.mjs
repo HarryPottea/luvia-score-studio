@@ -54,10 +54,19 @@ try{
  assert.ok(Number(await panel.locator('[data-analysis-canvas]').getAttribute('data-plan-notes'))>0);
  assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);
  await d.locator('[data-workspace-nav=editor]').click();
+ const inputCanvas=panel.locator('[data-analysis-canvas]');
+ const inputBounds=await inputCanvas.boundingBox(),ig=await inputCanvas.evaluate(c=>({w:Math.max(280,c.clientWidth),h:Number(c.dataset.logicalHeight),top:Number(c.dataset.pitchTop),bottom:Number(c.dataset.pitchBottom),min:Number(c.dataset.pitchMin),max:Number(c.dataset.pitchMax),span:Number(c.dataset.viewSpan),start:Number(c.dataset.viewStart)}));
+ assert.ok(inputBounds&&ig.h>=120&&Math.abs(ig.h-inputBounds.height)<=2);
+ const inPoint=(sec,m)=>({x:inputBounds.x+(48+(sec-ig.start)/ig.span*(ig.w-56))*inputBounds.width/ig.w,y:inputBounds.y+(ig.bottom-(m-ig.min)/(ig.max-ig.min)*(ig.bottom-ig.top))*inputBounds.height/ig.h});
+ const lyricPoint=inPoint(.75,64);await page.mouse.dblclick(lyricPoint.x,lyricPoint.y);await panel.locator('[data-plan-lyric]').fill('빛');await panel.locator('.vw-plan-lyric button[type=submit]').click();
+ await panel.locator('[data-plan-tool=pen]').click();
+ const pp=inPoint(.57,64),pe=inPoint(.92,65);await page.mouse.move(pp.x,pp.y);await page.mouse.down();await page.mouse.move(pe.x,pe.y,{steps:10});await page.mouse.up();
+ await panel.locator('[data-plan-tool=smart]').click();
  const beforeView=await panel.locator('[data-analysis-canvas]').evaluate(c=>({min:c.dataset.pitchMin,max:c.dataset.pitchMax,span:Number(c.dataset.viewSpan),start:c.dataset.viewStart}));
  await d.locator('[data-render]').click();
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:20000});
- assert.deepEqual(requests,['/render','/analyze']);
+ assert.deepEqual(requests,['/render','/analyze']);assert.equal(plan.notes[0].edit.lyric,'빛');assert.ok(plan.notes[0].edit.pitch.length>=2&&plan.notes[0].edit.pitch.some(p=>p.cents>30));
+ console.log('PASS_DESKTOP_DIRECT_PLAN lyricPayload=true pitchPayload=true actualPointer=true nativeQuality=false');
  assert.equal(await d.getAttribute('data-desktop-editor'),'actual');
  assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);
  assert.equal(await d.locator('[data-timing-canvas]').isVisible(),false);
@@ -85,7 +94,7 @@ try{
  assert.ok(Math.abs(Number(await cv.getAttribute('data-view-span'))-span0)<1e-7);
  assert.ok(Math.abs(Number(await cv.getAttribute('data-block-height'))-h0)<1e-7);
  const b=await cv.boundingBox(),w=Math.max(280,await cv.evaluate(e=>e.clientWidth));
- const sx=u=>b.x+(48+u*(w-56))*b.width/w,sy=b.y+8*b.height/320;
+ const sx=u=>b.x+(48+u*(w-56))*b.width/w,sy=b.y+8*b.height/Number(await cv.getAttribute('data-logical-height'));
  await page.mouse.move(sx(.2),sy);await page.mouse.down();await page.mouse.move(sx(.45),b.y+b.height*.4,{steps:6});
  assert.ok(Math.abs(Number(await panel.getAttribute('data-studio-position'))-.45*span0)<span0*.015);
  await page.mouse.move(sx(.65),b.y+b.height*.6,{steps:6});await page.mouse.up();
@@ -137,6 +146,13 @@ try{
  assert.equal(await d.getAttribute('data-desktop-editor'),'input'); // settings-only file must not invent audio
  assert.deepEqual(requests,['/render','/analyze']);
  console.log('PASS_DESKTOP_VIEW_AND_STALE_ORIGINAL savedView=true restoredView=true priorWavExact=true staleExportBlocked=true noRerender=true');
+ await d.locator('[data-workspace-nav=editor]').click();
+ await d.locator('[data-desktop-action=details]').click();
+ await page.setViewportSize({width:1920,height:1080});
+ await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-canvas]').dataset.logicalHeight)>400);
+ const full=await cv.boundingBox();assert.ok(full&&full.height>400&&full.width>1200&&full.y+full.height<=1080);
+ await page.screenshot({path:'jwoo-ux-runtime-fhd.png'});
+ console.log('PASS_DESKTOP_ADAPTIVE_GEOMETRY fhd=true responsiveCanvas=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

@@ -43,3 +43,16 @@
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-sidebar .desktop-synthesis{display:block;height:420px;overflow:auto}
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-sidebar .desktop-synthesis .vw-roll-view{height:290px;min-height:290px}
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector .vocal-note-editor{margin:0;max-height:none;height:auto;overflow:visible}
+
+/* Approved V1.1 direction: responsive raster geometry, readable controls and unobstructed plot. */
+.vw-plan-tools{display:none}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-plan-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-plan-tools button{padding:4px 8px;font-size:11px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-plan-tools button[aria-pressed=true]{background:#dbe5d7;color:#273b2f}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-plan-lyric{display:flex;align-items:center;gap:4px;margin:0}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-plan-lyric input{width:100px;min-width:0;padding:4px 6px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis{background:#f8f7f0;border:1px solid #c6cec2;border-radius:8px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-plot{background:#fafaf5;border:1px solid #d6ded0;border-radius:5px}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-analysis-canvas]{border:0;border-radius:4px;box-sizing:border-box}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-layout{grid-template-columns:minmax(0,1fr) minmax(240px,272px)}
+.jwoo-vocal-dialog[data-desktop-studio=true][data-desktop-details=closed] .vw-studio-layout{grid-template-columns:minmax(0,1fr)}

@@ -187,7 +187,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   let lo=n.tone,hi=n.tone;for(const f of obs.frames)if(f[0]){const m=midiFromHz(f[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}
   let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
   min=Number(await canvas.getAttribute('data-pitch-min'));max=Number(await canvas.getAttribute('data-pitch-max'));assert.ok(Number.isFinite(min)&&Number.isFinite(max)&&max>min);
-  async function point(sec){const b=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth)),span=Number(await canvas.getAttribute('data-view-span')),start=Number(await canvas.getAttribute('data-view-start'));assert.ok(b&&span>0);return {x:b.x+(48+(sec-start)/span*(w-56))*b.width/w,y:b.y+(238-(n.centerCents/100-min)/(max-min)*216)*b.height/320,px:(w-56)/span*b.width/w};}
+  async function point(sec){const b=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth)),span=Number(await canvas.getAttribute('data-view-span')),start=Number(await canvas.getAttribute('data-view-start'));const h=Number(await canvas.getAttribute('data-logical-height')),top=Number(await canvas.getAttribute('data-pitch-top')),bottom=Number(await canvas.getAttribute('data-pitch-bottom'));assert.ok(b&&span>0&&h>0&&bottom>top);return {x:b.x+(48+(sec-start)/span*(w-56))*b.width/w,y:b.y+(bottom-(n.centerCents/100-min)/(max-min)*(bottom-top))*b.height/h,px:(w-56)/span*b.width/w};}
   async function drag(sec,delta){const p=await point(sec);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+delta*p.px,p.y,{steps:8});await page.mouse.up();}
   async function timingResult(count,expectedSegments=1){
    await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-timing-panel]')?.dataset.timingState),{},{timeout:150000});
@@ -202,7 +202,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   mark('direct-edit-pitch');
   const pitchPanel=d.locator('[data-tuning-panel]'),pitchPoint=await point((n.scoreStart+n.scoreEnd)/2);
   const bounds=await canvas.boundingBox();assert.ok(bounds);
-  await page.mouse.move(pitchPoint.x,pitchPoint.y);await page.mouse.down();await page.mouse.move(pitchPoint.x,pitchPoint.y-100/(max-min)/100*216*bounds.height/320,{steps:8});await page.mouse.up();
+  await page.mouse.move(pitchPoint.x,pitchPoint.y);await page.mouse.down();await page.mouse.move(pitchPoint.x,pitchPoint.y-(Number(await canvas.getAttribute('data-pitch-bottom'))-Number(await canvas.getAttribute('data-pitch-top')))/(max-min)*bounds.height/Number(await canvas.getAttribute('data-logical-height')),{steps:8});await page.mouse.up();
   await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-tuning-panel]')?.dataset.tuningState),{},{timeout:150000});
   assert.equal(await pitchPanel.getAttribute('data-tuning-state'),'ready',await pitchPanel.locator('[data-tuning-status]').textContent());
   assert.equal(await pitchPanel.getAttribute('data-tuning-edits'),'1');
@@ -312,5 +312,14 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   assert.deepEqual(midi,tempoMidi(plan));
   assert.equal(manifest.revision.sourceSha256,sourceHash);assert.equal(manifest.revision.outputSha256,editedHash);assert.equal(manifest.revision.alignedSha256,digest(wav));assert.equal(manifest.revision.edited,true);
   assert.equal(calls.length,previousCalls);
+  mark('native-archive-exact');
+  await d.locator('[data-workspace-nav=project]').click();
+  const archived=d.locator('[data-desktop-archive] [data-archive-id]').filter({has:d.locator('[data-archive-action=edited]')});
+  assert.ok(await archived.count()>=1);
+  const row=archived.first();
+  await nativeSave(application,row.locator('[data-archive-action=source]'),path.join(root,'native-archive-source.wav'),b=>{assert.equal(digest(b),sourceHash);return true;});
+  await nativeSave(application,row.locator('[data-archive-action=edited]'),path.join(root,'native-archive-edited.wav'),b=>{assert.equal(digest(b),editedHash);return true;});
+  assert.equal(calls.length,previousCalls);
+  console.log('PASS_DESKTOP_NATIVE_ARCHIVE sourceExact=true editedExact=true noRerender=true sessionOnly=true');
   console.log('PASS_DESKTOP_NATIVE_SESSION_LOGIC sourceExact=true editedExact=true corruptRejected=true restoredLoop=true noRerender=true alignedSamples=true tempoMidi=true actualLogicImport=false humanListening=false');
  }

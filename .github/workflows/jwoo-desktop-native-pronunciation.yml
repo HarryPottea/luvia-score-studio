@@ -1,7 +1,7 @@
 name: J-WOO Desktop private native pronunciation candidate
 on:
   push:
-    branches: [feature/jwoo-studio-desktop-20261207]
+    branches: [feature/jwoo-studio-desktop-20261207, feature/jwoo-desktop-ux-rebuild-20261208]
     paths:
       - '.github/workflows/jwoo-desktop-native-pronunciation.yml'
       - 'src/vocal-korean-pronunciation.js'
