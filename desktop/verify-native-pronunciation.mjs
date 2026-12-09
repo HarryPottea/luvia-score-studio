@@ -319,8 +319,8 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   assert.equal(calls.length,previousCalls);
   mark('native-archive-exact');
   await d.locator('[data-workspace-nav=project]').click();
-  const archived=d.locator('[data-desktop-archive] [data-archive-id]').filter({has:d.locator('[data-archive-action=edited]')});
-  assert.ok(await archived.count()>=1);
+  const archived=d.locator('[data-desktop-archive] [data-archive-id]').filter({has:page.locator('[data-archive-action=edited]')});
+  assert.ok(await archived.count()>=1,'Protected archive missing: '+JSON.stringify(await d.locator('[data-desktop-archive]').evaluate(e=>({text:e.textContent,count:e.querySelectorAll('[data-archive-id]').length,edited:e.querySelectorAll('[data-archive-action=edited]').length}))));
   const row=archived.first();
   await nativeSave(application,row.locator('[data-archive-action=source]'),path.join(root,'native-archive-source.wav'),b=>{assert.equal(digest(b),sourceHash);return true;});
   await nativeSave(application,row.locator('[data-archive-action=edited]'),path.join(root,'native-archive-edited.wav'),b=>{assert.equal(digest(b),editedHash);return true;});
