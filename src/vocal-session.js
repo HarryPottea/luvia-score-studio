@@ -43,7 +43,7 @@ export function projectAudioInputs(p,doc,models){
  const s=p.settings,model=models.find(m=>m.id===s.modelId&&m.gender===s.gender);if(!model)fail('저장된 보컬이 필요합니다.');
  const range={defaultBpm:s.defaultBpm,tempoScale:s.tempoScale,startMeasure:s.startMeasure,endMeasure:s.endMeasure};
  const plan=buildVocalPlan(doc,{...s.lane,...range,lyricVerse:s.verse,chordMode:s.chordMode,missingLyric:s.missingLyric});
- const single={plan:applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model),model,String(registerShift(plan,model,s.register??'0'))),model,style:s.style};
+ const single={plan:applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model,p.singleEdits[0]?.addedNotes||[]),model,String(registerShift(plan,model,s.register??'0'))),model,style:s.style};
  const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range,{register:false}).map(r=>{const plan=applyVocalRegister(applyNoteEdits(r.plan,p.ensembleEdits.find(e=>e.id===r.id)?.edits||[],r.model),r.model,String(registerShift(r.plan,r.model,p.tracks.find(t=>t.id===r.id)?.register??'0')));return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};}):[];
  return {single,rows};
 }

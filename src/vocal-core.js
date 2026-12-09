@@ -197,8 +197,18 @@ export function geometryNote(n,g){
  if(!g||typeof g!=='object'||Array.isArray(g)||Object.keys(g).length!==3||!['tone','position','duration'].every(k=>Object.hasOwn(g,k)&&Number.isSafeInteger(g[k]))||Math.abs(g.tone)>127||Math.abs(g.position)>1920000||Math.abs(g.duration)>1920000)fail('가창 음표 이동 값 오류');
  return {...n,tone:n.tone+g.tone,position:n.position+g.position,duration:n.duration+g.duration};
 }
-export function applyNoteEdits(plan,edits,model){
+// Added notes are vocal-only source notes, not MusicXML changes. The
+// augmented base is sorted before applying index-stable expression deltas.
+export function augmentVocalPlan(plan,addedNotes=[]){
  validatePlan(plan);
+ if(!Array.isArray(addedNotes)||addedNotes.length>512||plan.notes.length+addedNotes.length>6000)fail('추가 가창 음표 수 한도');
+ if(!addedNotes.length)return plan;
+ for(const n of addedNotes)if(!n||Object.keys(n).sort().join(',')!=='duration,lyric,position,tone'||!int(n.position,0,plan.duration-1)||!int(n.duration,1,plan.duration-n.position)||!int(n.tone,0,127)||typeof n.lyric!=='string'||!/^[가-힣]{1,80}$/.test(n.lyric))fail('추가 가창 음표 오류');
+ const out={...plan,notes:[...plan.notes,...addedNotes].sort((a,b)=>a.position-b.position)};
+ validatePlan(out);return out;
+}
+export function applyNoteEdits(plan,edits,model,addedNotes=[]){
+ plan=augmentVocalPlan(plan,addedNotes);
  if(!Array.isArray(edits)||edits.length>6000)fail('음표 편집 수 오류');
  const map=new Map();
  for(const row of edits){if(!row||!int(row.index,0,plan.notes.length-1)||map.has(row.index)||!row.edit||typeof row.edit!=='object'||Array.isArray(row.edit))fail('중복 또는 잘못된 음표 편집');map.set(row.index,row.edit);}

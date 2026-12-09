@@ -26,7 +26,7 @@ export function validateProjectShape(p){
  function editGroups(groups,allowed){
   if(!Array.isArray(groups)||groups.length>allowed.size)fail('편집 그룹 오류');
   const seen=new Set();let count=0;
-  for(const g of groups){if(!exact(g,['id','edits'])||!allowed.has(g.id)||seen.has(g.id)||!Array.isArray(g.edits)||g.edits.length>6000)fail('편집 그룹 오류');seen.add(g.id);count+=g.edits.length;if(count>48000)fail('편집 수 한도');for(const e of g.edits)if(!exact(e,['index','edit'])||!int(e.index,0,5999)||!object(e.edit))fail('잘못된 음표 편집');}
+  for(const g of groups){if(!exact(g,['id','edits',...(g.id==='single'&&Object.hasOwn(g,'addedNotes')?['addedNotes']:[])])||!allowed.has(g.id)||seen.has(g.id)||!Array.isArray(g.edits)||g.edits.length>6000)fail('편집 그룹 오류');if(Object.hasOwn(g,'addedNotes')&&(!Array.isArray(g.addedNotes)||g.addedNotes.length>512||g.addedNotes.some(n=>!exact(n,['position','duration','tone','lyric'])||!int(n.position,0,1920000)||!int(n.duration,1,1920000)||!int(n.tone,0,127)||typeof n.lyric!=='string'||!/^[가-힣]{1,80}$/.test(n.lyric))))fail('추가 가창 음표 형식 오류');seen.add(g.id);count+=g.edits.length;if(count>48000)fail('편집 수 한도');for(const e of g.edits)if(!exact(e,['index','edit'])||!int(e.index,0,5999)||!object(e.edit))fail('잘못된 음표 편집');}
  }
  editGroups(p.singleEdits,new Set(['single']));editGroups(p.ensembleEdits,ids);
  if(p.workflow!==undefined&&(!exact(p.workflow,['region',...(Object.hasOwn(p.workflow??{},'desktopView')?['desktopView']:[])])||!exact(p.workflow.region,['from','to'])||!int(p.workflow.region.from,1,400)||!int(p.workflow.region.to,p.workflow.region.from,400)))fail('구간 미리 듣기 설정 오류');
@@ -43,9 +43,9 @@ export function validateProjectForScore(p,doc,models){
  if(!model||!lanes.has(laneKey(s.lane)))fail('저장된 보컬 또는 성부를 먼저 준비하세요.');
  const range={defaultBpm:s.defaultBpm,tempoScale:s.tempoScale,startMeasure:s.startMeasure,endMeasure:s.endMeasure};
  const plan=buildVocalPlan(doc,{...s.lane,...range,lyricVerse:s.verse,chordMode:s.chordMode,missingLyric:s.missingLyric});
- const edited=applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model),model,String(registerShift(plan,model,s.register??'0')));timelineFor(edited);buildUstx(edited,model,s.style);
+ const edited=applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model,p.singleEdits[0]?.addedNotes||[]),model,String(registerShift(plan,model,s.register??'0')));timelineFor(edited);buildUstx(edited,model,s.style);
  if(p.workflow?.desktopView?.selection?.some(i=>i>=edited.notes.length))fail('저장된 선택 음표가 현재 악보 범위를 벗어났습니다.');
- if(p.singleEdits.some(g=>g.edits.length)&&model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');
+ if(p.singleEdits.some(g=>g.edits.length||g.addedNotes?.length)&&model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');
  for(const t of p.tracks)if(!lanes.has(laneKey(t.lane)))fail('저장된 트랙 성부가 없습니다.');
  const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range,{register:false}):[];
  for(const g of p.ensembleEdits){const r=rows.find(r=>r.id===g.id);if(g.edits.length&&r.model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');buildUstx(applyVocalRegister(applyNoteEdits(r.plan,g.edits,r.model),r.model,String(registerShift(r.plan,r.model,p.tracks.find(t=>t.id===r.id)?.register??'0'))),r.model,r.style);}
