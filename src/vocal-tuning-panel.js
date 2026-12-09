@@ -1,11 +1,11 @@
-import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,encodeTuneRequest,pitchDragDelta,pitchDragEdits,curveValue} from './vocal-tuning.js';
+import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,encodeTuneRequest,pitchDragDelta,pitchDragEdits,curveValue,pitchPenPatch} from './vocal-tuning.js';
 import {validateAnalysis,midiFromHz} from './vocal-analysis.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,onCommit=()=>{},onHistory=null,canUseHistory=null,layers=()=>({original:true,target:true,measured:true})}){
+export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,professionalDesktop=()=>false,onCommit=()=>{},onHistory=null,canUseHistory=null,layers=()=>({original:true,target:true,measured:true})}){
  const panel=el('section');panel.className='vw-tuning';panel.dataset.tuningPanel='';panel.hidden=true;
  const tools=el('div');tools.className='vw-tuning-tools';
  const btn=(name,id,fn)=>{const b=el('button',name);b.type='button';b.dataset.tuningAction=id;b.onclick=fn;tools.append(b);return b;};
@@ -38,12 +38,12 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function revoke(){player.pause();player.removeAttribute('src');player.load();player.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
  function clear(){revision++;delete panel.dataset.tuningSha;source=analysis=mapping=history=output=measured=target=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
  function bind(s,obs,map){clear();source=s;analysis=obs;mapping=map;history=createTuningHistory(map.notes.length);if(map.notes.length){selection.add(0);active=0;}panel.hidden=!available();panel.dataset.tuningState='original';status.textContent='실제 WAV 튜닝 · 원본 유지';setMode('center');sync();}
- function setMode(m){if(!toolsByMode.has(m)||gesture)return;mode=m;for(const [key,b] of toolsByMode)b.setAttribute('aria-pressed',String(m===key));panel.dataset.tuningMode=m;}
+ function setMode(m){if(!toolsByMode.has(m)||gesture||(!professionalDesktop()&&(m==='drift'||m==='modulation')))return;mode=m;for(const [key,b] of toolsByMode)b.setAttribute('aria-pressed',String(m===key));panel.dataset.tuningMode=m;}
  function sync(){
   const edit=canEdit(),has=selection.size>0,values=history?.value||[],e=values.find(v=>v.index===active)?.edit||NEUTRAL;
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
   selectedLabel.textContent=has?selection.size+'개 음표 선택'+(selection.size>1?' · 조절값은 활성 음표 기준':''):'음표를 선택하세요.';
-  for(const button of toolsByMode.values())button.disabled=!edit;
+  for(const [tool,button] of toolsByMode){button.disabled=!edit;if(tool==='drift'||tool==='modulation')button.hidden=!professionalDesktop();}
   correct.disabled=neutral.disabled=!edit||!has;all.disabled=!edit||!values.length;
   undo.disabled=canUseHistory?!canUseHistory('undo'):!canStep('undo');redo.disabled=canUseHistory?!canUseHistory('redo'):!canStep('redo');
   retry.disabled=!edit||!values.length||validOutput();
@@ -88,7 +88,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   const u=clamp((s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1),i=pitchFrame(n,s);
   // Convert an absolute pointer pitch to the custom-curve component, keeping
   // center and independent expression settings intact.
-  const existing=target?.[i*5]??0,other=existing-curveValue(g.priorCurve,u);
+  const other=g.preserveExpression?(target?.[i*5]??0)-curveValue(g.priorCurve,u):0;
   g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100-other,-300,300));}
  canvas.addEventListener('pointerdown',e=>{
   if(e.button!==0||!canEdit()||mode==='smart')return;const p=coords(e);if(!p||p.y<p.g.top||p.y>p.g.bottom||p.x<p.g.left||p.x>p.g.right)return;
@@ -98,15 +98,15 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   const prior=history.value.find(v=>v.index===n.index)?.edit?.center||0;
   if(mode!=='pen'&&Math.abs(p.m-baseMidi(n)-prior/100)>Math.max(1.5,(p.g.maxMidi-p.g.minMidi)*14/(p.g.bottom-p.g.top)))return;
   e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){select(n.index,true);return;}if(!selection.has(n.index))select(n.index);else{active=n.index;sync();}
-  gesture={id:e.pointerId,index:n.index,m:p.m,delta:0,points:new Map(),priorCurve:history.value.find(v=>v.index===n.index)?.edit.curve||[],indices:[...selection],mode,timeline,g:p.g,rect:canvas.getBoundingClientRect(),source};if(mode==='pen')point(gesture,p);canvas.setPointerCapture(e.pointerId);repaint();
+  gesture={id:e.pointerId,index:n.index,m:p.m,delta:0,points:new Map(),preserveExpression:professionalDesktop(),priorCurve:history.value.find(v=>v.index===n.index)?.edit.curve||[],indices:[...selection],mode,timeline,g:p.g,rect:canvas.getBoundingClientRect(),source};if(mode==='pen')point(gesture,p);canvas.setPointerCapture(e.pointerId);repaint();
  });
  canvas.addEventListener('pointermove',e=>{if(!gesture||gesture.id!==e.pointerId)return;const p=coords(e,gesture);if(!p)return;if(gesture.mode==='pen')point(gesture,p);else gesture.delta=pitchDragDelta(gesture.mode,p.m-gesture.m,e.altKey);repaint();});
  canvas.addEventListener('pointerup',e=>{
   const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
-  if(!canEdit()||!geometry()||source!==g.source||displayTimeline()!==g.timeline){repaint();return;}
+  if(!canEdit()||!geometry()||source!==g.source||displayTimeline()!==g.timeline||professionalDesktop()!==g.preserveExpression){repaint();return;}
   try{
    if(g.mode!=='pen'&&g.delta)commit(pitchDragEdits(history.value,g.indices,g.mode,g.delta,mapping.notes.length));
-   else if(g.mode==='pen'&&g.points.size>=2){let points=[...g.points].sort((a,b)=>a[0]-b[0]);if(points.length>64)points=Array.from({length:64},(_,i)=>points[Math.round(i*(points.length-1)/63)]);commit(replaceEdits(history.value,[g.index],{curve:points},mapping.notes.length));}
+   else if(g.mode==='pen'&&g.points.size>=2){let points=[...g.points].sort((a,b)=>a[0]-b[0]);if(points.length>64)points=Array.from({length:64},(_,i)=>points[Math.round(i*(points.length-1)/63)]);commit(replaceEdits(history.value,[g.index],pitchPenPatch(points,g.preserveExpression),mapping.notes.length));}
   }catch(e){status.textContent=e.message;}repaint();
  });
  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{if(gesture){gesture=null;repaint();}});
@@ -139,7 +139,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
     for(const [u,ct] of points){const s=n.scoreStart+u*(n.scoreEnd-n.scoreStart);if(s<a.from||s>a.to)continue;const m=pitchAt(n,s);if(m===null){previous=null;continue;}
      const lo=Math.round((previous??s)*100),hi=Math.round(s*100);
      let contiguous=previous!==null;for(let k=lo;contiguous&&k<=hi;k++)if(!analysis.frames[k]?.[0])contiguous=false;
-     const other=(target?.[pitchFrame(n,s)*5]??0)-curveValue(gesture.priorCurve,u),py=y(m+(ct+other)/100);
+     const other=gesture.preserveExpression?(target?.[pitchFrame(n,s)*5]??0)-curveValue(gesture.priorCurve,u):0,py=y(m+(ct+other)/100);
      if(contiguous)c.lineTo(x(a.x(s)),py);else c.moveTo(x(a.x(s)),py);previous=s;
     }
    }c.stroke();

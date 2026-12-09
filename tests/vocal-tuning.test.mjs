@@ -57,3 +57,13 @@ test('direct center, drift and modulation patches preserve other per-note values
  const mod=pitchDragEdits(drift,[0],'modulation',-120,2);assert.equal(mod[0].edit.modulation,0);assert.equal(mod[0].edit.drift,130);
  const center=pitchDragEdits(mod,[0],'center',100,2);assert.equal(center[0].edit.center,140);assert.equal(center[0].edit.modulation,0);assert.equal(center[0].edit.gain,-6);
 });
+
+test('pen is additive on pro Desktop and retains legacy browser reset semantics',async()=>{
+ const {pitchPenPatch,replaceEdits}=await import('../src/vocal-tuning.js');
+ const edits=[{index:0,edit:{center:100,drift:140,modulation:70,gain:-6,transition:30}}],curve=[[0,10],[1,40]];
+ const desktop=replaceEdits(edits,[0],pitchPenPatch(curve,true),1)[0].edit;
+ const legacy=replaceEdits(edits,[0],pitchPenPatch(curve,false),1)[0].edit;
+ assert.deepEqual([desktop.center,desktop.drift,desktop.modulation,desktop.gain,desktop.transition],[100,140,70,-6,30]);
+ assert.deepEqual([legacy.center,legacy.drift,legacy.modulation,legacy.gain,legacy.transition],[0,100,100,-6,30]);
+ assert.deepEqual(desktop.curve,curve);assert.deepEqual(legacy.curve,curve);
+});

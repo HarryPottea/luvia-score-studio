@@ -91,3 +91,9 @@ export function pitchDragEdits(current,indices,mode,delta,count){
  }
  return next;
 }
+
+// Preserve the established browser curve semantics while the approved
+// professional Desktop editor treats the pen as an additive layer.
+export function pitchPenPatch(curve,preserveExpression=false){
+ return preserveExpression?{curve}:{center:0,modulation:100,drift:100,curve};
+}
