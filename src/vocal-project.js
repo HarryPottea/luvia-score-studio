@@ -30,7 +30,9 @@ export function validateProjectShape(p){
  }
  editGroups(p.singleEdits,new Set(['single']));editGroups(p.ensembleEdits,ids);
  if(p.workflow!==undefined&&(!exact(p.workflow,['region',...(Object.hasOwn(p.workflow??{},'desktopView')?['desktopView']:[])])||!exact(p.workflow.region,['from','to'])||!int(p.workflow.region.from,1,400)||!int(p.workflow.region.to,p.workflow.region.from,400)))fail('구간 미리 듣기 설정 오류');
- const view=p.workflow?.desktopView;if(view!==undefined&&(!exact(view,['span','start','minMidi','maxMidi','cursor','selected','target','details','detail'])||!num(view.span,.000001,86400)||!num(view.start,0,86400)||!num(view.cursor,0,86400)||!num(view.minMidi,0,126)||!num(view.maxMidi,view.minMidi+.5,127)||!int(view.selected,0,5999)||!opts(view.target,['input','actual'])||typeof view.details!=='boolean'||!opts(view.detail,['pitch','timing'])))fail('Desktop 화면 상태 오류');
+ const view=p.workflow?.desktopView;if(view!==undefined&&(!exact(view,['span','start','minMidi','maxMidi','cursor','selected','target','details','detail',...(Object.hasOwn(view,'selection')?['selection']:[]),...(Object.hasOwn(view,'follow')?['follow']:[])])||!num(view.span,.000001,86400)||!num(view.start,0,86400)||!num(view.cursor,0,86400)||!num(view.minMidi,0,126)||!num(view.maxMidi,view.minMidi+.5,127)||!int(view.selected,0,5999)||!opts(view.target,['input','actual'])||typeof view.details!=='boolean'||!opts(view.detail,['pitch','timing'])))fail('Desktop 화면 상태 오류');
+ if(view&&Object.hasOwn(view,'selection')&&(!Array.isArray(view.selection)||view.selection.length>6000||new Set(view.selection).size!==view.selection.length||view.selection.some(i=>!int(i,0,5999))||(view.selection.length&&!view.selection.includes(view.selected))))fail('Desktop 선택 상태 오류');
+ if(view&&Object.hasOwn(view,'follow')&&typeof view.follow!=='boolean')fail('Desktop 재생 따라가기 설정 오류');
  return p;
 }
 export async function encodeProject(p){validateProjectShape(p);if(await sha256(p.score.xml)!==p.score.sha256)fail('악보 해시 불일치');const text=JSON.stringify(p);if(new TextEncoder().encode(text).length>PROJECT_LIMIT)fail('프로젝트 8 MiB 한도');return text;}
@@ -41,6 +43,7 @@ export function validateProjectForScore(p,doc,models){
  const range={defaultBpm:s.defaultBpm,tempoScale:s.tempoScale,startMeasure:s.startMeasure,endMeasure:s.endMeasure};
  const plan=buildVocalPlan(doc,{...s.lane,...range,lyricVerse:s.verse,chordMode:s.chordMode,missingLyric:s.missingLyric});
  const edited=applyVocalRegister(applyNoteEdits(plan,p.singleEdits[0]?.edits||[],model),model,String(registerShift(plan,model,s.register??'0')));timelineFor(edited);buildUstx(edited,model,s.style);
+ if(p.workflow?.desktopView?.selection?.some(i=>i>=edited.notes.length))fail('저장된 선택 음표가 현재 악보 범위를 벗어났습니다.');
  if(p.singleEdits.some(g=>g.edits.length)&&model.noteEditVersion!==1)fail('최신 가창 엔진이 필요합니다.');
  for(const t of p.tracks)if(!lanes.has(laneKey(t.lane)))fail('저장된 트랙 성부가 없습니다.');
  const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range,{register:false}):[];

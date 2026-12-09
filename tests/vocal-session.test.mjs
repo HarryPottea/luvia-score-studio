@@ -54,3 +54,5 @@ test('optional Desktop view survives JSON and audio container, malformed state f
  await validateSessionAudio(restored,single,rows);
  for(const change of [{span:0},{minMidi:80,maxMidi:60},{cursor:-1},{selected:6000},{target:'unknown'},{details:'false'},{detail:'fake'},{unexpected:true}])await assert.rejects(encodeProject({...p,workflow:{...p.workflow,desktopView:{...view,...change}}}));
 });
+
+test('optional selection/follow metadata remains backward-compatible and validated',async()=>{const v={span:.5,start:.25,minMidi:55,maxMidi:70,cursor:.4,selected:0,target:'actual',details:false,detail:'pitch',selection:[0],follow:true};const p={...project,workflow:{region:{from:1,to:1},desktopView:v}};assert.deepEqual((await decodeProject(await encodeProject(p))).workflow.desktopView,v);const a=await unpackSession(await packSession(p,state,assets));assert.deepEqual(a.project.workflow.desktopView,v);for(const selection of [[0,0],[-1],[6000],[1],['0'],null])await assert.rejects(encodeProject({...p,workflow:{...p.workflow,desktopView:{...v,selection}}}));await assert.rejects(encodeProject({...p,workflow:{...p.workflow,desktopView:{...v,follow:'yes'}}}));});

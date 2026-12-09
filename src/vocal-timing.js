@@ -51,3 +51,23 @@ export function timingBody(bytes,sha,plan,segments){
  const head=new TextEncoder().encode(JSON.stringify({version:TIMING_VERSION,sourceSha256:sha,plan,segments}));if(head.length>2*1024*1024)fail();
  const prefix=new Uint8Array(4);new DataView(prefix.buffer).setUint32(0,head.length,true);return new Blob([prefix,head,bytes],{type:'application/octet-stream'});
 }
+
+// One atomic operation for a selected source-note group. Splits are moved
+// together. A merged segment touching an unselected note is never moved.
+export function groupTimingEdit(segments,plan,rate,frames,indices,kind,delta){
+ if(!Array.isArray(indices)||indices.length<2||new Set(indices).size!==indices.length||!['move','left','right'].includes(kind)||!Number.isSafeInteger(delta))fail('다중 시간 편집 입력 오류');
+ const current=validateTiming(segments,plan,rate,frames),base=initialSegments(plan,rate,frames),chosen=new Set(indices);
+ if(indices.some(i=>!integer(i,0,base.length-1)))fail('선택 음표 범위 오류');
+ let j=0,count=0;const covered=new Map(indices.map(i=>[i,0]));
+ const next=current.map(s=>{
+  while(j<base.length&&base[j].end<=s.start)j++;
+  const hits=[];for(let i=j;i<base.length&&base[i].start<s.end;i++)if(base[i].end>s.start)hits.push(i);
+  const selected=hits.filter(i=>chosen.has(i));if(!selected.length)return s;
+  if(selected.length!==hits.length)fail('병합 구간의 모든 음표를 선택해야 합니다.');
+  if(kind!=='move'&&(hits.length!==1||s.start!==base[hits[0]].start||s.end!==base[hits[0]].end))fail('다중 길이 조절은 분할·병합되지 않은 음표에 지원됩니다.');
+  for(const i of selected)covered.set(i,covered.get(i)+1);count++;
+  return kind==='move'?{...s,at:s.at+delta}:kind==='left'?{...s,at:s.at+delta,length:s.length-delta}:{...s,length:s.length+delta};
+ });
+ if(!count||[...covered.values()].some(n=>!n))fail('선택 구간을 모두 찾을 수 없습니다.');
+ return validateTiming(next,plan,rate,frames);
+}
