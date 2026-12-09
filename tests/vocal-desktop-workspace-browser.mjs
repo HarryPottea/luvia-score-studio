@@ -80,6 +80,11 @@ try{
  assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);
  const afterView=await panel.locator('[data-analysis-canvas]').evaluate(c=>({min:c.dataset.pitchMin,max:c.dataset.pitchMax,span:Number(c.dataset.viewSpan),start:c.dataset.viewStart}));assert.equal(afterView.min,beforeView.min);assert.equal(afterView.max,beforeView.max);assert.equal(afterView.start,beforeView.start);assert.ok(Math.abs(afterView.span-beforeView.span)<.001);
  assert.equal(await d.getAttribute('data-desktop-settings'),'closed');
+ assert.equal(await d.getAttribute('data-desktop-presentation'),'v3');
+ const trackRect=await d.locator('.desktop-track-overview [data-desktop-overview]').boundingBox();
+ const transportRect=await d.locator('.vw-studio-transport').boundingBox();
+ assert.ok(trackRect&&transportRect&&trackRect.width>600&&trackRect.y+trackRect.height<=transportRect.y);
+
  assert.equal(await d.locator('[data-tuning-panel]').getAttribute('data-tuning-mode'),'smart');
  const dimensions=await d.evaluate(x=>Object.fromEntries(['.vw-body','.vw-center','[data-workspace-section=editor]','.vw-analysis'].map(s=>{const e=x.querySelector(s);return [s,{h:e.clientHeight,scroll:e.scrollHeight}]})));
  for(const [selector,v] of Object.entries(dimensions))assert.ok(v.scroll<=v.h+2,selector+' unexpectedly overflows '+JSON.stringify(v));
@@ -136,7 +141,16 @@ try{
  if(process.env.JWOO_UX_SCREENSHOTS){await page.setViewportSize({width:1920,height:1080});await page.waitForFunction(()=>{const d=document.querySelector('.jwoo-vocal-dialog'),c=document.querySelector('[data-analysis-canvas]');return d?.dataset.desktopEditor==='actual'&&document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready'&&c?.clientWidth>1200&&c.clientHeight>400&&Math.abs(c.clientHeight-Number(c.dataset.logicalHeight))<=2;});await toolsFit();await shot('03-actual-1920.png');await page.setViewportSize({width:1366,height:768});await page.waitForFunction(()=>{const c=document.querySelector('[data-analysis-canvas]');return c?.clientWidth<1300&&Math.abs(c.clientHeight-Number(c.dataset.logicalHeight))<=2;});}
  console.log('PASS_DESKTOP_PERSISTENT_CANVAS beforeAfterGeneration=true sameDOM=true targetSwitch=true viewportPreserved=true nativeQuality=false');
  // Verify real runtime settings save/reopen and stale-original separation using the existing bridge.
- await d.locator('[data-desktop-action=details]').click();
+ const detailButton=d.locator('[data-desktop-action=details]');
+ await detailButton.focus();
+ assert.equal(await detailButton.getAttribute('aria-expanded'),'true');
+ await page.keyboard.press('Space');
+ assert.equal(await detailButton.getAttribute('aria-expanded'),'false');
+ await page.keyboard.press('Space');
+ assert.equal(await detailButton.getAttribute('aria-expanded'),'true');
+ const inspectorRect=await d.locator('.vw-studio-inspector').boundingBox(),plotRect=await d.locator('.vw-studio-plot').boundingBox();
+ assert.ok(inspectorRect&&plotRect&&inspectorRect.x+inspectorRect.width<=plotRect.x);
+ console.log('PASS_V3_DESKTOP_LAYOUT overviewAboveTransport=true inspectorLeft=true keyboardDetails=true');
  await d.locator('[data-desktop-action=timing]').click();
  await d.locator('[data-workspace-nav=project]').click();
  const saveEvent=page.waitForEvent('download');await d.locator('[data-save-project]').click();const saved=await saveEvent;

@@ -11,9 +11,19 @@ export function mountDesktopWorkspace(dialog,analysisController){
  const pitch=q('[data-tuning-panel]'),timing=q('[data-timing-panel]'),inspector=q('.vw-studio-inspector');
  if(!editor||!side||!body||!center||!analysis||!roll||!note||!review||!pitch||!timing||!inspector)throw Error('Desktop workspace missing required components');
  dialog.dataset.desktopStudio='true';
+ dialog.dataset.desktopPresentation='v3';
+ // Move the existing controller nodes, not cloned buttons: their pointer,
+ // keyboard, playback and validation handlers remain the single authority.
+ const layout=q('.vw-studio-layout'),overview=q('[data-desktop-overview]'),transport=q('.vw-studio-transport'),tools=q('.vw-analysis-tools');
+ if(layout&&inspector.parentNode===layout) layout.prepend(inspector);
+ if(overview&&transport&&tools){
+  const track=mk('div','desktop-track-overview');
+  track.append(mk('span','desktop-track-name','Vocal 01'),overview);
+  transport.before(track);
+ }
  const bar=mk('div','desktop-editor-bar'),makeButton=(label,action,fn)=>{const b=mk('button','',label);b.type='button';b.dataset.desktopAction=action;b.onclick=fn;return b;};
  const input=makeButton('가창 입력','input',()=>view('input')),actual=makeButton('실제 가창','actual',()=>view('actual')),settings=makeButton('설정 닫기','settings',()=>setPanel(null));
- const information=mk('output','desktop-editor-state','악보 입력');
+ const information=mk('output','desktop-editor-state','악보 입력');information.setAttribute('aria-live','polite');
  bar.append(input,actual,information);editor.prepend(bar);
  const synthesis=mk('div','desktop-synthesis');synthesis.append(roll);side.append(synthesis);inspector.append(note);
  const head=mk('div','desktop-settings-head');head.append(mk('strong','','설정 및 파일'),settings);side.prepend(head);
@@ -38,7 +48,9 @@ export function mountDesktopWorkspace(dialog,analysisController){
  }
  const reviewButton=makeButton('구간 비교','review',()=>setPanel(current==='review'?null:'review'));q('.vw-nav').append(reviewButton);
  // Preserve full synthesis inspector and precise time controls, without two stacked editors.
- const detailTabs=mk('div','desktop-inspector-tabs'),pitchTab=makeButton('피치·표현','pitch',()=>detail('pitch')),timingTab=makeButton('시간·분할','timing',()=>detail('timing'));detailTabs.append(pitchTab,timingTab);bar.append(detailTabs);inspector.append(timing);const detailToggle=makeButton('세부 설정','details',()=>setDetails(inspector.hidden));bar.append(detailToggle);const advanced=makeButton('입력 고급 도구','advanced-input',()=>setPanel(current==='advancedInput'?null:'advancedInput'));bar.append(advanced);
+ const detailTabs=mk('div','desktop-inspector-tabs'),pitchTab=makeButton('피치·표현','pitch',()=>detail('pitch')),timingTab=makeButton('시간·분할','timing',()=>detail('timing'));detailTabs.append(pitchTab,timingTab);bar.append(detailTabs);inspector.append(timing);const detailToggle=makeButton('세부 설정','details',()=>setDetails(inspector.hidden));
+ detailToggle.addEventListener('keydown',e=>{if(e.code!=='Space')return;e.preventDefault();e.stopPropagation();if(!e.repeat)detailToggle.click();});
+ bar.append(detailToggle);const advanced=makeButton('입력 고급 도구','advanced-input',()=>setPanel(current==='advancedInput'?null:'advancedInput'));bar.append(advanced);
  const quick=mk('div','desktop-direct-tools');
  for(const selector of ['[data-tuning-action=smart]','[data-tuning-action=center]','[data-tuning-action=pen]','[data-tuning-action=undo]','[data-tuning-action=redo]','[data-timing-action=split]','[data-timing-action=merge]']){const b=q(selector);if(b)quick.append(b);}
  q('.vw-analysis-tools').after(quick);
