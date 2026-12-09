@@ -45,3 +45,12 @@ test('restored pitch and timing undo/redo preserve state without mutation',()=>{
  const t=createTimingHistory(single.plan,rate,frames),b=initialSegments(single.plan,rate,frames);assert.ok(t.commit([{...b[0],length:Math.round(b[0].length*.9)}]));const s=t.snapshot(),u=createTimingHistory(single.plan,rate,frames);u.restore(s);assert.deepEqual(u.value,t.value);assert.ok(u.undo());assert.deepEqual(u.value,b);assert.ok(u.redo());assert.deepEqual(u.value,t.value);
  assert.throws(()=>u.restore({current:[{...b[0],at:-1}],past:[],future:[]}));assert.deepEqual(u.value,t.value);
 });
+
+test('optional Desktop view survives JSON and audio container, malformed state fails closed',async()=>{
+ const view={span:.5,start:.25,minMidi:55,maxMidi:70,cursor:.4,selected:0,target:'actual',details:false,detail:'pitch'};
+ const p={...project,workflow:{region:{from:1,to:1},desktopView:view}};
+ assert.deepEqual(await decodeProject(await encodeProject(p)),p);
+ const restored=await unpackSession(await packSession(p,state,assets));assert.deepEqual(restored.project.workflow.desktopView,view);
+ await validateSessionAudio(restored,single,rows);
+ for(const change of [{span:0},{minMidi:80,maxMidi:60},{cursor:-1},{selected:6000},{target:'unknown'},{details:'false'},{detail:'fake'},{unexpected:true}])await assert.rejects(encodeProject({...p,workflow:{...p.workflow,desktopView:{...view,...change}}}));
+});

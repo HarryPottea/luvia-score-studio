@@ -60,5 +60,5 @@ export function mountDesktopWorkspace(dialog,analysisController){
  observer.observe(analysis,{attributes:true,attributeFilter:['data-analysis-state']});
  dialog.addEventListener('close',()=>setPanel(null));
  view('input');setPanel('library');
- return {analyzeNew(){const run=q('[data-analysis-run]');if(!run||run.disabled||analysis.dataset.analysisState!=='empty')return false;setPanel(null);run.click();return true;}};
+ return {snapshotView(){const v=analysisController.snapshotView();return v?{...v,details:!inspector.hidden,detail:inspector.dataset.desktopDetail||'pitch'}:null;},restoreView(v){const target=v?.target==='actual'&&analysis.dataset.analysisState==='ready'?'actual':'input';const wanted=v?{...v,target}:null;queueMicrotask(()=>{view(target);analysisController.restoreView(wanted);detail(v?.detail||'pitch',false);setDetails(!!v?.details);});},analyzeNew(){const run=q('[data-analysis-run]');if(!run||run.disabled||analysis.dataset.analysisState!=='empty')return false;setPanel(null);run.click();return true;}};
 }

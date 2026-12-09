@@ -29,7 +29,8 @@ export function validateProjectShape(p){
   for(const g of groups){if(!exact(g,['id','edits'])||!allowed.has(g.id)||seen.has(g.id)||!Array.isArray(g.edits)||g.edits.length>6000)fail('편집 그룹 오류');seen.add(g.id);count+=g.edits.length;if(count>48000)fail('편집 수 한도');for(const e of g.edits)if(!exact(e,['index','edit'])||!int(e.index,0,5999)||!object(e.edit))fail('잘못된 음표 편집');}
  }
  editGroups(p.singleEdits,new Set(['single']));editGroups(p.ensembleEdits,ids);
- if(p.workflow!==undefined&&(!exact(p.workflow,['region'])||!exact(p.workflow.region,['from','to'])||!int(p.workflow.region.from,1,400)||!int(p.workflow.region.to,p.workflow.region.from,400)))fail('구간 미리 듣기 설정 오류');
+ if(p.workflow!==undefined&&(!exact(p.workflow,['region',...(Object.hasOwn(p.workflow??{},'desktopView')?['desktopView']:[])])||!exact(p.workflow.region,['from','to'])||!int(p.workflow.region.from,1,400)||!int(p.workflow.region.to,p.workflow.region.from,400)))fail('구간 미리 듣기 설정 오류');
+ const view=p.workflow?.desktopView;if(view!==undefined&&(!exact(view,['span','start','minMidi','maxMidi','cursor','selected','target','details','detail'])||!num(view.span,.000001,86400)||!num(view.start,0,86400)||!num(view.cursor,0,86400)||!num(view.minMidi,0,126)||!num(view.maxMidi,view.minMidi+.5,127)||!int(view.selected,0,5999)||!opts(view.target,['input','actual'])||typeof view.details!=='boolean'||!opts(view.detail,['pitch','timing'])))fail('Desktop 화면 상태 오류');
  return p;
 }
 export async function encodeProject(p){validateProjectShape(p);if(await sha256(p.score.xml)!==p.score.sha256)fail('악보 해시 불일치');const text=JSON.stringify(p);if(new TextEncoder().encode(text).length>PROJECT_LIMIT)fail('프로젝트 8 MiB 한도');return text;}

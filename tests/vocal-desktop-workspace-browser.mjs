@@ -115,6 +115,28 @@ try{
  await d.locator('[data-desktop-action=input]').click();assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);assert.equal(await panel.locator('[data-analysis-canvas]').getAttribute('data-edit-target'),'input');
  await d.locator('[data-desktop-action=actual]').click();assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);assert.deepEqual(requests,['/render','/analyze']);
  console.log('PASS_DESKTOP_PERSISTENT_CANVAS beforeAfterGeneration=true sameDOM=true targetSwitch=true viewportPreserved=true nativeQuality=false');
+ // Verify real runtime settings save/reopen and stale-original separation using the existing bridge.
+ await d.locator('[data-desktop-action=details]').click();
+ await d.locator('[data-desktop-action=timing]').click();
+ await d.locator('[data-workspace-nav=project]').click();
+ const saveEvent=page.waitForEvent('download');await d.locator('[data-save-project]').click();const saved=await saveEvent;
+ const savedBytes=await readFile(await saved.path()),savedProject=JSON.parse(savedBytes.toString('utf8')),savedView=savedProject.workflow.desktopView;assert.ok(savedView);assert.equal(savedView.target,'actual');assert.equal(savedView.details,true);assert.equal(savedView.detail,'timing');
+ await d.locator('[data-workspace-nav=score]').click();
+ const bpm=d.locator('[data-bpm]'),bpm0=Number(await bpm.inputValue());await bpm.fill(String(bpm0+1));await bpm.dispatchEvent('change');
+ await page.waitForFunction(()=>document.querySelector('.jwoo-vocal-dialog').dataset.staleAudioCount==='1');
+ assert.equal(await d.locator('[data-logic]').isDisabled(),true);assert.equal(await d.locator('[data-download]').isDisabled(),true);
+ await d.locator('[data-workspace-nav=project]').click();
+ const prev=d.locator('[data-desktop-archive] [data-archive-action=source]');assert.equal(await prev.count(),1);
+ const oldEvent=page.waitForEvent('download');await prev.click();assert.deepEqual(await readFile(await (await oldEvent).path()),wav);
+ await d.locator('[data-load-project]').setInputFiles({name:'viewport.json',mimeType:'application/json',buffer:savedBytes});
+ await d.locator('[data-project-restore]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-project-status]').textContent.includes('프로젝트 복원 완료'));
+ await page.waitForFunction(()=>document.querySelector('.jwoo-vocal-dialog').dataset.desktopDetails==='open');
+ const restoredView=await cv.evaluate(c=>({span:Number(c.dataset.viewSpan),start:Number(c.dataset.viewStart),minMidi:Number(c.dataset.pitchMin),maxMidi:Number(c.dataset.pitchMax)}));
+ for(const k of Object.keys(restoredView))assert.ok(Math.abs(restoredView[k]-savedView[k])<.02,k+' viewport mismatch');
+ assert.equal(await d.getAttribute('data-desktop-editor'),'input'); // settings-only file must not invent audio
+ assert.deepEqual(requests,['/render','/analyze']);
+ console.log('PASS_DESKTOP_VIEW_AND_STALE_ORIGINAL savedView=true restoredView=true priorWavExact=true staleExportBlocked=true noRerender=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}
