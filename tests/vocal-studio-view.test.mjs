@@ -48,3 +48,17 @@ test('voiced runs break across unmeasured frames and do not extend slice edges',
  const clipped=[];forEachVoicedRun([[220],[221],[222]],.011,.031,(i,hz,first)=>clipped.push([i,hz,first]));
  assert.deepEqual(clipped,[[2,222,true]]);
 });
+
+test('display projection sweeps 6000 regions and preserves partial/moved boundaries',async()=>{
+ const {mapEditorRegions}=await import('../src/vocal-studio-view.js');
+ const notes=Array.from({length:6000},(_,index)=>({index,scoreStart:index,scoreEnd:index+.5}));
+ const base=notes.map(n=>({start:n.scoreStart*100,end:n.scoreEnd*100,at:n.scoreStart*100,length:50}));
+ const segments=base.map(s=>new Proxy(s,{get(target,key){if(key==='start'||key==='end')reads++;return target[key];}}));
+ let reads=0,lookups=0;
+ const out=mapEditorRegions(notes,segments,100,n=>(lookups++,60));
+ assert.equal(out.length,6000);assert.equal(lookups,6000);assert.ok(reads<6000*12,'expected linear sweep');
+ assert.deepEqual(out.at(-1),{index:5999,start:5999,end:5999.5,midi:60});
+ const cut=[{start:0,end:25,at:200,length:30},{start:25,end:50,at:400,length:20}];
+ const split=mapEditorRegions(notes.slice(0,1),cut,100,()=>64);
+ assert.deepEqual(split,[{index:0,start:2,end:2.3,midi:64},{index:0,start:4,end:4.2,midi:64}]);
+});

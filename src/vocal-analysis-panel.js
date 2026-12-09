@@ -5,7 +5,7 @@ import {validateAnalysis,mapAnalysisToScore,midiFromHz,scoreTimeMap} from './voc
 import {sha256} from './vocal-project.js';
 import {mountTuningControls} from './vocal-tuning-panel.js';
 import {mountTimingPanel} from './vocal-timing-panel.js';
-import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun} from './vocal-studio-view.js';
+import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun,mapEditorRegions} from './vocal-studio-view.js';
 import {noteAuditionWindow,studioNoteHit} from './vocal-desktop-transport.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
@@ -127,13 +127,18 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   else{follow.checked=false;if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))pan.value=String(clamp(Number(pan.value)+(e.deltaX||e.deltaY)*unit*range().span/Math.max(1,p.w-56),0,Number(pan.max)));
   else{const pr=maxMidi-minMidi;minMidi=clamp(minMidi+e.deltaY*unit*pr/pitchHeight(),0,127-pr);maxMidi=minMidi+pr;}shareView();}
  },{passive:false});
+ let noteProjection=null;
  function displayedNotes(){
-  if(target==='input'||!mapping)return (planMap?.notes||[]).map(n=>({index:n.index,start:n.scoreStart,end:n.scoreEnd,midi:n.tone}));
-  const centers=n=>n.centerCents===null?null:n.centerCents/100+(tuning?.center(n.index)||0)/100;
-  if(!destinationEditing())return mapping.notes.filter(n=>centers(n)!==null).map(n=>({index:n.index,start:n.scoreStart,end:n.scoreEnd,midi:centers(n)}));
-  const rate=timing.rate(),segments=timing.segments(),out=[];
-  for(const n of mapping.notes){const midi=centers(n);if(midi===null)continue;for(const s of segments){const lo=Math.max(s.start,n.scoreStart*rate),hi=Math.min(s.end,n.scoreEnd*rate);if(hi>lo)out.push({index:n.index,start:(s.at+(lo-s.start)*s.length/(s.end-s.start))/rate,end:(s.at+(hi-s.start)*s.length/(s.end-s.start))/rate,midi});}}
-  return out;
+  const input=target==='input'||!mapping,key=input?planMap:mapping,layout=input?null:timing?.output(),revision=input?0:tuning?.viewRevision();
+  if(noteProjection?.key===key&&noteProjection?.layout===layout&&noteProjection?.revision===revision&&noteProjection?.input===input)return noteProjection.notes;
+  let notes=[];
+  if(input)notes=(planMap?.notes||[]).map(n=>({index:n.index,start:n.scoreStart,end:n.scoreEnd,midi:n.tone}));
+  else{
+   const shifts=tuning?.centers(),center=n=>n.centerCents===null?null:n.centerCents/100+(shifts?.get(n.index)||0)/100;
+   if(layout&&destinationEditing())notes=mapEditorRegions(mapping.notes,timing.segments(),timing.rate(),center);
+   else for(const n of mapping.notes){const midi=center(n);if(midi!==null)notes.push({index:n.index,start:n.scoreStart,end:n.scoreEnd,midi});}
+  }
+  noteProjection={key,layout,revision,input,notes};return notes;
  }
  function selectedIndices(){return target==='actual'&&mapping?tuning?.selectedIndices()||[]:[...planSelection];}
  function applySelection(indices,primary=indices[0]){
@@ -142,17 +147,29 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   if(indices.length){selectNote?.(selected);if(target==='actual'&&mapping){timing?.selectSource(mapping.notes[selected].scoreStart);details();}}
   paint();
  }
+ let overviewCache=null;
  function paintOverview(){
   if(!desktopMode()||!viewMap()||canvas.hidden)return;
   const w=overview.clientWidth||180,h=overview.clientHeight||26,dpr=Math.min(2,window.devicePixelRatio||1),v=range(),start=Number(pan.value);
-  if(overview.width!==Math.round(w*dpr)||overview.height!==Math.round(h*dpr)){overview.width=Math.round(w*dpr);overview.height=Math.round(h*dpr);}
-  const c=overview.getContext('2d');if(!c)return;c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#dce0de';c.fillRect(0,0,w,h);
+  const width=Math.round(w*dpr),height=Math.round(h*dpr);
+  if(overview.width!==width||overview.height!==height){overview.width=width;overview.height=height;}
+  const c=overview.getContext('2d');if(!c)return;
   const notes=displayedNotes(),lo=baseMinMidi,hi=Math.max(lo+1,baseMaxMidi);
-  c.fillStyle='#a56832';for(const n of notes){const y=clamp((hi-n.midi)/(hi-lo)*(h-8),0,h-8)+3;c.fillRect(n.start/v.duration*w,y,Math.max(1,(n.end-n.start)/v.duration*w),3);}
-  c.fillStyle='#d1a66c35';c.fillRect(start/v.duration*w,1,v.span/v.duration*w,h-2);c.strokeStyle='#8d633b';c.strokeRect(start/v.duration*w+.5,1.5,Math.max(1,v.span/v.duration*w-1),h-3);
-  c.fillStyle='#354f44';c.fillRect(clamp(cursor/v.duration*w,0,w-1),0,1,h);
-  overview.dataset.start=String(start);overview.dataset.span=String(v.span);selectionCount.value=selectedIndices().length+'개 선택';selectionCount.dataset.count=String(selectedIndices().length);
-  fitSelection.disabled=!selectedIndices().length;
+  const key=[notes,w,h,dpr,v.duration,v.span,start,lo,hi];
+  if(!overviewCache||key.some((k,i)=>k!==overviewCache.key[i])){
+   const layer=overviewCache?.layer||make('canvas');layer.width=width;layer.height=height;
+   const bg=layer.getContext('2d');if(!bg)return;
+   bg.setTransform(dpr,0,0,dpr,0,0);bg.fillStyle='#dce0de';bg.fillRect(0,0,w,h);
+   bg.fillStyle='#a56832';for(const n of notes){const y=clamp((hi-n.midi)/(hi-lo)*(h-8),0,h-8)+3;bg.fillRect(n.start/v.duration*w,y,Math.max(1,(n.end-n.start)/v.duration*w),3);}
+   bg.fillStyle='#d1a66c35';bg.fillRect(start/v.duration*w,1,v.span/v.duration*w,h-2);bg.strokeStyle='#8d633b';bg.strokeRect(start/v.duration*w+.5,1.5,Math.max(1,v.span/v.duration*w-1),h-3);
+   overviewCache={key,layer};
+  }
+  c.setTransform(1,0,0,1,0,0);c.drawImage(overviewCache.layer,0,0);
+  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#354f44';c.fillRect(clamp(cursor/v.duration*w,0,w-1),0,1,h);
+  const count=String(selectedIndices().length);
+  if(overview.dataset.start!==String(start))overview.dataset.start=String(start);
+  if(overview.dataset.span!==String(v.span))overview.dataset.span=String(v.span);
+  if(selectionCount.dataset.count!==count){selectionCount.value=count+'개 선택';selectionCount.dataset.count=count;fitSelection.disabled=count==='0';}
  }
  function overviewPan(e,center){if(!viewMap()||smart||scrub||planGesture||marquee)return;const r=overview.getBoundingClientRect(),v=range(),t=clamp((e.clientX-r.left)/r.width,0,1)*v.duration;pan.value=String(clamp(t-(center?v.span/2:overviewDrag.offset),0,Number(pan.max)));follow.checked=false;shareView();}
  overview.addEventListener('pointerdown',e=>{if(e.button!==0||!viewMap()||smart||scrub||planGesture||marquee)return;const r=overview.getBoundingClientRect(),v=range(),t=clamp((e.clientX-r.left)/r.width,0,1)*v.duration,start=Number(pan.value),inside=t>=start&&t<=start+v.span;overviewDrag={id:e.pointerId,offset:inside?t-start:v.span/2};overview.setPointerCapture(e.pointerId);overview.focus({preventScroll:true});overviewPan(e,!inside);e.preventDefault();});
@@ -244,11 +261,16 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
    if(!desktopMode()||!waveCollapsed){c.strokeStyle='#3153a0';for(let px=0;px<Math.ceil(right-left);px++){let a=Math.max(0,Math.floor((start+span*px/(right-left))*100)),b=Math.min(finalAnalysis.frames.length,Math.max(a+1,Math.ceil((start+span*(px+1)/(right-left))*100))),low=1,high=-1;if(b<=a)continue;for(let i=a;i<b;i++){low=Math.min(low,finalAnalysis.frames[i][1]);high=Math.max(high,finalAnalysis.frames[i][2]);}c.beginPath();c.moveTo(left+px,waveMid-high*Math.max(0,Math.min(30,(cssH-bottom)/2-4)));c.lineTo(left+px,waveMid-low*Math.max(0,Math.min(30,(cssH-bottom)/2-4)));c.stroke();}}
   }
   if(destinationEditing()){
-   c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();const rate=timing.rate(),notes=[...mapping.notes].sort((a,b)=>a.scoreStart-b.scoreStart),segments=timing.segments();let i=0;
-   for(const seg of segments){while(i<notes.length&&notes[i].scoreEnd*rate<=seg.start)i++;for(let j=i;j<notes.length&&notes[j].scoreStart*rate<seg.end;j++){const n=notes[j];if(n.centerCents===null)continue;const a=Math.max(seg.start,n.scoreStart*rate),b=Math.min(seg.end,n.scoreEnd*rate);if(b<=a)continue;
-    const da=(seg.at+(a-seg.start)*seg.length/(seg.end-seg.start))/rate,db=(seg.at+(b-seg.start)*seg.length/(seg.end-seg.start))/rate;if(db<=start||da>=end)continue;
-    const xx=x(da),w=Math.max(1,x(db)-xx),yy=y(n.centerCents/100+tuning.center(n.index)/100);c.fillStyle=tuning.selectedIndices().includes(n.index)?'#ffc578':'#e6a35b';c.strokeStyle=tuning.selectedIndices().includes(n.index)?'#743f18':'#a36631';drawObservedBlob(c,finalAnalysis.frames,da,db,xx,xx+w,yy,blockHeight);c.stroke();if(w>14){c.fillStyle='#365841';c.fillText(n.lyric,xx+3,yy+3);}
-   }}c.restore();
+   c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();
+   const selectedSet=new Set(tuning?.selectedIndices()||[]);
+   for(const n of displayedNotes()){
+    if(n.end<=start||n.start>=end)continue;
+    const xx=x(n.start),w=Math.max(1,x(n.end)-xx),yy=y(n.midi),active=selectedSet.has(n.index);
+    c.fillStyle=active?'#ffc578':'#e6a35b';c.strokeStyle=active?'#743f18':'#a36631';
+    drawObservedBlob(c,finalAnalysis.frames,n.start,n.end,xx,xx+w,yy,blockHeight);c.stroke();
+    if(w>14){c.fillStyle='#365841';c.fillText(mapping.notes[n.index].lyric,xx+3,yy+3);}
+   }
+   c.restore();
   }
   if(smart?.kind){c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();c.strokeStyle='#926833';c.lineWidth=2;const ids=new Set(smart.indices||[smart.note.index]),preview=desktopMode()&&ids.size>1?displayedNotes().filter(n=>ids.has(n.index)):[{start:destinationEditing()?start+(smart.left-left)/(right-left)*span:smart.note.scoreStart,end:destinationEditing()?start+(smart.right-left)/(right-left)*span:smart.note.scoreEnd,midi:smart.note.centerCents/100+tuning.center(smart.note.index)/100}];for(const n of preview)c.strokeRect(x(n.start)+((smart.kind==='move'||smart.kind==='left')?smart.dx:0),y(n.midi)+(smart.kind==='pitch'?smart.dy:0)-blockHeight/2,Math.max(1,x(n.end)-x(n.start)+(smart.kind==='left'?-smart.dx:smart.kind==='right'?smart.dx:0)),blockHeight);c.restore();}
   if(finalAnalysis&&layers.measured&&timing?.rate()){

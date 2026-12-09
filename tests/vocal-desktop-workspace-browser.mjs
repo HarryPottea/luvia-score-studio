@@ -307,6 +307,20 @@ try{
  await page.keyboard.press('Control+z');await waitTiming();
  assert.deepEqual(requestTiming.at(-1).segments,baseTiming);assert.equal(requestTune.length,keepPitchCount);
  console.log('PASS_DESKTOP_ORDERED_SPLIT_MERGE_RESIZE timingOnly=true cancelNoRequest=true toolbarAndRestoredKeyboard=true sourceExact=true syntheticOutput=true');
+ // Small-window geometry retains the existing viewport and keyboard
+ // reachable controls, without moving overflow to the entire editor.
+ await page.setViewportSize({width:390,height:844});
+ const details=d.locator('[data-desktop-action=details]');
+ if(await details.getAttribute('aria-expanded')==='false'){await details.focus();await page.keyboard.press('Space');}
+ assert.equal(await details.getAttribute('aria-expanded'),'true');await details.focus();
+ const small=await d.evaluate(root=>{
+  const rect=s=>{const e=root.querySelector(s),r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom};};
+  return {editor:rect('[data-workspace-section=editor]'),canvas:rect('[data-analysis-canvas]'),inspector:rect('.vw-studio-inspector'),overview:rect('[data-desktop-overview]'),focus:document.activeElement?.dataset.desktopAction};
+ });
+ for(const x of [small.editor,small.canvas,small.inspector,small.overview])assert.ok(x.x>=0&&x.x+x.w<=390.5&&x.b<=844.5,JSON.stringify(small));
+ assert.ok(small.canvas.h>=140&&small.inspector.b<=small.canvas.y);assert.equal(small.focus,'details');
+ await shot('06-compact-390.png');
+ console.log('PASS_V3_SMALL_WINDOW within390=true keyboardFocus=true editorUsableHeight=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

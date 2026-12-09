@@ -18,10 +18,11 @@ export function mountDesktopWorkspace(dialog,analysisController){
  if(layout&&inspector.parentNode===layout) layout.prepend(inspector);
  if(overview&&transport&&tools){
   const track=mk('div','desktop-track-overview');
-  track.append(mk('span','desktop-track-name','Vocal 01'),overview);
+  track.setAttribute('role','group');track.setAttribute('aria-label','전체 보컬 트랙');track.append(mk('span','desktop-track-name','Vocal 01'),overview);
   transport.before(track);
  }
- const bar=mk('div','desktop-editor-bar'),makeButton=(label,action,fn)=>{const b=mk('button','',label);b.type='button';b.dataset.desktopAction=action;b.onclick=fn;return b;};
+ const bar=mk('div','desktop-editor-bar');bar.setAttribute('role','group');bar.setAttribute('aria-label','가창 작업 모드 및 패널');
+ const makeButton=(label,action,fn)=>{const b=mk('button','',label);b.type='button';b.dataset.desktopAction=action;b.onclick=fn;return b;};
  const input=makeButton('가창 입력','input',()=>view('input')),actual=makeButton('실제 가창','actual',()=>view('actual')),settings=makeButton('설정 닫기','settings',()=>setPanel(null));
  const information=mk('output','desktop-editor-state','악보 입력');information.setAttribute('aria-live','polite');
  bar.append(input,actual,information);editor.prepend(bar);
@@ -51,7 +52,7 @@ export function mountDesktopWorkspace(dialog,analysisController){
  const detailTabs=mk('div','desktop-inspector-tabs'),pitchTab=makeButton('피치·표현','pitch',()=>detail('pitch')),timingTab=makeButton('시간·분할','timing',()=>detail('timing'));detailTabs.append(pitchTab,timingTab);bar.append(detailTabs);inspector.append(timing);const detailToggle=makeButton('세부 설정','details',()=>setDetails(inspector.hidden));
  detailToggle.addEventListener('keydown',e=>{if(e.code!=='Space')return;e.preventDefault();e.stopPropagation();if(!e.repeat)detailToggle.click();});
  bar.append(detailToggle);const advanced=makeButton('입력 고급 도구','advanced-input',()=>setPanel(current==='advancedInput'?null:'advancedInput'));bar.append(advanced);
- const quick=mk('div','desktop-direct-tools');
+ const quick=mk('div','desktop-direct-tools');quick.setAttribute('role','group');quick.setAttribute('aria-label','가창 직접 편집 도구');
  for(const selector of ['[data-tuning-action=smart]','[data-tuning-action=center]','[data-tuning-action=drift]','[data-tuning-action=modulation]','[data-tuning-action=pen]','[data-tuning-action=undo]','[data-tuning-action=redo]','[data-timing-action=split]','[data-timing-action=merge]']){const b=q(selector);if(b)quick.append(b);}
  q('.vw-analysis-tools').after(quick);
  function setDetails(open){inspector.hidden=!open;dialog.dataset.desktopDetails=open?'open':'closed';detailToggle.setAttribute('aria-expanded',String(open));}function detail(kind,open=true){inspector.dataset.desktopDetail=kind;if(open)setDetails(true);pitchTab.setAttribute('aria-pressed',String(kind==='pitch'));timingTab.setAttribute('aria-pressed',String(kind==='timing'));}

@@ -108,3 +108,20 @@ export function forEachVoicedRun(frames,from,to,visit){
   visit(i,hz,!ready);ready=true;
  }
 }
+
+// Source-ordered non-overlapping plan notes and validated timing segments
+// intersect in one sweep. The output order stays in source-note order.
+export function mapEditorRegions(notes,segments,rate,center){
+ const out=[];let first=0;
+ for(const n of notes){
+  const a=n.scoreStart*rate,b=n.scoreEnd*rate;
+  while(first<segments.length&&segments[first].end<=a)first++;
+  const midi=center(n);if(midi===null)continue;
+  for(let i=first;i<segments.length&&segments[i].start<b;i++){
+   const s=segments[i],lo=Math.max(s.start,a),hi=Math.min(s.end,b);if(hi<=lo)continue;
+   const map=point=>(s.at+(point-s.start)*s.length/(s.end-s.start))/rate;
+   out.push({index:n.index,start:map(lo),end:map(hi),midi});
+  }
+ }
+ return out;
+}
