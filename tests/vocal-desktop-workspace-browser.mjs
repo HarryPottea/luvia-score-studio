@@ -33,7 +33,7 @@ try{
    return route.fulfill({status:200,contentType:'audio/wav',body:wav,headers:cors});
   }
   if(p==='/tune'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString());assert.deepEqual(body.subarray(4+size),wav);assert.equal(meta.sourceSha256,createHash('sha256').update(wav).digest('hex'));requestTune.push(meta);timedWav=null;const rate=16000,frames=(wav.length-44)/2;tunedWav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.12*Math.sin(2*Math.PI*analysisHz*i/rate)}));return route.fulfill({status:200,contentType:'audio/wav',body:tunedWav,headers:cors});}
-  if(p==='/timing'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString()),base=tunedWav||wav;assert.deepEqual(body.subarray(4+size),base);assert.equal(meta.sourceSha256,createHash('sha256').update(base).digest('hex'));requestTiming.push(meta);const rate=16000,frames=(wav.length-44)/2;timedWav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.08*Math.sin(2*Math.PI*analysisHz*i/rate)}));return route.fulfill({status:200,contentType:'audio/wav',body:timedWav,headers:cors});}
+  if(p==='/timing'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString()),base=tunedWav||wav;assert.deepEqual(body.subarray(4+size),base);assert.equal(meta.sourceSha256,createHash('sha256').update(base).digest('hex'));requestTiming.push(meta);const rate=16000,frames=(wav.length-44)/2;timedWav=meta.segments.some(s=>s.at!==s.start||s.length!==s.end-s.start)?Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.08*Math.sin(2*Math.PI*analysisHz*i/rate)})):Buffer.from(base);return route.fulfill({status:200,contentType:'audio/wav',body:timedWav,headers:cors});}
   if(p==='/analyze'){
    requests.push(p);const bytes=req.postDataBuffer();assert.deepEqual(bytes,timedWav||tunedWav||wav);
    const rate=16000,samples=(bytes.length-44)/2;
@@ -256,6 +256,57 @@ try{
  const pitchEdit=requestTune.at(-1).edits.find(e=>e.index===1).edit;
  assert.ok(pitchEdit.curve.length>=2);assert.equal(pitchEdit.center,100);assert.equal(pitchEdit.drift,150);assert.equal(pitchEdit.modulation,50);
  console.log('PASS_DESKTOP_INDEPENDENT_DRIFT_MODULATION_PEN oneRequestPerCommit=true valuesPreserved=true syntheticOutput=true');
+ // Split/merge affect timing regions only; resizing hit targets and undo
+ // order must remain correct even when acting from the pitch toolbar.
+ const waitTiming=()=>page.waitForFunction(()=>document.querySelector('[data-timing-panel]').dataset.timingState==='ready',null,{timeout:12000});
+ await d.locator('[data-desktop-action=timing]').click();
+ await d.locator('[data-timing-action=reset]').click();await waitTiming();
+ await d.locator('[data-timing-select]').selectOption('1');
+ const baseTiming=requestTiming.at(-1).segments;
+ await d.locator('[data-timing-action=split]').click();await waitTiming();
+ assert.equal(requestTiming.at(-1).segments.length,3);
+ assert.equal(requestTiming.at(-1).segments[1].end,requestTiming.at(-1).segments[2].start);
+ await d.locator('[data-timing-action=merge]').click();await waitTiming();
+ assert.deepEqual(requestTiming.at(-1).segments,baseTiming);
+ await d.locator('[data-tuning-action=smart]').click();
+ const edgeA=await np(.998,41),edgeB=await np(1.098,41),resizeCount=requestTiming.length;
+ await page.mouse.move(edgeA.x,edgeA.y);await page.mouse.down();await page.mouse.move(edgeB.x,edgeB.y,{steps:8});await page.mouse.up();
+ assert.equal(await cv.getAttribute('data-smart-gesture'),'timing-commit');await waitTiming();
+ const stretchedTiming=requestTiming.at(-1).segments;
+ assert.equal(requestTiming.length,resizeCount+1);assert.equal(stretchedTiming[1].length,baseTiming[1].length+1600);
+ const startCancel=await np(.75,41),endCancel=await np(.82,41);
+ await page.mouse.move(startCancel.x,startCancel.y);await page.mouse.down();await page.mouse.move(endCancel.x,endCancel.y,{steps:5});
+ await cv.dispatchEvent('pointercancel');await page.mouse.up();assert.equal(requestTiming.length,resizeCount+1);
+ const keepPitchCount=requestTune.length;
+ await d.locator('[data-tuning-action=undo]').click();await waitTiming();
+ assert.deepEqual(requestTiming.at(-1).segments,baseTiming);assert.equal(requestTune.length,keepPitchCount);
+ await d.locator('[data-tuning-action=redo]').click();await waitTiming();
+ assert.deepEqual(requestTiming.at(-1).segments,stretchedTiming);
+ await d.locator('[data-workspace-nav=project]').click();
+ const orderedSave=page.waitForEvent('download');await d.locator('[data-save-session]').click();
+ const orderedBytes=await readFile(await (await orderedSave).path());
+ const packedOrder=await unpackSession(new Blob([orderedBytes]));
+ assert.equal(packedOrder.state.single.orderedHistory.past.at(-1),'timing');
+ assert.deepEqual(Buffer.from(packedOrder.assets['single-source']),wav);
+ // Reopen in a fresh workspace rather than clearing the existing protected
+ // archive to make room for a synthetic round-trip test.
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.locator('.jwoo-vocal-launch').click();
+ if(!(await d.locator('[data-status]').textContent()).includes('설치 보컬 1종')){
+  await d.getByText('고급 · 수동 연결',{exact:true}).click();
+  await d.locator('[data-token]').fill('x'.repeat(32));await d.locator('[data-connect]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
+ }
+ await d.locator('[data-workspace-nav=project]').click();
+ if(await d.getAttribute('data-desktop-settings')!=='project')await d.locator('[data-workspace-nav=project]').click();
+ await d.locator('[data-load-project]').setInputFiles({name:'ordered.jwoo',mimeType:'application/octet-stream',buffer:orderedBytes});
+ await d.locator('[data-project-restore]').click();
+ await page.waitForFunction(()=>/^(음원 프로젝트 복원 완료|복원 실패)/.test(document.querySelector('[data-project-status]').textContent),null,{timeout:10000});
+ assert.match(await d.locator('[data-project-status]').textContent(),/^음원 프로젝트 복원 완료/);
+ await d.locator('[data-workspace-nav=editor]').click();await cv.focus();
+ await page.keyboard.press('Control+z');await waitTiming();
+ assert.deepEqual(requestTiming.at(-1).segments,baseTiming);assert.equal(requestTune.length,keepPitchCount);
+ console.log('PASS_DESKTOP_ORDERED_SPLIT_MERGE_RESIZE timingOnly=true cancelNoRequest=true toolbarAndRestoredKeyboard=true sourceExact=true syntheticOutput=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

@@ -249,6 +249,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
    if(validResult()){
     const captured=result,x=analysisPanel.snapshot();s.single={plan:captured.plan,identity:captured.identity,source:'single-source',analysis:x?.analysis||null,pitch:null,timing:null};assets['single-source']=captured.bytes;
     if(x){
+     if(x.orderedHistory)s.single.orderedHistory=x.orderedHistory;
      s.single.pitch={history:x.pitch.history,output:null};s.single.timing={history:x.timing.history,output:null,loop:x.timing.loop};
      if(x.pitch.output){assets['single-pitch']=x.pitch.output.bytes;s.single.pitch.output={asset:'single-pitch',observed:x.pitch.output.observed};}
      if(x.timing.output){assets['single-timing']=x.timing.output.bytes;s.single.timing.output={asset:'single-timing',observed:x.timing.output.observed,inputSha:await sha256(x.pitch.history.current.length?x.pitch.output.bytes:captured.bytes)};}

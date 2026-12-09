@@ -61,3 +61,11 @@ test('waveform collapse is optional and validated in project metadata',async()=>
 
 import {augmentVocalPlan,applyNoteEdits,buildUstx} from '../src/vocal-core.js';
 test('vocal-only added notes preserve source plan, validate geometry and portable project',async()=>{const base={duration:1920,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:480,tone:60,lyric:'빛'}]},n={position:0,duration:240,tone:62,lyric:'아'},orig=structuredClone(base);const edited=applyNoteEdits(base,[{index:1,edit:{lyric:'별'}}],model,[n]);assert.deepEqual(base,orig);assert.equal(edited.notes.length,2);assert.equal(edited.notes[0].tone,62);assert.equal(edited.notes[1].edit.lyric,'별');assert.ok(buildUstx(edited,model,project.settings.style).includes('별'));for(const x of [{...n,position:500},{...n,position:-1},{...n,lyric:'+'},{...n,duration:0},{...n,tone:128},{...n,extra:true}])assert.throws(()=>augmentVocalPlan(base,[x]));const p={...project,singleEdits:[{id:'single',edits:[{index:1,edit:{lyric:'별'}}],addedNotes:[n]}]};assert.deepEqual(await decodeProject(await encodeProject(p)),p);assert.equal(p.score.sha256,project.score.sha256);await assert.rejects(encodeProject({...p,singleEdits:[{id:'single',edits:[],addedNotes:[{...n,lyric:'+'}]}]}));});
+
+test('optional ordered audio edit journal round trips without promoting impossible history',async()=>{
+ const chron={past:['pitch'],future:['pitch']};
+ const s={...state,single:{...state.single,orderedHistory:chron}};
+ const restored=await validateSessionAudio(await unpackSession(await packSession(project,s,assets)),single,rows);
+ assert.deepEqual(restored.single.orderedHistory,chron);
+ await assert.rejects(validateSessionAudio({project,assets,state:{...s,single:{...s.single,orderedHistory:{past:['pitch','timing'],future:[]}}}},single,rows),/불일치/);
+});

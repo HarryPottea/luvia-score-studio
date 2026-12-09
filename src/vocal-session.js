@@ -1,3 +1,4 @@
+import {validateOrderedHistory} from './vocal-ordered-history.js';
 // Uncompressed bounded portable container. No extraction paths or executable content.
 import {sha256,encodeProject,decodeProject} from './vocal-project.js';
 import {validatePlan,buildVocalPlan,applyNoteEdits} from './vocal-core.js';
@@ -55,7 +56,7 @@ export async function validateSessionAudio(session,expected,ensembleRows=[]){
  async function obs(o,b,a){validateAnalysis(o);if(o.sourceSha256!==await sha256(b)||o.samples!==a.frames||o.rate!==a.rate)fail('분석과 음원 불일치');return o;}
  let single=null;
  if(s.single!==null){
-  const x=s.single;if(!exact(x,'plan,identity,source,analysis,pitch,timing')||!expected||x.identity!==renderIdentity(expected)||JSON.stringify(x.plan)!==JSON.stringify(expected.plan))fail('저장 음원과 가창 설정 불일치');
+  const x=s.single;if(!exact(x,'plan,identity,source,analysis,pitch,timing'+(Object.hasOwn(x??{},'orderedHistory')?',orderedHistory':''))||!expected||x.identity!==renderIdentity(expected)||JSON.stringify(x.plan)!==JSON.stringify(expected.plan))fail('저장 음원과 가창 설정 불일치');
   validatePlan(x.plan);const {b,a}=pcm(x.source,x.plan);single={bytes:b,analysis:null,pitch:null,timing:null};
   if(x.analysis!==null){
    single.analysis=await obs(x.analysis,b,a);
@@ -70,7 +71,8 @@ export async function validateSessionAudio(session,expected,ensembleRows=[]){
    if(x.timing.output!==null){if(!exact(x.timing.output,'asset,observed,inputSha')||x.timing.output.inputSha!==await sha256(pitchBytes))fail('시간 출력 입력 불일치');const v=pcm(x.timing.output.asset,x.plan);if(v.a.rate!==a.rate||v.a.frames!==a.frames)fail('시간 출력 길이 오류');timingOutput={bytes:v.b,observed:await obs(x.timing.output.observed,v.b,v.a)};}
    const changed=th.current.some(t=>t.start!==t.at||t.end-t.start!==t.length);if(changed&&!timingOutput)fail('저장 전 시간 편집을 처리하세요.');if(!changed&&timingOutput&&await sha256(timingOutput.bytes)!==await sha256(pitchBytes))fail('중립 시간 출력 불일치');
    single.pitch={history:ph,output:pitchOutput};single.timing={history:th,output:timingOutput,loop};
-  }else if(x.pitch!==null||x.timing!==null)fail('분석 없는 편집 상태');
+   if(Object.hasOwn(x,'orderedHistory'))single.orderedHistory=validateOrderedHistory(x.orderedHistory,{pitch:ph,timing:th});
+  }else if(x.pitch!==null||x.timing!==null||Object.hasOwn(x,'orderedHistory'))fail('분석 없는 편집 상태');
  }
  if(!Array.isArray(s.ensemble)||s.ensemble.length>8)fail('성부 목록 오류');
  if(s.ensemble.length&&s.ensemble.length!==ensembleRows.length)fail('성부 음원 집합 불완전');const tracks=[],ids=new Set();
