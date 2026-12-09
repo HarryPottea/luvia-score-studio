@@ -1,5 +1,5 @@
 # Stage 3 integration review — 2026-12-09 KST
-Status CANDIDATE / exact-head tests pending. Stage 1/2 accepted, 40%.
+Status INTEGRATION_ACCEPTED / verified application commit below. Stage 1/2/3 accepted, 60%.
 Baseline 0697e7718cff0c144496b71c77ce75efdb905b47. Prior 3I e989c6bdf55db83f0ce7817106df4d56e5c4ae78: light 3/3 (43/43 units), native 2/2. 
 | Contract | Runtime implementation and evidence |
 |---|---|
@@ -16,3 +16,6 @@ Implementation preserves the approved ivory/forest/sage identity and interaction
 
 ## 3K candidate update
 Direct vocal-only note creation implemented; drag in input tool, default 아, existing note edits remapped atomically, undo/redo and portable metadata. Source score remains immutable. Restricted to existing selected score duration, originally empty source intervals and non-overlapping effective plan; no arbitrary polyphony or extension beyond score. Actual native and synthetic UI checks pending. Prior 3J 5/5 PASS (44/44 units), including native group edits and native archive process restart. This supersedes the earlier direct-creation gap only after tests pass.
+
+## Stage 3 acceptance — 2026-12-09 KST
+Verified application commit: 15894112d2e8fa64c42fcf36cff1458d53df3a14. Light run 48229288520 3/3 PASS, 45/45 units, audit 0 vulnerabilities. Native run 48229288515 2/2 PASS; Windows job 148048728968, macOS 148048729620 both report matching JWOO_NATIVE_CANDIDATE_COMMIT, PASS_DESKTOP_NATIVE_NOTE_CREATE, PASS_DESKTOP_NATIVE_GROUP, PASS_DESKTOP_NATIVE_ARCHIVE_RESTART, PASS_DESKTOP_NATIVE_SESSION_LOGIC and bootstrap. Synthetic transport job 148048729023 confirms actual pointer creation, undo/redo, overlap rejection, existing edit identity, original score unchanged, project restore and render payload. Direct creation gap closed for supported monophonic in-range vocal plan. Stage 3 integration ACCEPTED; 3/5=60%. Stage 4 full exact-commit regression and private test candidate are next; stage 5 physical Windows/Mac, human Korean listening and actual Logic import NOT_RUN. No merge, release or deployment authorized. No claim of arbitrary polyphony, score extension, auto recovery of unsaved archive, or subjective acoustic quality. Design dimensions are responsive adaptations, not pixel-identical; user physical visual acceptance remains stage 5. This checkpoint changes documentation only, not verified application source or tests.
