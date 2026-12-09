@@ -85,7 +85,7 @@ jobs:
         env:
           JWOO_UX_SCREENSHOTS: ux-fixture-screenshots
       - name: Verify synthetic UI evidence
-        run: node -e "const fs=require('node:fs'); for(const n of ['01-input-1366.png','02-actual-1366.png','03-actual-1920.png','04-added-note-1366.png','05-input-1920.png']){if(fs.statSync('ux-fixture-screenshots/'+n).size<1000)throw Error('Missing screenshot '+n)}"
+        run: node -e "const fs=require('node:fs'); for(const n of ['01-input-1366.png','02-actual-1366.png','03-actual-1920.png','04-added-note-1366.png','05-input-1920.png','06-compact-390.png']){if(fs.statSync('ux-fixture-screenshots/'+n).size<1000)throw Error('Missing screenshot '+n)}"
       - name: Check web output without distribution
         run: node -e "const fs=require('node:fs');if(!fs.statSync('dist/index.html').isFile())throw Error('Missing web build')"
   native-mac:
