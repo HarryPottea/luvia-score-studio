@@ -56,8 +56,9 @@ export async function verifyNativePronunciation(page,mark,{application,root}){
  assert.equal(results[0].rate,results[1].rate);assert.equal(results[0].samples,results[1].samples);
  assert.notEqual(results[0].hash,results[1].hash,'Candidate must produce a distinct native output');
  await verifyPronunciationUI(page,mark,voice);
- await verifyNativeDirectEditing(page,mark,voice,{application,root});
+ const archiveProof=await verifyNativeDirectEditing(page,mark,voice,{application,root});
  console.log(JSON.stringify({status:'PASS_DESKTOP_NATIVE_PRONUNCIATION_AB',actualNative:true,model:voice.catalogId,matchedScore:true,sourceExact:true,changes:pair.changes.length,results,humanListening:'NOT_RUN',qualityImproved:'UNKNOWN',releaseAuthorized:false}));
+ return archiveProof;
 }
 
 // Capture the genuine fetch response at its origin, before Chromium's network
@@ -245,6 +246,8 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   assert.deepEqual(errors,[]);
   await d.locator('[data-close]').click();
   console.log('PASS_DESKTOP_NATIVE_DIRECT_EDIT moved=true resizedDestination=true auditionDestination=true actualTiming=true nativePitch=true neutralPitchReset=true split=true merge=true undo=true redo=true humanListening=false');
+  await verifyNativeGroupedEditing({page,mark,voice,fixture,calls,errors});
+  return {sourceHash:rendered[0].hash,editedHash:finalAudio.hash,fixture};
  }finally{
   await restoreNativeResponses(page);
   await page.evaluate(()=>window.__jwooTimingObservation?.restore()).catch(()=>{});
@@ -325,6 +328,40 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   await nativeSave(application,row.locator('[data-archive-action=source]'),path.join(root,'native-archive-source.wav'),b=>{assert.equal(digest(b),sourceHash);return true;});
   await nativeSave(application,row.locator('[data-archive-action=edited]'),path.join(root,'native-archive-edited.wav'),b=>{assert.equal(digest(b),editedHash);return true;});
   assert.equal(calls.length,previousCalls);
+  await d.locator('[data-archive-checkpoint=save]').click();await page.waitForFunction(()=>document.querySelector('[data-archive-checkpoint-status]')?.textContent.includes('저장 및 해시 검증 완료'),{},{timeout:30000});assert.equal(calls.length,previousCalls);
   console.log('PASS_DESKTOP_NATIVE_ARCHIVE sourceExact=true editedExact=true noRerender=true sessionOnly=true');
+  // Only a disposable fixture row is released after exact WAV and checkpoint saves.
+  page.once('dialog',modal=>modal.accept());await row.locator('[data-archive-action=release]').click();await page.waitForFunction(()=>document.querySelector('.jwoo-vocal-dialog').dataset.protectedAudioCount==='0');
   console.log('PASS_DESKTOP_NATIVE_SESSION_LOGIC sourceExact=true editedExact=true corruptRejected=true restoredLoop=true noRerender=true alignedSamples=true tempoMidi=true actualLogicImport=false humanListening=false');
  }
+
+async function verifyNativeGroupedEditing({page,mark,voice,fixture,calls,errors}){
+ mark('native-group-score');
+ // Leading and trailing silence allow a legal joint movement of both notes.
+ const multi=Buffer.from(fixture.toString().replace('<note><rest/><duration>8</duration><type>half</type></note>','<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric number="1"><text>빛</text></lyric></note><note><rest/><duration>4</duration><type>quarter</type></note>'));
+ const before={render:(await observedResponses(page,'/render')).length,analysis:(await observedResponses(page,'/analyze')).length,tune:(await observedResponses(page,'/tune')).length,timing:(await observedResponses(page,'/timing')).length};
+ await page.locator('#file-input').setInputFiles({name:'native-group.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:multi});await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ await page.locator('.jwoo-vocal-launch').click();const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]'),canvas=d.locator('[data-analysis-canvas]'),tp=d.locator('[data-timing-panel]'),pitch=d.locator('[data-tuning-panel]');
+ await page.waitForFunction(()=>document.querySelector('[data-analysis-canvas]')?.dataset.planNotes==='2');
+ if(await d.getAttribute('data-desktop-settings')!=='library')await d.locator('[data-workspace-nav=library]').click();await d.locator('[data-gender]').selectOption('남성');assert.equal(await d.locator('[data-model]').inputValue(),voice.id);
+ await d.locator('[data-render]').click();await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready'&&document.querySelector('.jwoo-vocal-dialog')?.dataset.desktopSettings==='closed',{},{timeout:600000});
+ const renders=await observedResponses(page,'/render'),analyses=await observedResponses(page,'/analyze');assert.equal(renders.length,before.render+1);assert.equal(analyses.length,before.analysis+1);const source=renders.at(-1),obs=analyses.at(-1).json,plan=calls.filter(r=>r.url().endsWith('/render')).at(-1).request().postDataJSON().plan;
+ assert.equal(obs.sourceSha256,source.hash);const mapping=mapAnalysisToScore(obs,plan);assert.equal(mapping.notes.length,2);assert.ok(mapping.notes.every(n=>Number.isFinite(n.centerCents)));
+ await panel.locator('[data-desktop-view-fit]').click();await page.waitForFunction(()=>{const c=document.querySelector('[data-analysis-canvas]');return Math.abs(c.clientHeight-Number(c.dataset.logicalHeight))<=2;});
+ async function point(sec,midi){const g=await canvas.evaluate(c=>({w:Math.max(280,c.clientWidth),h:Number(c.dataset.logicalHeight),top:Number(c.dataset.pitchTop),bottom:Number(c.dataset.pitchBottom),min:Number(c.dataset.pitchMin),max:Number(c.dataset.pitchMax),start:Number(c.dataset.viewStart),span:Number(c.dataset.viewSpan)})),b=await canvas.boundingBox();assert.ok(b&&midi>=g.min&&midi<=g.max,JSON.stringify({g,midi}));return {x:b.x+(48+(sec-g.start)/g.span*(g.w-56))*b.width/g.w,y:b.y+(g.bottom-(midi-g.min)/(g.max-g.min)*(g.bottom-g.top))*b.height/g.h};}
+ const first=mapping.notes[0],second=mapping.notes[1],center=n=>(n.scoreStart+n.scoreEnd)/2,mid=n=>n.centerCents/100;
+ // First note already selected on fresh analysis. Toggle the second via real pointer.
+ const two=await point(center(second),mid(second));await page.keyboard.down('Shift');await page.mouse.click(two.x,two.y);await page.keyboard.up('Shift');assert.equal(await panel.locator('[data-desktop-selection-count]').getAttribute('data-count'),'2');
+ mark('native-group-pitch');const p0=await point(center(first),mid(first)),p1=await point(center(first),mid(first)+1);await page.mouse.move(p0.x,p0.y);await page.mouse.down();await page.mouse.move(p1.x,p1.y,{steps:8});await page.mouse.up();assert.equal(await canvas.getAttribute('data-smart-gesture'),'pitch-commit');
+ await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-tuning-panel]')?.dataset.tuningState),{},{timeout:150000});assert.equal(await pitch.getAttribute('data-tuning-state'),'ready',await pitch.locator('[data-tuning-status]').textContent());assert.equal(await pitch.getAttribute('data-tuning-edits'),'2');const tuned=await observedResponses(page,'/tune');assert.equal(tuned.length,before.tune+1);assert.notEqual(tuned.at(-1).hash,source.hash);assert.equal((await observedResponses(page,'/analyze')).at(-1).json.sourceSha256,tuned.at(-1).hash);
+ mark('native-group-timing');const m0=await point(center(first),mid(first)+1),m1=await point(center(first)-.1,mid(first)+1);await page.mouse.move(m0.x,m0.y);await page.mouse.down();await page.mouse.move(m1.x,m1.y,{steps:8});await page.mouse.up();assert.equal(await canvas.getAttribute('data-smart-gesture'),'group-timing-commit');
+ await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-timing-panel]')?.dataset.timingState),{},{timeout:150000});assert.equal(await tp.getAttribute('data-timing-state'),'ready',await tp.locator('[data-timing-status]').textContent());const outputs=await observedResponses(page,'/timing');assert.equal(outputs.length,before.timing+1);const out=outputs.at(-1),meta=await page.evaluate(()=>window.__jwooTimingObservation.records.at(-1));assert.equal(meta.segments.length,2);assert.equal(meta.sourceSha256,tuned.at(-1).hash);for(const s of meta.segments)assert.ok(Math.abs((s.at-s.start)/obs.rate+.1)<=.015);assert.notEqual(out.hash,tuned.at(-1).hash);assert.equal(await tp.getAttribute('data-timing-sha'),out.hash);assert.equal((await observedResponses(page,'/analyze')).at(-1).json.sourceSha256,out.hash);
+ assert.equal(await panel.locator('[data-desktop-selection-count]').getAttribute('data-count'),'2');assert.deepEqual(errors,[]);await d.locator('[data-close]').click();console.log('PASS_DESKTOP_NATIVE_GROUP actualNative=true twoSelected=true pitchEdits=2 timingEdits=2 oneRequestEach=true exactSource=true actualPointer=true humanListening=false');
+}
+export async function verifyRestartedArchive(page,mark,application,root,proof){
+ mark('native-archive-restart');await page.locator('#file-input').setInputFiles({name:'archive-restart.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:proof.fixture});await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ await page.locator('.jwoo-vocal-launch').click();const d=page.locator('.jwoo-vocal-dialog');await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'),{},{timeout:30000});
+ const calls=[],collect=r=>{if(r.request().method()==='POST'&&/\/(render|analyze|tune|timing)$/.test(r.url()))calls.push(r.url());};page.on('response',collect);
+ try{await d.locator('[data-workspace-nav=project]').click();assert.equal(await d.getAttribute('data-protected-audio-count'),'0');await d.locator('[data-archive-checkpoint=load]').click();await page.waitForFunction(()=>document.querySelector('[data-archive-checkpoint-status]')?.textContent.includes('복원 완료'),{},{timeout:30000});assert.equal(await d.getAttribute('data-protected-audio-count'),'1');const row=d.locator('[data-desktop-archive] [data-archive-id]').filter({has:page.locator('[data-archive-action=edited]')});assert.equal(await row.count(),1);
+ for(const [action,sha] of [['source',proof.sourceHash],['edited',proof.editedHash]])await nativeSave(application,row.locator('[data-archive-action='+action+']'),path.join(root,'native-restart-'+action+'.wav'),b=>{assert.equal(digest(b),sha);return true;});assert.equal(calls.length,0);assert.equal(await d.locator('[data-logic]').isDisabled(),true);await d.locator('[data-close]').click();console.log('PASS_DESKTOP_NATIVE_ARCHIVE_RESTART actualPackaged=true processRestart=true sameProfile=true sourceExact=true editedExact=true staleOnly=true noRerender=true');}finally{page.off('response',collect);}
+}

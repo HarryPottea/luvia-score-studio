@@ -157,6 +157,7 @@ try{
  await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-canvas]').dataset.logicalHeight)>400);
  const full=await cv.boundingBox();assert.ok(full&&full.height>400&&full.width>1200&&full.y+full.height<=1080);
  await page.screenshot({path:'jwoo-ux-runtime-fhd.png'});
+ const waveButton=panel.locator('[data-desktop-waveform]'),beforeWave=Number(await cv.getAttribute('data-pitch-bottom')),beforeWaveCursor=await panel.getAttribute('data-studio-position');await waveButton.click();assert.equal(await cv.getAttribute('data-wave-collapsed'),'true');assert.ok(Number(await cv.getAttribute('data-pitch-bottom'))>beforeWave+20);assert.equal(await panel.getAttribute('data-studio-position'),beforeWaveCursor);await waveButton.click();assert.ok(Math.abs(Number(await cv.getAttribute('data-pitch-bottom'))-beforeWave)<2);console.log('PASS_DESKTOP_WAVEFORM_COLLAPSE actualPointer=true pitchSpaceIncreased=true cursorPreserved=true');
  console.log('PASS_DESKTOP_ADAPTIVE_GEOMETRY fhd=true responsiveCanvas=true');
  // A different score and a measured F0 outside the previous viewport reproduce the inaccessible-note path.
  await d.locator('[data-close]').click();

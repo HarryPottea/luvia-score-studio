@@ -99,3 +99,7 @@
 
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation canvas[data-desktop-overview]{flex:none;width:180px;height:26px;margin:0;border:1px solid #b6c4b6;border-radius:3px;cursor:ew-resize;touch-action:none}
 .jwoo-vocal-dialog[data-desktop-studio=true] [data-desktop-selection-count]{font:11px system-ui;white-space:nowrap;color:#52665b}
+
+/* Selected edge grips are rendered in the note canvas, not independent event targets. */
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-playhead::before{content:'';position:absolute;top:0;left:-5px;width:11px;height:8px;background:#354f44;clip-path:polygon(0 0,100% 0,100% 45%,50% 100%,0 45%);pointer-events:none}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-desktop-waveform][aria-pressed=true]{background:#e2e9df;color:#355b43}
