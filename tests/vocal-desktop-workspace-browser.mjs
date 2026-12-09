@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir} from 'node:fs/promises';
+import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
 import {encodePcm16} from '../src/vocal-workflow.js';
@@ -46,6 +47,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
  await page.locator('.jwoo-vocal-launch').click();
  const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]');
+ const shot=async name=>{const dir=process.env.JWOO_UX_SCREENSHOTS;if(!dir)return;await mkdir(dir,{recursive:true});await page.screenshot({path:path.join(dir,name),animations:'disabled'});};
  assert.equal(await d.getAttribute('data-desktop-studio'),'true');
  await d.getByText('고급 · 수동 연결',{exact:true}).click();
  await d.locator('[data-token]').fill('x'.repeat(32));await d.locator('[data-connect]').click();
@@ -60,6 +62,7 @@ try{
  const inputBounds=await inputCanvas.boundingBox(),ig=await inputCanvas.evaluate(c=>({w:Math.max(280,c.clientWidth),h:Number(c.dataset.logicalHeight),top:Number(c.dataset.pitchTop),bottom:Number(c.dataset.pitchBottom),min:Number(c.dataset.pitchMin),max:Number(c.dataset.pitchMax),span:Number(c.dataset.viewSpan),start:Number(c.dataset.viewStart)}));
  assert.ok(inputBounds&&ig.h>=120&&Math.abs(ig.h-inputBounds.height)<=2);
  const inPoint=(sec,m)=>({x:inputBounds.x+(48+(sec-ig.start)/ig.span*(ig.w-56))*inputBounds.width/ig.w,y:inputBounds.y+(ig.bottom-(m-ig.min)/(ig.max-ig.min)*(ig.bottom-ig.top))*inputBounds.height/ig.h});
+ await shot('01-input-1366.png');
  const lyricPoint=inPoint(.75,64);await page.mouse.dblclick(lyricPoint.x,lyricPoint.y);await panel.locator('[data-plan-lyric]').fill('빛');await panel.locator('.vw-plan-lyric button[type=submit]').click();
  await panel.locator('[data-plan-tool=pen]').click();
  const pp=inPoint(.57,64),pe=inPoint(.92,65);await page.mouse.move(pp.x,pp.y);await page.mouse.down();await page.mouse.move(pe.x,pe.y,{steps:10});await page.mouse.up();
@@ -128,6 +131,7 @@ try{
  await d.locator('[data-desktop-action=settings]').click();
  await d.locator('[data-desktop-action=input]').click();assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);assert.equal(await panel.locator('[data-analysis-canvas]').getAttribute('data-edit-target'),'input');
  await d.locator('[data-desktop-action=actual]').click();assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);assert.deepEqual(requests,['/render','/analyze']);
+ await shot('02-actual-1366.png');
  console.log('PASS_DESKTOP_PERSISTENT_CANVAS beforeAfterGeneration=true sameDOM=true targetSwitch=true viewportPreserved=true nativeQuality=false');
  // Verify real runtime settings save/reopen and stale-original separation using the existing bridge.
  await d.locator('[data-desktop-action=details]').click();
@@ -158,6 +162,7 @@ try{
  const full=await cv.boundingBox();assert.ok(full&&full.height>400&&full.width>1200&&full.y+full.height<=1080);
  await page.screenshot({path:'jwoo-ux-runtime-fhd.png'});
  const waveButton=panel.locator('[data-desktop-waveform]'),beforeWave=Number(await cv.getAttribute('data-pitch-bottom')),beforeWaveCursor=await panel.getAttribute('data-studio-position');await waveButton.click();assert.equal(await cv.getAttribute('data-wave-collapsed'),'true');assert.ok(Number(await cv.getAttribute('data-pitch-bottom'))>beforeWave+20);assert.equal(await panel.getAttribute('data-studio-position'),beforeWaveCursor);await waveButton.click();assert.ok(Math.abs(Number(await cv.getAttribute('data-pitch-bottom'))-beforeWave)<2);console.log('PASS_DESKTOP_WAVEFORM_COLLAPSE actualPointer=true pitchSpaceIncreased=true cursorPreserved=true');
+ await shot('03-actual-1920.png');
  console.log('PASS_DESKTOP_ADAPTIVE_GEOMETRY fhd=true responsiveCanvas=true');
  // A different score and a measured F0 outside the previous viewport reproduce the inaccessible-note path.
  await d.locator('[data-close]').click();
@@ -192,7 +197,7 @@ try{
  async function addDrag(a,b,m){await panel.locator('[data-plan-tool=create]').click();const p=await np(a,m),q=await np(b,m);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(q.x,q.y,{steps:8});await page.mouse.up();}
  const oldPoint=await np(.75,64);await page.mouse.dblclick(oldPoint.x,oldPoint.y);await panel.locator('[data-plan-lyric]').fill('별');await panel.locator('.vw-plan-lyric button[type=submit]').click();await addDrag(.125,.375,62);assert.equal(await cv.getAttribute('data-plan-creation'),'committed');assert.equal(await cv.getAttribute('data-plan-notes'),'2');
  await panel.locator('[data-plan-history=undo]').click();assert.equal(await cv.getAttribute('data-plan-notes'),'1');await panel.locator('[data-plan-history=redo]').click();assert.equal(await cv.getAttribute('data-plan-notes'),'2');await addDrag(.25,.625,62);assert.equal(await cv.getAttribute('data-plan-creation'),'blocked');assert.equal(await cv.getAttribute('data-plan-notes'),'2');await panel.locator('[data-plan-tool=smart]').click();
- const newPoint=await np(.25,62);await page.mouse.dblclick(newPoint.x,newPoint.y);await panel.locator('[data-plan-lyric]').fill('빛');await panel.locator('.vw-plan-lyric button[type=submit]').click();
+ const newPoint=await np(.25,62);await page.mouse.dblclick(newPoint.x,newPoint.y);await panel.locator('[data-plan-lyric]').fill('빛');await panel.locator('.vw-plan-lyric button[type=submit]').click();await shot('04-added-note-1366.png');
  await d.locator('[data-workspace-nav=project]').click();const addSave=page.waitForEvent('download');await d.locator('[data-save-project]').click();const addBytes=await readFile(await (await addSave).path()),addJson=JSON.parse(addBytes);assert.equal(addJson.singleEdits[0].addedNotes.length,1);assert.equal(addJson.singleEdits[0].edits.find(e=>e.index===0).edit.lyric,'빛');assert.equal(addJson.singleEdits[0].edits.find(e=>e.index===1).edit.lyric,'별');assert.equal((addJson.score.xml.match(/<pitch>/g)||[]).length,1);
  await d.locator('[data-load-project]').setInputFiles({name:'added.json',mimeType:'application/json',buffer:addBytes});await d.locator('[data-project-restore]').click();await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.startsWith('프로젝트 복원 완료'));assert.equal(await cv.getAttribute('data-plan-notes'),'2');await d.locator('[data-render]').click();await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready');assert.equal(plan.notes.length,2);assert.equal(plan.notes[0].edit.lyric,'빛');assert.equal(plan.notes[1].edit.lyric,'별');console.log('PASS_DESKTOP_VOCAL_NOTE_CREATE actualPointer=true undoRedo=true overlapBlocked=true editIdentityPreserved=true sourceScoreUnchanged=true projectRestore=true renderPayload=true syntheticOutput=true');
  assert.deepEqual(errors,[]);
