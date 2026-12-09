@@ -36,3 +36,10 @@
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation label{display:flex;align-items:center;gap:4px;white-space:nowrap}
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation input[type=range]{width:80px;min-width:0;margin:0;accent-color:#426b50}
 .jwoo-vocal-dialog[data-desktop-studio=true] [data-analysis-canvas]{touch-action:none}
+
+/* Persistent plan/audio canvas and optional details (desktop only). */
+.jwoo-vocal-dialog[data-desktop-studio=true][data-desktop-details=closed] .vw-studio-layout{grid-template-columns:minmax(0,1fr)}
+.jwoo-vocal-dialog[data-desktop-studio=true][data-desktop-editor=input] .vw-studio-inspector>.vw-tuning,.jwoo-vocal-dialog[data-desktop-studio=true][data-desktop-editor=input] .vw-studio-inspector>.vw-timing,.jwoo-vocal-dialog[data-desktop-studio=true][data-desktop-editor=input] .desktop-direct-tools{display:none!important}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-sidebar .desktop-synthesis{display:block;height:420px;overflow:auto}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-sidebar .desktop-synthesis .vw-roll-view{height:290px;min-height:290px}
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-inspector .vocal-note-editor{margin:0;max-height:none;height:auto;overflow:visible}

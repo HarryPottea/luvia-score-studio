@@ -186,7 +186,8 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   assert.equal(map.notes.length,1);assert.ok(Number.isFinite(n.centerCents)&&n.scoreStart>=.4);
   let lo=n.tone,hi=n.tone;for(const f of obs.frames)if(f[0]){const m=midiFromHz(f[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}
   let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
-  async function point(sec){const b=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth));assert.ok(b);return {x:b.x+(48+sec/map.duration*(w-56))*b.width/w,y:b.y+(238-(n.centerCents/100-min)/(max-min)*216)*b.height/320,px:(w-56)/map.duration*b.width/w};}
+  min=Number(await canvas.getAttribute('data-pitch-min'));max=Number(await canvas.getAttribute('data-pitch-max'));assert.ok(Number.isFinite(min)&&Number.isFinite(max)&&max>min);
+  async function point(sec){const b=await canvas.boundingBox(),w=Math.max(280,await canvas.evaluate(c=>c.clientWidth)),span=Number(await canvas.getAttribute('data-view-span')),start=Number(await canvas.getAttribute('data-view-start'));assert.ok(b&&span>0);return {x:b.x+(48+(sec-start)/span*(w-56))*b.width/w,y:b.y+(238-(n.centerCents/100-min)/(max-min)*216)*b.height/320,px:(w-56)/span*b.width/w};}
   async function drag(sec,delta){const p=await point(sec);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+delta*p.px,p.y,{steps:8});await page.mouse.up();}
   async function timingResult(count,expectedSegments=1){
    await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-timing-panel]')?.dataset.timingState),{},{timeout:150000});
@@ -207,6 +208,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   assert.equal(await pitchPanel.getAttribute('data-tuning-edits'),'1');
   const tuned=await observedResponses(page,'/tune');assert.equal(tuned.length,1);assert.notEqual(tuned[0].hash,rendered[0].hash);assert.equal(await pitchPanel.getAttribute('data-tuning-sha'),tuned[0].hash);
   const tuningAnalyses=await observedResponses(page,'/analyze');assert.equal(tuningAnalyses.at(-1).json.sourceSha256,tuned[0].hash);
+  await d.locator('[data-desktop-action=pitch]').click();
   await pitchPanel.locator('[data-tuning-action=reset-all]').click();
   await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-tuning-panel]')?.dataset.tuningState)&&document.querySelector('[data-tuning-panel]')?.dataset.tuningEdits==='0',{},{timeout:150000});
   assert.equal(await pitchPanel.getAttribute('data-tuning-state'),'ready',await pitchPanel.locator('[data-tuning-status]').textContent());

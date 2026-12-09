@@ -48,6 +48,13 @@ try{
  await d.getByText('고급 · 수동 연결',{exact:true}).click();
  await d.locator('[data-token]').fill('x'.repeat(32));await d.locator('[data-connect]').click();
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
+ const persistent=await panel.locator('[data-analysis-canvas]').elementHandle();
+ assert.ok(persistent);assert.equal(await panel.locator('[data-analysis-canvas]').isVisible(),true);
+ assert.equal(await panel.locator('[data-analysis-canvas]').getAttribute('data-edit-target'),'input');
+ assert.ok(Number(await panel.locator('[data-analysis-canvas]').getAttribute('data-plan-notes'))>0);
+ assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);
+ await d.locator('[data-workspace-nav=editor]').click();
+ const beforeView=await panel.locator('[data-analysis-canvas]').evaluate(c=>({min:c.dataset.pitchMin,max:c.dataset.pitchMax,span:Number(c.dataset.viewSpan),start:c.dataset.viewStart}));
  await d.locator('[data-render]').click();
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:20000});
  assert.deepEqual(requests,['/render','/analyze']);
@@ -55,6 +62,8 @@ try{
  assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);
  assert.equal(await d.locator('[data-timing-canvas]').isVisible(),false);
  assert.equal(await d.locator('[data-analysis-canvas]').isVisible(),true);
+ assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);
+ const afterView=await panel.locator('[data-analysis-canvas]').evaluate(c=>({min:c.dataset.pitchMin,max:c.dataset.pitchMax,span:Number(c.dataset.viewSpan),start:c.dataset.viewStart}));assert.equal(afterView.min,beforeView.min);assert.equal(afterView.max,beforeView.max);assert.equal(afterView.start,beforeView.start);assert.ok(Math.abs(afterView.span-beforeView.span)<.001);
  assert.equal(await d.getAttribute('data-desktop-settings'),'closed');
  assert.equal(await d.locator('[data-tuning-panel]').getAttribute('data-tuning-mode'),'smart');
  const dimensions=await d.evaluate(x=>Object.fromEntries(['.vw-body','.vw-center','[data-workspace-section=editor]','.vw-analysis'].map(s=>{const e=x.querySelector(s);return [s,{h:e.clientHeight,scroll:e.scrollHeight}]})));
@@ -103,8 +112,9 @@ try{
  const event=page.waitForEvent('download');await d.locator('[data-download]').click();const download=await event;
  assert.deepEqual(await readFile(await download.path()),wav);
  await d.locator('[data-desktop-action=settings]').click();
- await d.locator('[data-desktop-action=input]').click();assert.equal(await d.locator('.desktop-synthesis').isVisible(),true);assert.equal(await panel.isVisible(),false);
- await d.locator('[data-desktop-action=actual]').click();assert.equal(await panel.isVisible(),true);assert.deepEqual(requests,['/render','/analyze']);
+ await d.locator('[data-desktop-action=input]').click();assert.equal(await d.locator('.desktop-synthesis').isVisible(),false);assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);assert.equal(await panel.locator('[data-analysis-canvas]').getAttribute('data-edit-target'),'input');
+ await d.locator('[data-desktop-action=actual]').click();assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);assert.deepEqual(requests,['/render','/analyze']);
+ console.log('PASS_DESKTOP_PERSISTENT_CANVAS beforeAfterGeneration=true sameDOM=true targetSwitch=true viewportPreserved=true nativeQuality=false');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}
