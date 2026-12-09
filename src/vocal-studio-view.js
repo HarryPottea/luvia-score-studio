@@ -45,3 +45,25 @@ export function fitNoteWindow(notes,duration,basePitchSpan){
  const span=clamp((b-a)*1.3,Math.min(duration,Math.max(.05,duration/8)),duration),pitchSpan=clamp(Math.max(hi-lo+2,basePitchSpan/4),1,127),minMidi=clamp((lo+hi-pitchSpan)/2,0,127-pitchSpan);
  return {span,start:clamp((a+b-span)/2,0,duration-span),minMidi,maxMidi:minMidi+pitchSpan};
 }
+
+// The active display timeline may be the immutable score/source timeline or
+// the accepted destination timeline. This transform is intentionally agnostic;
+// choosing the timeline must happen before calling it rather than by pixel math.
+export function editorTransform({left,right,top,bottom,start,span,minMidi,maxMidi}){
+ const dx=right-left,dy=bottom-top,pitches=maxMidi-minMidi;
+ if(![left,right,top,bottom,start,span,minMidi,maxMidi].every(Number.isFinite)||!(dx>0&&dy>0&&span>0&&pitches>0))return null;
+ return {
+  x:seconds=>left+(seconds-start)/span*dx,
+  y:midi=>bottom-(midi-minMidi)/pitches*dy,
+  seconds:x=>start+(x-left)/dx*span,
+  midi:y=>minMidi+(bottom-y)/dy*pitches
+ };
+}
+
+export function editorClientPoint(event,rect,geometry){
+ if(!rect||![rect.left,rect.top,rect.width,rect.height,geometry.width,geometry.height,event.clientX,event.clientY].every(Number.isFinite)||!(rect.width>0&&rect.height>0&&geometry.width>0&&geometry.height>0))return null;
+ const axes=editorTransform(geometry);
+ if(!axes)return null;
+ const x=(event.clientX-rect.left)*geometry.width/rect.width,y=(event.clientY-rect.top)*geometry.height/rect.height;
+ return {x,y,sec:axes.seconds(x),m:axes.midi(y)};
+}

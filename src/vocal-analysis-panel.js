@@ -4,7 +4,7 @@ import {validateAnalysis,mapAnalysisToScore,midiFromHz,scoreTimeMap} from './voc
 import {sha256} from './vocal-project.js';
 import {mountTuningControls} from './vocal-tuning-panel.js';
 import {mountTimingPanel} from './vocal-timing-panel.js';
-import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices} from './vocal-studio-view.js';
+import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices,editorTransform,editorClientPoint} from './vocal-studio-view.js';
 import {noteAuditionWindow,studioNoteHit} from './vocal-desktop-transport.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
@@ -174,7 +174,7 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   if(!planMap||canvas.hidden)return;
   const w=Math.max(280,canvas.clientWidth),h=canvasHeight(),dpr=Math.min(2,window.devicePixelRatio||1),left=48,right=w-8,top=22,bottom=pitchBottom(),span=range().span,start=Number(pan.value),row=(bottom-top)/(maxMidi-minMidi),bh=row*.82;
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
-  const x=t=>left+(t-start)/span*(right-left),y=m=>bottom-(m-minMidi)*row;
+  const axes=editorTransform({left,right,top,bottom,start,span,minMidi,maxMidi});if(!axes)return;const {x,y}=axes;
   c.fillStyle='#f3f4f2';c.fillRect(0,0,w,h);c.font=desktopMode()?'12px system-ui':'10px system-ui';
   for(let m=Math.ceil(minMidi);m<=Math.floor(maxMidi);m++){const yy=y(m);if([1,3,6,8,10].includes(m%12)){c.fillStyle='#e1e4e2';c.fillRect(left,yy-row/2,right-left,row);}c.strokeStyle='#dbe1d7';c.beginPath();c.moveTo(left,yy);c.lineTo(right,yy);c.stroke();c.fillStyle='#51655a';c.fillText(noteName(m),4,yy+3);}
   c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();
@@ -208,7 +208,7 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   const cssW=Math.max(280,canvas.clientWidth),cssH=canvasHeight(),dpr=Math.min(2,window.devicePixelRatio||1);
   canvas.width=Math.round(cssW*dpr);canvas.height=Math.round(cssH*dpr);const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
   const left=48,right=cssW-8,top=22,bottom=pitchBottom(),waveMid=(bottom+cssH)/2+2,span=range().span,start=Number(pan.value),end=start+span;
-  const x=s=>left+(s-start)/span*(right-left),y=m=>bottom-(m-minMidi)/(maxMidi-minMidi)*(bottom-top);
+  const axes=editorTransform({left,right,top,bottom,start,span,minMidi,maxMidi});if(!axes)return;const {x,y}=axes;
   const blockHeight=desktopMode()?(bottom-top)/(maxMidi-minMidi)*.82:16;
   if(desktopMode()){exposeGeometry();canvas.dataset.viewSpan=String(span);canvas.dataset.viewStart=String(start);canvas.dataset.pitchMin=String(minMidi);canvas.dataset.pitchMax=String(maxMidi);canvas.dataset.blockHeight=String(blockHeight);}
   c.fillStyle=desktopMode()?'#f3f4f2':'#fafaf5';c.fillRect(0,0,cssW,cssH);c.font=desktopMode()?'12px system-ui':'10px system-ui';
@@ -284,7 +284,11 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  timing=mountTimingPanel({host:plot,getBase:()=>tuning?.base(),request,available:timingAvailable,locked,setLock,saveTuned,pauseOther:()=>{tuning?.pause();pauseOther();},onClock:setCursor,onOutput:a=>{finalAnalysis=a;paint();},onView:(z,p)=>{chooseSpan(z);updatePan();pan.value=String(clamp(p,0,Number(pan.max)));paint();},onSelect:s=>{activeDomain='timing';const n=mapping?.notes.find(n=>s>=n.scoreStart&&s<n.scoreEnd);if(n){selected=n.index;note.value=String(selected);planSelection=new Set([selected]);tuning?.select(selected,false,false);selectNote?.(selected);details();paint();}}});
  function destinationEditing(){return desktopMode()&&!!finalAnalysis&&!!timing?.valid();}
  function hitAt(sec){return studioNoteHit(sec,mapping.notes,timing.segments(),timing.rate(),destinationEditing());}
- function pointer(e){const r=canvas.getBoundingClientRect(),w=Math.max(280,canvas.clientWidth),v=range(),x=(e.clientX-r.left)*w/r.width,y=(e.clientY-r.top)*canvasHeight()/r.height;return {x,y,w,v,sec:Number(pan.value)+(x-48)/(w-56)*v.span,m:minMidi+(pitchBottom()-y)/pitchHeight()*(maxMidi-minMidi)};}
+ function pointer(e){
+  const r=canvas.getBoundingClientRect(),w=Math.max(280,canvas.clientWidth),v=range();
+  const p=editorClientPoint(e,r,{width:w,height:canvasHeight(),left:48,right:w-8,top:22,bottom:pitchBottom(),start:Number(pan.value),span:v.span,minMidi,maxMidi});
+  return {...(p||{x:NaN,y:NaN,sec:NaN,m:NaN}),w,v};
+ }
  function gestureThreshold(){return desktopMode()?desktopDragThreshold(pitchHeight()/(maxMidi-minMidi)):4;}
  canvas.addEventListener('pointerdown',e=>{if(!viewMap()||e.button!==0||locked()||scrub||smart||planGesture||marquee)return;const p=pointer(e);if(p.y<22){if(!desktopMode()){seekTo(p.sec);return;}if(p.x<48||p.x>p.w-8)return;beginScrub(e,p);return;}if(desktopMode()&&target==='input'){if(p.y>pitchBottom()||p.x<48||p.x>p.w-8)return;if(planMode==='create'){if(!planEditable()||!planMap||p.sec<0||p.sec>=planMap.duration)return;planGesture={id:e.pointerId,kind:'create',p,to:p,key:planKey,context:planContext()};canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});e.preventDefault();paint();return;}const n=planMap?.notes.find(n=>p.sec>=n.scoreStart&&p.sec<=n.scoreEnd&&Math.abs(p.m-n.tone)<=(planMode==='pen'?2.2:.5));if(!n){if(planMode==='smart'){if(onPlayhead(p)&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey)beginScrub(e,p);else beginMarquee(e,p);}return;}selected=n.index;note.value=String(selected);if(e.shiftKey||e.ctrlKey||e.metaKey){if(planSelection.has(selected))planSelection.delete(selected);else planSelection.add(selected);applySelection([...planSelection],selected);return;}if(!planSelection.has(selected))planSelection=new Set([selected]);selectNote?.(selected);if(!planEditable()){paint();onPlanMessage('음표 편집 불가: 보컬 연결 또는 기존 음원 편집 보존 상태를 확인하세요.');return;}if(planMode==='pen'){if(!canPitchPlan())return;const sample=planPitchSample(n,p);planGesture={id:e.pointerId,n,kind:'curve',p,samples:new Map([[sample.at,sample]]),key:planKey,context:planContext()};canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});e.preventDefault();paint();return;}const x=s=>48+(s-Number(pan.value))/p.v.span*(p.w-56);planGesture={id:e.pointerId,n,indices:[...planSelection],p,left:x(n.scoreStart),right:x(n.scoreEnd),kind:gestureKind({x:p.x,left:x(n.scoreStart),right:x(n.scoreEnd)}),key:planKey,context:planContext()};canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});e.preventDefault();paint();return;}if(tuning.mode()!=='smart'||!tuning.canEdit()||p.y>pitchBottom()){canvas.dataset.smartGesture='blocked';return;}const hit=hitAt(p.sec),n=hit?.note;if(!n||n.centerCents===null||Math.abs(p.m-n.centerCents/100-tuning.center(n.index)/100)>(desktopMode()?Math.max(.5,1.5*(maxMidi-minMidi)/pitchHeight()):1.5)){canvas.dataset.smartGesture='miss';if(desktopMode()&&p.x>=48&&p.x<=p.w-8&&p.y>=22){if(onPlayhead(p)&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey)beginScrub(e,p);else beginMarquee(e,p);}return;}
   const multi=e.ctrlKey||e.metaKey||e.shiftKey;if(multi){tuning.select(n.index,true);planSelection=new Set(tuning.selectedIndices());paint();return;}if(desktopMode()&&tuning.selectedIndices().includes(n.index))applySelection(tuning.selectedIndices(),n.index);else tuning.select(n.index,false);const x=s=>48+(s-Number(pan.value))/p.v.span*(p.w-56);

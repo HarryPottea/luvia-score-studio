@@ -2,6 +2,7 @@ import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,en
 import {validateAnalysis,midiFromHz} from './vocal-analysis.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
+import {editorClientPoint} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},layers=()=>({original:true,target:true,measured:true})}){
@@ -71,7 +72,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   finally{pending=false;setLock(false);sync();repaint();}
  }
  function listen(tuned){if(!source||tuned&&!validOutput())return;const bytes=tuned?output.bytes:source.bytes;revoke();url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));player.src=url;player.hidden=false;player.dataset.version=tuned?'tuned':'original';}
- function coords(e){const g=geometry(),r=canvas.getBoundingClientRect();if(!g)return null;const x=(e.clientX-r.left)*g.width/r.width,y=(e.clientY-r.top)*(g.height||320)/r.height;return {g,x,y,s:g.start+(x-g.left)/(g.right-g.left)*g.span,m:g.minMidi+(g.bottom-y)/(g.bottom-g.top)*(g.maxMidi-g.minMidi)};}
+ function coords(e){const g=geometry();if(!g)return null;const p=editorClientPoint(e,canvas.getBoundingClientRect(),{...g,height:g.height||320});return p?{g,x:p.x,y:p.y,s:p.sec,m:p.m}:null;}
  function baseMidi(n){return n.centerCents===null?n.tone:n.centerCents/100;}
  function pitchAt(n,s){const i=clamp(Math.round(s*100),Math.ceil(n.scoreStart*100),Math.min(analysis.frames.length-1,Math.ceil(n.scoreEnd*100)-1));const h=analysis.frames[i]?.[0];return h?midiFromHz(h):null;}
  function point(g,p){const n=mapping.notes[g.index],base=pitchAt(n,p.s);if(base===null)return;const u=clamp((p.s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1);g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100,-300,300));}
