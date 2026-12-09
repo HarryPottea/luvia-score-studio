@@ -2,10 +2,10 @@ import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,en
 import {validateAnalysis,midiFromHz} from './vocal-analysis.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
-import {editorClientPoint} from './vocal-studio-view.js';
+import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},layers=()=>({original:true,target:true,measured:true})}){
+export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,layers=()=>({original:true,target:true,measured:true})}){
  const panel=el('section');panel.className='vw-tuning';panel.dataset.tuningPanel='';panel.hidden=true;
  const tools=el('div');tools.className='vw-tuning-tools';
  const btn=(name,id,fn)=>{const b=el('button',name);b.type='button';b.dataset.tuningAction=id;b.onclick=fn;tools.append(b);return b;};
@@ -72,22 +72,27 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   finally{pending=false;setLock(false);sync();repaint();}
  }
  function listen(tuned){if(!source||tuned&&!validOutput())return;const bytes=tuned?output.bytes:source.bytes;revoke();url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));player.src=url;player.hidden=false;player.dataset.version=tuned?'tuned':'original';}
- function coords(e){const g=geometry();if(!g)return null;const p=editorClientPoint(e,canvas.getBoundingClientRect(),{...g,height:g.height||320});return p?{g,x:p.x,y:p.y,s:p.sec,m:p.m}:null;}
+ function coords(e,frozen){const g=frozen?.g||geometry();if(!g)return null;const p=editorClientPoint(e,frozen?.rect||canvas.getBoundingClientRect(),{...g,height:g.height||320});return p?{g,x:p.x,y:p.y,s:p.sec,m:p.m}:null;}
  function baseMidi(n){return n.centerCents===null?n.tone:n.centerCents/100;}
  function pitchAt(n,s){const i=clamp(Math.round(s*100),Math.ceil(n.scoreStart*100),Math.min(analysis.frames.length-1,Math.ceil(n.scoreEnd*100)-1));const h=analysis.frames[i]?.[0];return h?midiFromHz(h):null;}
- function point(g,p){const n=mapping.notes[g.index],base=pitchAt(n,p.s);if(base===null)return;const u=clamp((p.s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1);g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100,-300,300));}
+ function point(g,p){
+  const n=mapping.notes[g.index],s=g.timeline?g.timeline.sourceAt(p.s):p.s;
+  if(s===null||(g.timeline&&(s<n.scoreStart||s>=n.scoreEnd)))return;
+  const base=pitchAt(n,s);if(base===null)return;const u=clamp((s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1);g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100,-300,300));}
  canvas.addEventListener('pointerdown',e=>{
   if(e.button!==0||!canEdit()||mode==='smart')return;const p=coords(e);if(!p||p.y<p.g.top||p.y>p.g.bottom||p.x<p.g.left||p.x>p.g.right)return;
-  const n=mapping.notes.find(n=>p.s>=n.scoreStart&&p.s<n.scoreEnd);if(!n||n.centerCents===null)return;
+  const timeline=displayTimeline(),sourceSec=timeline?timeline.sourceAt(p.s):p.s;
+  if(sourceSec===null)return;
+  const n=mapping.notes.find(n=>sourceSec>=n.scoreStart&&sourceSec<n.scoreEnd);if(!n||n.centerCents===null)return;
   const prior=history.value.find(v=>v.index===n.index)?.edit?.center||0;
   if(mode==='center'&&Math.abs(p.m-baseMidi(n)-prior/100)>Math.max(1.5,(p.g.maxMidi-p.g.minMidi)*14/(p.g.bottom-p.g.top)))return;
   e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){select(n.index,true);return;}if(!selection.has(n.index))select(n.index);else{active=n.index;sync();}
-  gesture={id:e.pointerId,index:n.index,m:p.m,delta:0,points:new Map(),mode};if(mode==='pen')point(gesture,p);canvas.setPointerCapture(e.pointerId);repaint();
+  gesture={id:e.pointerId,index:n.index,m:p.m,delta:0,points:new Map(),mode,timeline,g:p.g,rect:canvas.getBoundingClientRect(),source};if(mode==='pen')point(gesture,p);canvas.setPointerCapture(e.pointerId);repaint();
  });
- canvas.addEventListener('pointermove',e=>{if(!gesture||gesture.id!==e.pointerId)return;const p=coords(e);if(!p)return;if(gesture.mode==='center')gesture.delta=Math.round((p.m-gesture.m)*100/(e.altKey?1:10))*(e.altKey?1:10);else point(gesture,p);repaint();});
+ canvas.addEventListener('pointermove',e=>{if(!gesture||gesture.id!==e.pointerId)return;const p=coords(e,gesture);if(!p)return;if(gesture.mode==='center')gesture.delta=Math.round((p.m-gesture.m)*100/(e.altKey?1:10))*(e.altKey?1:10);else point(gesture,p);repaint();});
  canvas.addEventListener('pointerup',e=>{
   const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
-  if(!canEdit()){repaint();return;}
+  if(!canEdit()||!geometry()||source!==g.source||displayTimeline()!==g.timeline){repaint();return;}
   try{
    if(g.mode==='center'&&g.delta){let next=history.value;for(const i of selection){const old=next.find(x=>x.index===i)?.edit?.center||0;next=replaceEdits(next,[i],{center:clamp(old+g.delta,-300,300)},mapping.notes.length);}commit(next);}
    else if(g.mode==='pen'&&g.points.size>=2){let points=[...g.points].sort((a,b)=>a[0]-b[0]);if(points.length>64)points=Array.from({length:64},(_,i)=>points[Math.round(i*(points.length-1)/63)]);commit(replaceEdits(history.value,[g.index],{center:0,modulation:100,drift:100,curve:points},mapping.notes.length));}
@@ -96,15 +101,33 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{if(gesture){gesture=null;repaint();}});
  function draw(c,g){
   if(!source||!analysis||!mapping)return;
-  const x=s=>g.left+(s-g.start)/g.span*(g.right-g.left),y=m=>g.bottom-(m-g.minMidi)/(g.maxMidi-g.minMidi)*(g.bottom-g.top),first=Math.max(0,Math.floor(g.start*100)),last=Math.min(analysis.frames.length,Math.ceil((g.start+g.span)*100)+1);
+  const axes=editorTransform(g);if(!axes)return;
+  const {x,y}=axes,end=g.start+g.span,timeline=displayTimeline();
+  const slices=(lo,hi)=>timeline?timeline.slices(g.start,end,lo,hi):
+   [{from:Math.max(g.start,lo),to:Math.min(end,hi),x:t=>t}].filter(a=>a.to>a.from);
   c.save();c.beginPath();c.rect(g.left,g.top,g.right-g.left,g.bottom-g.top);c.clip();
   const edits=new Map(history.value.map(v=>[v.index,v.edit]));
-  for(const n of mapping.notes){if(!selection.has(n.index)||n.voicedStart===null)continue;c.strokeStyle='#926833';c.lineWidth=1.2;const dy=gesture?.mode==='center'?gesture.delta/100:0,center=(edits.get(n.index)?.center||0)/100;
-   const bh=g.height?(g.bottom-g.top)/(g.maxMidi-g.minMidi)*.82:16;c.strokeRect(x(n.voicedStart),y(baseMidi(n)+center+dy)-bh/2,Math.max(1,x(n.voicedEnd)-x(n.voicedStart)),bh);}
-  function line(rows,color,offset){c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();let prev=false;for(let i=first;i<last;i++){const hz=rows[i]?.[0];if(!hz){prev=false;continue;}const yy=y(midiFromHz(hz)+offset(i)),xx=x(i/100);if(prev)c.lineTo(xx,yy);else c.moveTo(xx,yy);prev=true;}c.stroke();}
+  for(const index of selection){const n=mapping.notes[index];if(n?.voicedStart==null)continue;c.strokeStyle='#926833';c.lineWidth=1.2;const dy=gesture?.mode==='center'?gesture.delta/100:0,center=(edits.get(n.index)?.center||0)/100;
+   const bh=g.height?(g.bottom-g.top)/(g.maxMidi-g.minMidi)*.82:16;
+   for(const a of slices(n.voicedStart,n.voicedEnd)){const left=x(a.x(a.from));c.strokeRect(left,y(baseMidi(n)+center+dy)-bh/2,Math.max(1,x(a.x(a.to))-left),bh);}
+  }
+  function line(rows,color,offset){c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
+   for(const a of slices(0,rows.length/100))forEachVoicedRun(rows,a.from,a.to,(i,hz,first)=>{
+    const yy=y(midiFromHz(hz)+offset(i)),xx=x(a.x(i/100));if(first)c.moveTo(xx,yy);else c.lineTo(xx,yy);
+   });c.stroke();
+  }
   if(layers().target&&target&&history.value.length)line(analysis.frames,'#b17635',i=>target[i*5]/100);
   if(layers().measured&&measured)line(measured.frames,'#3153a0',()=>0);
-  if(gesture?.mode==='pen'){const n=mapping.notes[gesture.index];c.strokeStyle='#b17635';c.beginPath();let p=false;for(const [u,ct] of [...gesture.points].sort((a,b)=>a[0]-b[0])){const s=n.scoreStart+u*(n.scoreEnd-n.scoreStart),m=pitchAt(n,s);if(m===null)continue;if(p)c.lineTo(x(s),y(m+ct/100));else c.moveTo(x(s),y(m+ct/100));p=true;}c.stroke();}
+  if(gesture?.mode==='pen'){
+   const n=mapping.notes[gesture.index],points=[...gesture.points].sort((a,b)=>a[0]-b[0]);c.strokeStyle='#b17635';c.beginPath();
+   for(const a of slices(n.scoreStart,n.scoreEnd)){let previous=null;
+    for(const [u,ct] of points){const s=n.scoreStart+u*(n.scoreEnd-n.scoreStart);if(s<a.from||s>a.to)continue;const m=pitchAt(n,s);if(m===null){previous=null;continue;}
+     const lo=Math.round((previous??s)*100),hi=Math.round(s*100);
+     let contiguous=previous!==null;for(let k=lo;contiguous&&k<=hi;k++)if(!analysis.frames[k]?.[0])contiguous=false;
+     if(contiguous)c.lineTo(x(a.x(s)),y(m+ct/100));else c.moveTo(x(a.x(s)),y(m+ct/100));previous=s;
+    }
+   }c.stroke();
+  }
   c.restore();
  }
  for(const event of ['timeupdate','seeking','play'])player.addEventListener(event,()=>{if(!player.paused||event==='seeking')onClock(player.currentTime);});

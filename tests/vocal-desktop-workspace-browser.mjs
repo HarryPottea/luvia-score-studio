@@ -32,7 +32,7 @@ try{
    wav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.15*Math.sin(2*Math.PI*329.62756*i/rate)}));
    return route.fulfill({status:200,contentType:'audio/wav',body:wav,headers:cors});
   }
-  if(p==='/tune'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString());assert.deepEqual(body.subarray(4+size),wav);assert.equal(meta.sourceSha256,createHash('sha256').update(wav).digest('hex'));requestTune.push(meta);const rate=16000,frames=(wav.length-44)/2;tunedWav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.12*Math.sin(2*Math.PI*analysisHz*i/rate)}));return route.fulfill({status:200,contentType:'audio/wav',body:tunedWav,headers:cors});}
+  if(p==='/tune'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString());assert.deepEqual(body.subarray(4+size),wav);assert.equal(meta.sourceSha256,createHash('sha256').update(wav).digest('hex'));requestTune.push(meta);timedWav=null;const rate=16000,frames=(wav.length-44)/2;tunedWav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.12*Math.sin(2*Math.PI*analysisHz*i/rate)}));return route.fulfill({status:200,contentType:'audio/wav',body:tunedWav,headers:cors});}
   if(p==='/timing'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString()),base=tunedWav||wav;assert.deepEqual(body.subarray(4+size),base);assert.equal(meta.sourceSha256,createHash('sha256').update(base).digest('hex'));requestTiming.push(meta);const rate=16000,frames=(wav.length-44)/2;timedWav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.08*Math.sin(2*Math.PI*analysisHz*i/rate)}));return route.fulfill({status:200,contentType:'audio/wav',body:timedWav,headers:cors});}
   if(p==='/analyze'){
    requests.push(p);const bytes=req.postDataBuffer();assert.deepEqual(bytes,timedWav||tunedWav||wav);
@@ -216,6 +216,24 @@ try{
  const newPoint=await np(.25,62);await page.mouse.dblclick(newPoint.x,newPoint.y);await panel.locator('[data-plan-lyric]').fill('빛');await panel.locator('.vw-plan-lyric button[type=submit]').click();await toolsFit();await shot('04-added-note-1366.png');
  await d.locator('[data-workspace-nav=project]').click();const addSave=page.waitForEvent('download');await d.locator('[data-save-project]').click();const addBytes=await readFile(await (await addSave).path()),addJson=JSON.parse(addBytes);assert.equal(addJson.singleEdits[0].addedNotes.length,1);assert.equal(addJson.singleEdits[0].edits.find(e=>e.index===0).edit.lyric,'빛');assert.equal(addJson.singleEdits[0].edits.find(e=>e.index===1).edit.lyric,'별');assert.equal((addJson.score.xml.match(/<pitch>/g)||[]).length,1);
  await d.locator('[data-load-project]').setInputFiles({name:'added.json',mimeType:'application/json',buffer:addBytes});await d.locator('[data-project-restore]').click();await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.startsWith('프로젝트 복원 완료'));assert.equal(await cv.getAttribute('data-plan-notes'),'2');await d.locator('[data-render]').click();await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready');assert.equal(plan.notes.length,2);assert.equal(plan.notes[0].edit.lyric,'빛');assert.equal(plan.notes[1].edit.lyric,'별');console.log('PASS_DESKTOP_VOCAL_NOTE_CREATE actualPointer=true undoRedo=true overlapBlocked=true editIdentityPreserved=true sourceScoreUnchanged=true projectRestore=true renderPayload=true syntheticOutput=true');
+ // A moved note must remain editable at its displayed position even when
+ // that point used to be an empty source region. Exercise real DOM pointers.
+ await panel.locator('[data-desktop-view-fit]').click();
+ const beforeMovedTiming=requestTiming.length,beforeMovedPitch=requestTune.length;
+ const sm=await np(.75,40),dm=await np(.95,40);
+ await page.mouse.move(sm.x,sm.y);await page.mouse.down();await page.mouse.move(dm.x,dm.y,{steps:8});await page.mouse.up();
+ await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]').dataset.studioFinal==='true');
+ assert.equal(requestTiming.length,beforeMovedTiming+1);
+ assert.ok(requestTiming.at(-1).segments.some(s=>s.at-s.start===3200));
+ await d.locator('[data-tuning-action=center]').click();
+ const mpa=await np(1.12,40),mpb=await np(1.12,41);
+ await page.mouse.move(mpa.x,mpa.y);await page.mouse.down();await page.mouse.move(mpb.x,mpb.y,{steps:8});await page.mouse.up();
+ await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]').dataset.tuningState==='ready');
+ assert.equal(requestTune.length,beforeMovedPitch+1);
+ assert.equal(await panel.getAttribute('data-studio-final'),'false');
+ assert.deepEqual(requestTune.at(-1).edits.map(x=>x.index),[1]);
+ assert.ok(Math.abs(requestTune.at(-1).edits[0].edit.center-100)<=10);
+ console.log('PASS_DESKTOP_DESTINATION_CENTER movedActualPointer=true correctImmutableNote=true syntheticOutput=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

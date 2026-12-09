@@ -4,7 +4,7 @@ import {validateAnalysis,mapAnalysisToScore,midiFromHz,scoreTimeMap} from './voc
 import {sha256} from './vocal-project.js';
 import {mountTuningControls} from './vocal-tuning-panel.js';
 import {mountTimingPanel} from './vocal-timing-panel.js';
-import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices,editorTransform,editorClientPoint} from './vocal-studio-view.js';
+import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun} from './vocal-studio-view.js';
 import {noteAuditionWindow,studioNoteHit} from './vocal-desktop-transport.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
@@ -223,8 +223,11 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
     c.fillStyle='#365841';if(b-a>14)c.fillText(n.lyric,a+3,cy+3);}
   }
   const lo=Math.max(0,Math.floor(start*100)),hi=Math.min(analysis.frames.length,Math.ceil(end*100)+1);
-  c.strokeStyle=layers.original?'#26774c':'transparent';c.lineWidth=1.35;c.beginPath();let prev=false;
-  for(let i=lo;i<hi;i++){const hz=analysis.frames[i][0];if(!hz){prev=false;continue;}const xx=x(i/100),yy=y(midiFromHz(hz));if(prev)c.lineTo(xx,yy);else c.moveTo(xx,yy);prev=true;}c.stroke();c.restore();
+  c.strokeStyle=layers.original?'#26774c':'transparent';c.lineWidth=1.35;c.beginPath();
+  const trace=destinationTimeline()?.slices(start,end,0,analysis.frames.length/100)||[{from:start,to:end,x:t=>t}];
+  for(const a of trace)forEachVoicedRun(analysis.frames,a.from,a.to,(i,hz,first)=>{
+   const xx=x(a.x(i/100)),yy=y(midiFromHz(hz));if(first)c.moveTo(xx,yy);else c.lineTo(xx,yy);
+  });c.stroke();c.restore();
   c.fillStyle='#53645a';c.fillText('초',5,12);if(!desktopMode()||!waveCollapsed){c.fillText('WAV',4,waveMid+3);
   c.strokeStyle='#a9b7a7';c.beginPath();c.moveTo(left,waveMid);c.lineTo(right,waveMid);c.stroke();
   c.strokeStyle='#63936c';c.lineWidth=1;
@@ -280,9 +283,16 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  zoom.onchange=shareView;pan.oninput=shareView;
  note.onchange=()=>{selected=Number(note.value);if(desktopMode()&&target==='input'){planSelection=new Set([selected]);selectNote?.(selected);paint();return;}if(tuningAvailable())tuning?.select(selected);else selectNote?.(selected);details();if(mapping){const n=mapping.notes[selected];pan.value=String(clamp(n.scoreStart-range().span/4,0,Number(pan.max)));shareView();}};
  canvas.onclick=e=>{if((desktopMode()&&target==='input')||!mapping||tuningAvailable())return;const b=canvas.getBoundingClientRect(),s=Number(pan.value)+(e.clientX-b.left-48)/Math.max(1,b.width-56)*range().span;const n=mapping.notes.find(v=>s>=v.scoreStart&&s<v.scoreEnd);if(n){selected=n.index;note.value=String(selected);selectNote?.(selected);details();paint();}};
- tuning=mountTuningControls({host:inspector,canvas,request,available:tuningAvailable,locked,setLock,saveTuned,repaint:paint,onClock:setCursor,layers:()=>({...layers,measured:layers.measured&&!finalAnalysis}),geometry:()=>{if(!mapping||canvas.hidden||(desktopMode()&&target==='input'))return null;const width=Math.max(280,canvas.clientWidth);return {width,height:canvasHeight(),left:48,right:width-8,top:22,bottom:pitchBottom(),minMidi,maxMidi,start:Number(pan.value),span:range().span};},onSelect:i=>{activeDomain='pitch';if(desktopMode())planSelection=new Set(tuning.selectedIndices());selected=i;note.value=String(i);selectNote?.(i);timing?.selectSource(mapping.notes[i].scoreStart);details();}});
+ tuning=mountTuningControls({host:inspector,canvas,request,available:tuningAvailable,locked,setLock,saveTuned,repaint:paint,onClock:setCursor,displayTimeline:destinationTimeline,layers:()=>({...layers,measured:layers.measured&&!finalAnalysis}),geometry:()=>{if(!mapping||canvas.hidden||(desktopMode()&&target==='input'))return null;const width=Math.max(280,canvas.clientWidth);return {width,height:canvasHeight(),left:48,right:width-8,top:22,bottom:pitchBottom(),minMidi,maxMidi,start:Number(pan.value),span:range().span};},onSelect:i=>{activeDomain='pitch';if(desktopMode())planSelection=new Set(tuning.selectedIndices());selected=i;note.value=String(i);selectNote?.(i);timing?.selectSource(mapping.notes[i].scoreStart);details();}});
  timing=mountTimingPanel({host:plot,getBase:()=>tuning?.base(),request,available:timingAvailable,locked,setLock,saveTuned,pauseOther:()=>{tuning?.pause();pauseOther();},onClock:setCursor,onOutput:a=>{finalAnalysis=a;paint();},onView:(z,p)=>{chooseSpan(z);updatePan();pan.value=String(clamp(p,0,Number(pan.max)));paint();},onSelect:s=>{activeDomain='timing';const n=mapping?.notes.find(n=>s>=n.scoreStart&&s<n.scoreEnd);if(n){selected=n.index;note.value=String(selected);planSelection=new Set([selected]);tuning?.select(selected,false,false);selectNote?.(selected);details();paint();}}});
  function destinationEditing(){return desktopMode()&&!!finalAnalysis&&!!timing?.valid();}
+ let cachedTimelineOutput,cachedTimeline;
+ function destinationTimeline(){
+  if(!destinationEditing())return null;
+  const output=timing.output();
+  if(cachedTimelineOutput!==output){cachedTimelineOutput=output;cachedTimeline=editorDestinationTimeline(timing.segments(),timing.rate());}
+  return cachedTimeline;
+ }
  function hitAt(sec){return studioNoteHit(sec,mapping.notes,timing.segments(),timing.rate(),destinationEditing());}
  function pointer(e){
   const r=canvas.getBoundingClientRect(),w=Math.max(280,canvas.clientWidth),v=range();

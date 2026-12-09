@@ -67,3 +67,44 @@ export function editorClientPoint(event,rect,geometry){
  const x=(event.clientX-rect.left)*geometry.width/rect.width,y=(event.clientY-rect.top)*geometry.height/rect.height;
  return {x,y,sec:axes.seconds(x),m:axes.midi(y)};
 }
+
+// Captures an accepted timing layout for a pointer gesture/paint pass.
+// No identity fallback is allowed inside holes in the destination timeline.
+export function editorDestinationTimeline(segments,rate){
+ if(!Number.isFinite(rate)||rate<=0||!Array.isArray(segments)||!segments.length)return null;
+ const ordered=[];
+ for(const s of segments){
+  const {start,end,at,length}=s;
+  if(![start,end,at,length].every(Number.isFinite)||start<0||at<0||end<=start||length<=0)return null;
+  ordered.push({a:start/rate,b:end/rate,l:at/rate,r:(at+length)/rate});
+ }
+ ordered.sort((a,b)=>a.l-b.l);
+ if(ordered.some((s,i)=>i&&s.l<ordered[i-1].r-1e-10))return null;
+ const toDisplay=(s,t)=>s.l+(t-s.a)/(s.b-s.a)*(s.r-s.l);
+ const toSource=(s,t)=>s.a+(t-s.l)/(s.r-s.l)*(s.b-s.a);
+ return {
+  sourceAt(display){const s=ordered.find(x=>display>=x.l&&display<x.r);return s?toSource(s,display):null;},
+  slices(displayStart,displayEnd,sourceStart=-Infinity,sourceEnd=Infinity){
+   const result=[];
+   for(const s of ordered){
+    if(s.r<=displayStart)continue;
+    if(s.l>=displayEnd)break;
+    const from=Math.max(s.a,sourceStart,toSource(s,Math.max(s.l,displayStart)));
+    const to=Math.min(s.b,sourceEnd,toSource(s,Math.min(s.r,displayEnd)));
+    if(to>from)result.push({from,to,x:t=>toDisplay(s,t)});
+   }
+   return result;
+  }
+ };
+}
+
+// Emit disjoint voiced frame runs; the caller must moveTo at each run so
+// analysis holes and slice boundaries can never be bridged by a line.
+export function forEachVoicedRun(frames,from,to,visit){
+ const first=Math.max(0,Math.ceil(from*100-1e-8)),last=Math.min(frames.length,Math.ceil(to*100-1e-8));
+ let ready=false;
+ for(let i=first;i<last;i++){
+  const hz=frames[i]?.[0];if(!Number.isFinite(hz)||hz<=0){ready=false;continue;}
+  visit(i,hz,!ready);ready=true;
+ }
+}

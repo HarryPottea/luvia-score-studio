@@ -24,3 +24,27 @@ test('paint and pointer share the same invertible zoomed viewport',async()=>{
  assert.equal(editorTransform({...g,span:0}),null);
  assert.equal(editorClientPoint({clientX:1,clientY:1},{...rect,width:0},g),null);
 });
+
+test('destination slices respect a tempo break, stretch bounds, fragments and gaps',async()=>{
+ const {editorDestinationTimeline}=await import('../src/vocal-studio-view.js');
+ const {scoreTimeMap}=await import('../src/vocal-analysis.js');
+ const time=scoreTimeMap({duration:1920,tempos:[{position:0,bpm:120},{position:960,bpm:60}],
+  notes:[{position:480,duration:960,tone:64,lyric:'빛'}]});
+ assert.equal(time.tickToSeconds(480),.5);assert.equal(time.tickToSeconds(1440),2);
+ const t=editorDestinationTimeline([{start:50,end:100,at:300,length:75},{start:100,end:200,at:410,length:80}],100);
+ assert.equal(t.sourceAt(3),.5);assert.ok(Math.abs(t.sourceAt(3.375)-.75)<1e-12);
+ assert.equal(t.sourceAt(3.75),null);assert.equal(t.sourceAt(3.9),null);assert.ok(Math.abs(t.sourceAt(4.5)-1.5)<1e-12);
+ const slices=t.slices(3.375,4.5,time.tickToSeconds(480),time.tickToSeconds(1440));
+ assert.equal(slices.length,2);assert.ok(Math.abs(slices[0].from-.75)<1e-12);assert.ok(Math.abs(slices[1].to-1.5)<1e-12);
+ assert.equal(slices[0].x(1),3.75);assert.equal(slices[1].x(1),4.1);
+ assert.equal(editorDestinationTimeline([{start:0,end:50,at:0,length:60},{start:50,end:100,at:59,length:50}],100),null);
+});
+
+test('voiced runs break across unmeasured frames and do not extend slice edges',async()=>{
+ const {forEachVoicedRun}=await import('../src/vocal-studio-view.js');
+ const visits=[];
+ forEachVoicedRun([[220],[220],[0],[221],[222],[NaN],[223]],.01,.06,(i,hz,first)=>visits.push([i,hz,first]));
+ assert.deepEqual(visits,[[1,220,true],[3,221,true],[4,222,false]]);
+ const clipped=[];forEachVoicedRun([[220],[221],[222]],.011,.031,(i,hz,first)=>clipped.push([i,hz,first]));
+ assert.deepEqual(clipped,[[2,222,true]]);
+});
