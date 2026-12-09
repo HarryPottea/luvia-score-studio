@@ -96,3 +96,6 @@
  .jwoo-vocal-dialog[data-desktop-studio=true] [data-analysis-status]{max-height:2.5em;overflow:auto;line-height:1.25}
  .jwoo-vocal-dialog[data-desktop-studio=true] .desktop-editor-state{font-size:10px}
 }
+
+.jwoo-vocal-dialog[data-desktop-studio=true] .vw-desktop-navigation canvas[data-desktop-overview]{flex:none;width:180px;height:26px;margin:0;border:1px solid #b6c4b6;border-radius:3px;cursor:ew-resize;touch-action:none}
+.jwoo-vocal-dialog[data-desktop-studio=true] [data-desktop-selection-count]{font:11px system-ui;white-space:nowrap;color:#52665b}

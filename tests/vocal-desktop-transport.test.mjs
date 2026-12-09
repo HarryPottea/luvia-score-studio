@@ -78,3 +78,6 @@ test('hit testing preserves the selected split segment and excludes destination 
 
 import {desktopPitchWindow,desktopDragThreshold} from '../src/vocal-studio-view.js';
 test('desktop view keeps reachable notes and expands for inaccessible measured centers',()=>{const v={min:45,max:59,baseMin:45,baseMax:59};assert.deepEqual(desktopPitchWindow({...v,observed:[52]}),v);const o=desktopPitchWindow({...v,observed:[40]});assert.ok(o.min<40&&o.max>=59);assert.ok(desktopDragThreshold(2)<2);assert.equal(desktopDragThreshold(20),4);});
+
+import {marqueeIndices,fitNoteWindow} from '../src/vocal-studio-view.js';
+test('overview fit and marquee use displayed note bounds and deduplicate segments',()=>{const notes=[{index:0,start:.5,end:1,midi:52},{index:0,start:1,end:1.2,midi:52},{index:1,start:2,end:2.5,midi:55},{index:2,start:8,end:9,midi:64}];assert.deepEqual(marqueeIndices(notes,{x:30,y:80,sec:.4,m:56},{x:100,y:10,sec:3,m:50}),[0,1]);assert.deepEqual(marqueeIndices(notes,{x:30,y:80,sec:.4,m:56},{x:30,y:10,sec:3,m:50}),[]);const f=fitNoteWindow(notes.slice(0,3),10,20);assert.ok(f.start<=.5&&f.start+f.span>=2.5&&f.span<10&&f.minMidi<=52&&f.maxMidi>=55);assert.equal(fitNoteWindow([],10,20),null);});

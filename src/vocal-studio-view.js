@@ -31,3 +31,17 @@ export function desktopPitchWindow({min,max,baseMin,baseMax,observed=[]}){
  return {min:low,max:high,baseMin:low,baseMax:high};
 }
 export function desktopDragThreshold(pixelsPerSemitone){return Math.max(.75,Math.min(4,pixelsPerSemitone*.35));}
+
+// Selection uses displayed score or destination rectangles, not raw source times.
+export function marqueeIndices(notes,a,b){
+ const lo=Math.min(a.sec,b.sec),hi=Math.max(a.sec,b.sec),low=Math.min(a.m,b.m),high=Math.max(a.m,b.m);
+ if(Math.abs(a.x-b.x)<2||Math.abs(a.y-b.y)<2)return [];
+ return [...new Set(notes.filter(n=>n.end>=lo&&n.start<=hi&&n.midi+.41>=low&&n.midi-.41<=high).map(n=>n.index))];
+}
+export function fitNoteWindow(notes,duration,basePitchSpan){
+ if(!notes.length||!(duration>0)||!(basePitchSpan>0))return null;
+ let a=duration,b=0,lo=127,hi=0;
+ for(const n of notes){if(![n.start,n.end,n.midi].every(Number.isFinite))return null;a=Math.min(a,n.start);b=Math.max(b,n.end);lo=Math.min(lo,n.midi);hi=Math.max(hi,n.midi);}
+ const span=clamp((b-a)*1.3,Math.min(duration,Math.max(.05,duration/8)),duration),pitchSpan=clamp(Math.max(hi-lo+2,basePitchSpan/4),1,127),minMidi=clamp((lo+hi-pitchSpan)/2,0,127-pitchSpan);
+ return {span,start:clamp((a+b-span)/2,0,duration-span),minMidi,maxMidi:minMidi+pitchSpan};
+}
