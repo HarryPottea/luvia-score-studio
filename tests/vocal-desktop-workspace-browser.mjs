@@ -18,7 +18,7 @@ try{
  page.on('pageerror',e=>errors.push(String(e)));
  const voices=[{id:'fixture',label:'Synthetic only',gender:'여성',credit:'Fixture only',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']}];
  const cors={'access-control-allow-origin':site,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
- let wav,plan;
+ let wav,plan,tunedWav=null,requestTune=[],analysisHz=329.62756;
  await page.route(local+'/**',async route=>{
   const req=route.request(),p=new URL(req.url()).pathname;
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
@@ -26,15 +26,16 @@ try{
   assert.equal(req.headers().authorization,'Bearer '+'x'.repeat(32));
   if(p==='/voices')return route.fulfill({json:{voices},headers:cors});
   if(p==='/render'){
-   requests.push(p);plan=req.postDataJSON().plan;
+   requests.push(p);plan=req.postDataJSON().plan;tunedWav=null;
    const rate=16000,frames=Math.round(secondsAt(plan,plan.duration)*rate);
    wav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.15*Math.sin(2*Math.PI*329.62756*i/rate)}));
    return route.fulfill({status:200,contentType:'audio/wav',body:wav,headers:cors});
   }
+  if(p==='/tune'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString());assert.deepEqual(body.subarray(4+size),wav);assert.equal(meta.sourceSha256,createHash('sha256').update(wav).digest('hex'));requestTune.push(meta);const rate=16000,frames=(wav.length-44)/2;tunedWav=Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.12*Math.sin(2*Math.PI*analysisHz*i/rate)}));return route.fulfill({status:200,contentType:'audio/wav',body:tunedWav,headers:cors});}
   if(p==='/analyze'){
-   requests.push(p);const bytes=req.postDataBuffer();assert.deepEqual(bytes,wav);
-   const rate=16000,samples=(wav.length-44)/2;
-   return route.fulfill({json:{version:ANALYSIS_VERSION,sourceSha256:createHash('sha256').update(bytes).digest('hex'),rate,samples,hopMs:10,frames:Array.from({length:Math.ceil(samples/(rate/100))},()=>[329.62756,-.15,.15,.10])},headers:cors});
+   requests.push(p);const bytes=req.postDataBuffer();assert.deepEqual(bytes,tunedWav||wav);
+   const rate=16000,samples=(bytes.length-44)/2;
+   return route.fulfill({json:{version:ANALYSIS_VERSION,sourceSha256:createHash('sha256').update(bytes).digest('hex'),rate,samples,hopMs:10,frames:Array.from({length:Math.ceil(samples/(rate/100))},()=>[analysisHz,-.15,.15,.10])},headers:cors});
   }
   return route.fulfill({status:404,headers:cors});
  });
@@ -153,6 +154,17 @@ try{
  const full=await cv.boundingBox();assert.ok(full&&full.height>400&&full.width>1200&&full.y+full.height<=1080);
  await page.screenshot({path:'jwoo-ux-runtime-fhd.png'});
  console.log('PASS_DESKTOP_ADAPTIVE_GEOMETRY fhd=true responsiveCanvas=true');
+ // A different score and a measured F0 outside the previous viewport reproduce the inaccessible-note path.
+ await d.locator('[data-close]').click();
+ const newScore=Buffer.from(fixture.toString().replace('<octave>4</octave>','<octave>3</octave>'));await page.locator('#file-input').setInputFiles({name:'lower.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:newScore});await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
+ await page.locator('.jwoo-vocal-launch').click();await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-canvas]')?.dataset.pitchMax)<64);
+ analysisHz=82.40689; // measured E2, deliberately an octave below planned E3
+ await page.setViewportSize({width:1024,height:640});await d.locator('[data-render]').click();await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready'&&document.querySelector('.jwoo-vocal-dialog')?.dataset.desktopEditor==='actual');
+ await page.waitForFunction(()=>{const c=document.querySelector('[data-analysis-canvas]');return Math.abs(c.clientHeight-Number(c.dataset.logicalHeight))<=2;});
+ const g=await cv.evaluate(c=>({w:Math.max(280,c.clientWidth),h:Number(c.dataset.logicalHeight),top:Number(c.dataset.pitchTop),bottom:Number(c.dataset.pitchBottom),min:Number(c.dataset.pitchMin),max:Number(c.dataset.pitchMax),span:Number(c.dataset.viewSpan),start:Number(c.dataset.viewStart)}));assert.ok(g.min<40&&g.max>40);const cb=await cv.boundingBox();const px=cb.x+(48+(.75-g.start)/g.span*(g.w-56))*cb.width/g.w,py=cb.y+(g.bottom-(40-g.min)/(g.max-g.min)*(g.bottom-g.top))*cb.height/g.h,dy=(g.bottom-g.top)/(g.max-g.min)*cb.height/g.h;
+ assert.ok(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('[data-analysis-canvas]')===true,{x:px,y:py}));
+ await page.mouse.move(px,py);await page.mouse.down();await page.mouse.move(px,py-dy,{steps:8});await page.mouse.up();assert.equal(await cv.getAttribute('data-smart-gesture'),'pitch-commit');await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState==='ready');assert.equal(requestTune.length,1);assert.ok(Math.abs(requestTune[0].edits[0].edit.center-100)<=10);assert.deepEqual(requests.slice(-4),['/render','/analyze','/tune','/analyze']);assert.notDeepEqual(tunedWav,wav);
+ console.log('PASS_DESKTOP_MEASURED_PITCH_DRAG newScore=true measuredVisible=true compactViewport=true exactSource=true actualPointer=true syntheticOutput=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

@@ -20,3 +20,14 @@ export function playbackPosition({now,startClock,from,to,loop}){
  return loop?from+elapsed%duration:Math.min(to,from+elapsed);
 }
 export function visibleTime(seconds,start,span){return Number.isFinite(seconds)&&span>0&&seconds>=start&&seconds<=start+span?(seconds-start)/span:null;}
+
+// Preserve the user's zoom within a score; fit a changed score/register, and
+// bring an otherwise unreachable measured note into view without altering audio.
+export function desktopPitchWindow({min,max,baseMin,baseMax,observed=[]}){
+ const centers=observed.filter(v=>Number.isFinite(v)&&v>=0&&v<=127);
+ if(!centers.length||centers.some(v=>v>=min+.5&&v<=max-.5))return {min,max,baseMin,baseMax};
+ const lo=Math.max(0,Math.floor(Math.min(...centers))-3),hi=Math.min(127,Math.ceil(Math.max(...centers))+3);
+ const low=Math.min(baseMin,lo),high=Math.max(baseMax,hi);
+ return {min:low,max:high,baseMin:low,baseMax:high};
+}
+export function desktopDragThreshold(pixelsPerSemitone){return Math.max(.75,Math.min(4,pixelsPerSemitone*.35));}

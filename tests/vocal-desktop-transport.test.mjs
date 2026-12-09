@@ -75,3 +75,6 @@ test('hit testing preserves the selected split segment and excludes destination 
  assert.equal(studioNoteHit(4,[note],segments,1000,true),null);
  assert.equal(studioNoteHit(5.75,[note],segments,1000,true),null);
 });
+
+import {desktopPitchWindow,desktopDragThreshold} from '../src/vocal-studio-view.js';
+test('desktop view keeps reachable notes and expands for inaccessible measured centers',()=>{const v={min:45,max:59,baseMin:45,baseMax:59};assert.deepEqual(desktopPitchWindow({...v,observed:[52]}),v);const o=desktopPitchWindow({...v,observed:[40]});assert.ok(o.min<40&&o.max>=59);assert.ok(desktopDragThreshold(2)<2);assert.equal(desktopDragThreshold(20),4);});

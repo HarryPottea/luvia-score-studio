@@ -184,6 +184,7 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   assert.equal(render.status(),200);assert.equal(analyze.status(),200);
   const rendered=await observedResponses(page,'/render'),analyses=await observedResponses(page,'/analyze');assert.equal(rendered.length,1);assert.equal(analyses.length,1);const plan=render.request().postDataJSON().plan,obs=analyses[0].json;assert.equal(obs.sourceSha256,rendered[0].hash);const map=mapAnalysisToScore(obs,plan),n=map.notes[0];
   assert.equal(map.notes.length,1);assert.ok(Number.isFinite(n.centerCents)&&n.scoreStart>=.4);
+  await page.waitForFunction(()=>{const c=document.querySelector('[data-analysis-canvas]'),d=document.querySelector('.jwoo-vocal-dialog');return d?.dataset.desktopEditor==='actual'&&d.dataset.desktopSettings==='closed'&&c&&Math.abs(c.clientHeight-Number(c.dataset.logicalHeight))<=2&&document.querySelector('[data-tuning-panel]')?.dataset.tuningMode==='smart';});
   let lo=n.tone,hi=n.tone;for(const f of obs.frames)if(f[0]){const m=midiFromHz(f[0]);lo=Math.min(lo,m);hi=Math.max(hi,m);}
   let min=Math.max(0,Math.floor(lo)-3),max=Math.min(127,Math.ceil(hi)+3);if(max-min<12){min=Math.max(0,min-3);max=Math.min(127,max+3);}
   min=Number(await canvas.getAttribute('data-pitch-min'));max=Number(await canvas.getAttribute('data-pitch-max'));assert.ok(Number.isFinite(min)&&Number.isFinite(max)&&max>min);
@@ -202,7 +203,11 @@ async function verifyNativeDirectEditing(page,mark,voice,{application,root}){
   mark('direct-edit-pitch');
   const pitchPanel=d.locator('[data-tuning-panel]'),pitchPoint=await point((n.scoreStart+n.scoreEnd)/2);
   const bounds=await canvas.boundingBox();assert.ok(bounds);
+  const geometry=await canvas.evaluate(c=>({min:Number(c.dataset.pitchMin),max:Number(c.dataset.pitchMax),h:Number(c.dataset.logicalHeight),top:Number(c.dataset.pitchTop),bottom:Number(c.dataset.pitchBottom),width:c.clientWidth}));
+  console.log('NATIVE_PITCH_GEOMETRY '+JSON.stringify({geometry,centerMidi:n.centerCents/100,hitCanvas:await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('[data-analysis-canvas]')===true,pitchPoint)}));
+  assert.ok(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('[data-analysis-canvas]')===true,pitchPoint),'Measured note center is not on visible canvas');
   await page.mouse.move(pitchPoint.x,pitchPoint.y);await page.mouse.down();await page.mouse.move(pitchPoint.x,pitchPoint.y-(Number(await canvas.getAttribute('data-pitch-bottom'))-Number(await canvas.getAttribute('data-pitch-top')))/(max-min)*bounds.height/Number(await canvas.getAttribute('data-logical-height')),{steps:8});await page.mouse.up();
+  assert.equal(await canvas.getAttribute('data-smart-gesture'),'pitch-commit','Actual pointer must commit a pitch edit');assert.ok(Math.abs(Number(await canvas.getAttribute('data-smart-delta'))-100)<=10,'One semitone drag must request about 100 cents');
   await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('[data-tuning-panel]')?.dataset.tuningState),{},{timeout:150000});
   assert.equal(await pitchPanel.getAttribute('data-tuning-state'),'ready',await pitchPanel.locator('[data-tuning-status]').textContent());
   assert.equal(await pitchPanel.getAttribute('data-tuning-edits'),'1');
