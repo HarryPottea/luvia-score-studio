@@ -234,6 +234,28 @@ try{
  assert.deepEqual(requestTune.at(-1).edits.map(x=>x.index),[1]);
  assert.ok(Math.abs(requestTune.at(-1).edits[0].edit.center-100)<=10);
  console.log('PASS_DESKTOP_DESTINATION_CENTER movedActualPointer=true correctImmutableNote=true syntheticOutput=true');
+ // Distinct direct tools change only their own field and render once per
+ // committed gesture. The curve tool must not clear either expression setting.
+ const startTuningCount=requestTune.length;
+ for(const [tool,to,value] of [['drift',42,150],['modulation',40,50]]){
+  const b=d.locator('[data-tuning-action='+tool+']');await b.click();assert.equal(await b.getAttribute('aria-pressed'),'true');
+  const start=await np(.75,41),end=await np(.75,to),n=requestTune.length;
+  await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:8});
+  assert.equal(requestTune.length,n);
+  await page.mouse.up();await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]').dataset.tuningState==='ready');
+  assert.equal(requestTune.length,n+1);
+  const edit=requestTune.at(-1).edits.find(e=>e.index===1)?.edit;assert.ok(edit);
+  assert.equal(edit[tool],value);assert.equal(edit.center,100);
+  if(tool==='modulation')assert.equal(edit.drift,150);
+ }
+ await d.locator('[data-tuning-action=pen]').click();
+ const ep=await np(.65,41.2),eq=await np(.9,41.5);
+ await page.mouse.move(ep.x,ep.y);await page.mouse.down();await page.mouse.move(eq.x,eq.y,{steps:8});await page.mouse.up();
+ await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]').dataset.tuningState==='ready');
+ assert.equal(requestTune.length,startTuningCount+3);
+ const pitchEdit=requestTune.at(-1).edits.find(e=>e.index===1).edit;
+ assert.ok(pitchEdit.curve.length>=2);assert.equal(pitchEdit.center,100);assert.equal(pitchEdit.drift,150);assert.equal(pitchEdit.modulation,50);
+ console.log('PASS_DESKTOP_INDEPENDENT_DRIFT_MODULATION_PEN oneRequestPerCommit=true valuesPreserved=true syntheticOutput=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

@@ -43,3 +43,17 @@ test('ambiguous pitch clusters fail closed and the +/-600 cent guard remains',()
  assert.doesNotThrow(()=>buildControls(split,plan,[{index:0,edit:{gain:-6}}]));
  assert.throws(()=>buildControls(obs,plan,[{index:0,edit:{center:300,curve:[[0,300],[1,300]],modulation:200,drift:200}}]),/600/);
 });
+
+test('direct center, drift and modulation patches preserve other per-note values',async()=>{
+ const {pitchDragDelta,pitchDragEdits}=await import('../src/vocal-tuning.js');
+ const curve=[[0,12],[1,25]];
+ const original=[{index:0,edit:{center:40,drift:80,modulation:90,gain:-6,curve}},{index:1,edit:{drift:170,formant:1}}];
+ assert.equal(pitchDragDelta('center',.95),100);
+ assert.equal(pitchDragDelta('drift',1),50);
+ assert.equal(pitchDragDelta('modulation',-.42,true),-21);
+ const drift=pitchDragEdits(original,[0,1],'drift',50,2);
+ assert.deepEqual(drift.map(x=>x.edit.drift),[130,200]);
+ assert.deepEqual(drift[0].edit.curve,curve);assert.equal(drift[0].edit.center,40);assert.equal(drift[0].edit.modulation,90);assert.equal(drift[1].edit.formant,1);
+ const mod=pitchDragEdits(drift,[0],'modulation',-120,2);assert.equal(mod[0].edit.modulation,0);assert.equal(mod[0].edit.drift,130);
+ const center=pitchDragEdits(mod,[0],'center',100,2);assert.equal(center[0].edit.center,140);assert.equal(center[0].edit.modulation,0);assert.equal(center[0].edit.gain,-6);
+});

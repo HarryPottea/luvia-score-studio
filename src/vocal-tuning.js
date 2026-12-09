@@ -73,3 +73,21 @@ export function encodeTuneRequest(bytes,sourceSha256,plan,edits){
  if(head.length>2*1024*1024)fail();const prefix=new Uint8Array(4);new DataView(prefix.buffer).setUint32(0,head.length,true);
  return new Blob([prefix,head,bytes],{type:'application/octet-stream'});
 }
+
+// The active tool edits one independent parameter. Freeze its unit and
+// scale for the whole gesture, and reuse the same patch for preview/commit.
+export function pitchDragDelta(mode,midi,precise=false){
+ if(!Number.isFinite(midi)||!['center','drift','modulation'].includes(mode))return 0;
+ const scale=mode==='center'?100:50,step=precise?1:mode==='center'?10:5;
+ return Math.round(midi*scale/step)*step;
+}
+export function pitchDragEdits(current,indices,mode,delta,count){
+ if(!['center','drift','modulation'].includes(mode)||!Number.isFinite(delta))fail();
+ const [lo,hi]=limits[mode];
+ let next=current;
+ for(const i of indices){
+  const old=next.find(x=>x.index===i)?.edit?.[mode]??NEUTRAL[mode];
+  next=replaceEdits(next,[i],{[mode]:clamp(old+delta,lo,hi)},count);
+ }
+ return next;
+}

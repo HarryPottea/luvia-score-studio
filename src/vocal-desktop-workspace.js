@@ -52,7 +52,7 @@ export function mountDesktopWorkspace(dialog,analysisController){
  detailToggle.addEventListener('keydown',e=>{if(e.code!=='Space')return;e.preventDefault();e.stopPropagation();if(!e.repeat)detailToggle.click();});
  bar.append(detailToggle);const advanced=makeButton('입력 고급 도구','advanced-input',()=>setPanel(current==='advancedInput'?null:'advancedInput'));bar.append(advanced);
  const quick=mk('div','desktop-direct-tools');
- for(const selector of ['[data-tuning-action=smart]','[data-tuning-action=center]','[data-tuning-action=pen]','[data-tuning-action=undo]','[data-tuning-action=redo]','[data-timing-action=split]','[data-timing-action=merge]']){const b=q(selector);if(b)quick.append(b);}
+ for(const selector of ['[data-tuning-action=smart]','[data-tuning-action=center]','[data-tuning-action=drift]','[data-tuning-action=modulation]','[data-tuning-action=pen]','[data-tuning-action=undo]','[data-tuning-action=redo]','[data-timing-action=split]','[data-timing-action=merge]']){const b=q(selector);if(b)quick.append(b);}
  q('.vw-analysis-tools').after(quick);
  function setDetails(open){inspector.hidden=!open;dialog.dataset.desktopDetails=open?'open':'closed';detailToggle.setAttribute('aria-expanded',String(open));}function detail(kind,open=true){inspector.dataset.desktopDetail=kind;if(open)setDetails(true);pitchTab.setAttribute('aria-pressed',String(kind==='pitch'));timingTab.setAttribute('aria-pressed',String(kind==='timing'));}
  detail('pitch',false);setDetails(false);

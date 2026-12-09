@@ -1,4 +1,4 @@
-import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,encodeTuneRequest} from './vocal-tuning.js';
+import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,encodeTuneRequest,pitchDragDelta,pitchDragEdits,curveValue} from './vocal-tuning.js';
 import {validateAnalysis,midiFromHz} from './vocal-analysis.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
@@ -9,7 +9,11 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  const panel=el('section');panel.className='vw-tuning';panel.dataset.tuningPanel='';panel.hidden=true;
  const tools=el('div');tools.className='vw-tuning-tools';
  const btn=(name,id,fn)=>{const b=el('button',name);b.type='button';b.dataset.tuningAction=id;b.onclick=fn;tools.append(b);return b;};
- const smartTool=btn('통합 도구','smart',()=>setMode('smart')),centerTool=btn('피치 이동','center',()=>setMode('center')),penTool=btn('피치 펜','pen',()=>setMode('pen'));
+ const toolsByMode=new Map();
+ for(const [id,label] of [['smart','통합 도구'],['center','피치 이동'],['drift','드리프트'],['modulation','모듈레이션'],['pen','피치 펜']]){
+  const b=btn(label,id,()=>setMode(id));if(id==='drift'||id==='modulation')b.title=label+' · 음표를 상하로 드래그 (Alt: 미세 조절)';
+  toolsByMode.set(id,b);
+ }
  const undo=btn('↶ 실행 취소','undo',()=>step('undo')),redo=btn('↷ 다시 실행','redo',()=>step('redo'));
  const correct=btn('악보 음정 맞춤','correct',()=>{if(!canEdit())return;try{let next=history.value;for(const i of selection){const n=mapping.notes[i];if(n.deviationCents===null)throw Error('유성음 미검출');next=replaceEdits(next,[i],{center:clamp(-n.deviationCents,-300,300)},mapping.notes.length);}commit(next);}catch(e){status.textContent=e.message;}});
  const neutral=btn('선택 초기화','reset',()=>{if(canEdit())commit(history.value.filter(x=>!selection.has(x.index)));});
@@ -34,12 +38,12 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function revoke(){player.pause();player.removeAttribute('src');player.load();player.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
  function clear(){revision++;delete panel.dataset.tuningSha;source=analysis=mapping=history=output=measured=target=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
  function bind(s,obs,map){clear();source=s;analysis=obs;mapping=map;history=createTuningHistory(map.notes.length);if(map.notes.length){selection.add(0);active=0;}panel.hidden=!available();panel.dataset.tuningState='original';status.textContent='실제 WAV 튜닝 · 원본 유지';setMode('center');sync();}
- function setMode(m){mode=m;smartTool.setAttribute('aria-pressed',String(m==='smart'));centerTool.setAttribute('aria-pressed',String(m==='center'));penTool.setAttribute('aria-pressed',String(m==='pen'));panel.dataset.tuningMode=m;}
+ function setMode(m){if(!toolsByMode.has(m)||gesture)return;mode=m;for(const [key,b] of toolsByMode)b.setAttribute('aria-pressed',String(m===key));panel.dataset.tuningMode=m;}
  function sync(){
   const edit=canEdit(),has=selection.size>0,values=history?.value||[],e=values.find(v=>v.index===active)?.edit||NEUTRAL;
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
   selectedLabel.textContent=has?selection.size+'개 음표 선택'+(selection.size>1?' · 조절값은 활성 음표 기준':''):'음표를 선택하세요.';
-  for(const button of [smartTool,centerTool,penTool])button.disabled=!edit;
+  for(const button of toolsByMode.values())button.disabled=!edit;
   correct.disabled=neutral.disabled=!edit||!has;all.disabled=!edit||!values.length;
   undo.disabled=!edit||!history?.canUndo;redo.disabled=!edit||!history?.canRedo;
   retry.disabled=!edit||!values.length||validOutput();
@@ -74,28 +78,34 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function listen(tuned){if(!source||tuned&&!validOutput())return;const bytes=tuned?output.bytes:source.bytes;revoke();url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));player.src=url;player.hidden=false;player.dataset.version=tuned?'tuned':'original';}
  function coords(e,frozen){const g=frozen?.g||geometry();if(!g)return null;const p=editorClientPoint(e,frozen?.rect||canvas.getBoundingClientRect(),{...g,height:g.height||320});return p?{g,x:p.x,y:p.y,s:p.sec,m:p.m}:null;}
  function baseMidi(n){return n.centerCents===null?n.tone:n.centerCents/100;}
- function pitchAt(n,s){const i=clamp(Math.round(s*100),Math.ceil(n.scoreStart*100),Math.min(analysis.frames.length-1,Math.ceil(n.scoreEnd*100)-1));const h=analysis.frames[i]?.[0];return h?midiFromHz(h):null;}
+ function pitchFrame(n,s){return clamp(Math.round(s*100),Math.ceil(n.scoreStart*100),Math.min(analysis.frames.length-1,Math.ceil(n.scoreEnd*100)-1));}
+ function pitchAt(n,s){const h=analysis.frames[pitchFrame(n,s)]?.[0];return h?midiFromHz(h):null;}
  function point(g,p){
   const n=mapping.notes[g.index],s=g.timeline?g.timeline.sourceAt(p.s):p.s;
   if(s===null||(g.timeline&&(s<n.scoreStart||s>=n.scoreEnd)))return;
-  const base=pitchAt(n,s);if(base===null)return;const u=clamp((s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1);g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100,-300,300));}
+  const base=pitchAt(n,s);if(base===null)return;
+  const u=clamp((s-n.scoreStart)/(n.scoreEnd-n.scoreStart),0,1),i=pitchFrame(n,s);
+  // Convert an absolute pointer pitch to the custom-curve component, keeping
+  // center and independent expression settings intact.
+  const existing=target?.[i*5]??0,other=existing-curveValue(g.priorCurve,u);
+  g.points.set(Math.round(u*1000)/1000,clamp((p.m-base)*100-other,-300,300));}
  canvas.addEventListener('pointerdown',e=>{
   if(e.button!==0||!canEdit()||mode==='smart')return;const p=coords(e);if(!p||p.y<p.g.top||p.y>p.g.bottom||p.x<p.g.left||p.x>p.g.right)return;
   const timeline=displayTimeline(),sourceSec=timeline?timeline.sourceAt(p.s):p.s;
   if(sourceSec===null)return;
   const n=mapping.notes.find(n=>sourceSec>=n.scoreStart&&sourceSec<n.scoreEnd);if(!n||n.centerCents===null)return;
   const prior=history.value.find(v=>v.index===n.index)?.edit?.center||0;
-  if(mode==='center'&&Math.abs(p.m-baseMidi(n)-prior/100)>Math.max(1.5,(p.g.maxMidi-p.g.minMidi)*14/(p.g.bottom-p.g.top)))return;
+  if(mode!=='pen'&&Math.abs(p.m-baseMidi(n)-prior/100)>Math.max(1.5,(p.g.maxMidi-p.g.minMidi)*14/(p.g.bottom-p.g.top)))return;
   e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){select(n.index,true);return;}if(!selection.has(n.index))select(n.index);else{active=n.index;sync();}
-  gesture={id:e.pointerId,index:n.index,m:p.m,delta:0,points:new Map(),mode,timeline,g:p.g,rect:canvas.getBoundingClientRect(),source};if(mode==='pen')point(gesture,p);canvas.setPointerCapture(e.pointerId);repaint();
+  gesture={id:e.pointerId,index:n.index,m:p.m,delta:0,points:new Map(),priorCurve:history.value.find(v=>v.index===n.index)?.edit.curve||[],indices:[...selection],mode,timeline,g:p.g,rect:canvas.getBoundingClientRect(),source};if(mode==='pen')point(gesture,p);canvas.setPointerCapture(e.pointerId);repaint();
  });
- canvas.addEventListener('pointermove',e=>{if(!gesture||gesture.id!==e.pointerId)return;const p=coords(e,gesture);if(!p)return;if(gesture.mode==='center')gesture.delta=Math.round((p.m-gesture.m)*100/(e.altKey?1:10))*(e.altKey?1:10);else point(gesture,p);repaint();});
+ canvas.addEventListener('pointermove',e=>{if(!gesture||gesture.id!==e.pointerId)return;const p=coords(e,gesture);if(!p)return;if(gesture.mode==='pen')point(gesture,p);else gesture.delta=pitchDragDelta(gesture.mode,p.m-gesture.m,e.altKey);repaint();});
  canvas.addEventListener('pointerup',e=>{
   const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
   if(!canEdit()||!geometry()||source!==g.source||displayTimeline()!==g.timeline){repaint();return;}
   try{
-   if(g.mode==='center'&&g.delta){let next=history.value;for(const i of selection){const old=next.find(x=>x.index===i)?.edit?.center||0;next=replaceEdits(next,[i],{center:clamp(old+g.delta,-300,300)},mapping.notes.length);}commit(next);}
-   else if(g.mode==='pen'&&g.points.size>=2){let points=[...g.points].sort((a,b)=>a[0]-b[0]);if(points.length>64)points=Array.from({length:64},(_,i)=>points[Math.round(i*(points.length-1)/63)]);commit(replaceEdits(history.value,[g.index],{center:0,modulation:100,drift:100,curve:points},mapping.notes.length));}
+   if(g.mode!=='pen'&&g.delta)commit(pitchDragEdits(history.value,g.indices,g.mode,g.delta,mapping.notes.length));
+   else if(g.mode==='pen'&&g.points.size>=2){let points=[...g.points].sort((a,b)=>a[0]-b[0]);if(points.length>64)points=Array.from({length:64},(_,i)=>points[Math.round(i*(points.length-1)/63)]);commit(replaceEdits(history.value,[g.index],{curve:points},mapping.notes.length));}
   }catch(e){status.textContent=e.message;}repaint();
  });
  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{if(gesture){gesture=null;repaint();}});
@@ -107,9 +117,9 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
    [{from:Math.max(g.start,lo),to:Math.min(end,hi),x:t=>t}].filter(a=>a.to>a.from);
   c.save();c.beginPath();c.rect(g.left,g.top,g.right-g.left,g.bottom-g.top);c.clip();
   const edits=new Map(history.value.map(v=>[v.index,v.edit]));
-  for(const index of selection){const n=mapping.notes[index];if(n?.voicedStart==null)continue;c.strokeStyle='#926833';c.lineWidth=1.2;const dy=gesture?.mode==='center'?gesture.delta/100:0,center=(edits.get(n.index)?.center||0)/100;
+  for(const index of selection){const n=mapping.notes[index];if(n?.voicedStart==null)continue;c.strokeStyle='#926833';c.lineWidth=1.2;const baseCenter=edits.get(n.index)?.center||0,center=clamp(baseCenter+(gesture?.mode==='center'&&gesture.indices.includes(index)?gesture.delta:0),-300,300)/100;
    const bh=g.height?(g.bottom-g.top)/(g.maxMidi-g.minMidi)*.82:16;
-   for(const a of slices(n.voicedStart,n.voicedEnd)){const left=x(a.x(a.from));c.strokeRect(left,y(baseMidi(n)+center+dy)-bh/2,Math.max(1,x(a.x(a.to))-left),bh);}
+   for(const a of slices(n.voicedStart,n.voicedEnd)){const left=x(a.x(a.from));c.strokeRect(left,y(baseMidi(n)+center)-bh/2,Math.max(1,x(a.x(a.to))-left),bh);}
   }
   function line(rows,color,offset){c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
    for(const a of slices(0,rows.length/100))forEachVoicedRun(rows,a.from,a.to,(i,hz,first)=>{
@@ -117,6 +127,10 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
    });c.stroke();
   }
   if(layers().target&&target&&history.value.length)line(analysis.frames,'#b17635',i=>target[i*5]/100);
+  if(gesture?.delta&&(gesture.mode==='drift'||gesture.mode==='modulation')){
+   const mode=gesture.mode,old=edits.get(gesture.index)?.[mode]??NEUTRAL[mode];
+   c.fillStyle='#713f1a';c.font='600 12px system-ui';c.fillText((mode==='drift'?'드리프트':'모듈레이션')+' '+clamp(old+gesture.delta,0,200)+'% · 적용 전',g.left+9,g.top+17);
+  }
   if(layers().measured&&measured)line(measured.frames,'#3153a0',()=>0);
   if(gesture?.mode==='pen'){
    const n=mapping.notes[gesture.index],points=[...gesture.points].sort((a,b)=>a[0]-b[0]);c.strokeStyle='#b17635';c.beginPath();
@@ -124,7 +138,8 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
     for(const [u,ct] of points){const s=n.scoreStart+u*(n.scoreEnd-n.scoreStart);if(s<a.from||s>a.to)continue;const m=pitchAt(n,s);if(m===null){previous=null;continue;}
      const lo=Math.round((previous??s)*100),hi=Math.round(s*100);
      let contiguous=previous!==null;for(let k=lo;contiguous&&k<=hi;k++)if(!analysis.frames[k]?.[0])contiguous=false;
-     if(contiguous)c.lineTo(x(a.x(s)),y(m+ct/100));else c.moveTo(x(a.x(s)),y(m+ct/100));previous=s;
+     const other=(target?.[pitchFrame(n,s)*5]??0)-curveValue(gesture.priorCurve,u),py=y(m+(ct+other)/100);
+     if(contiguous)c.lineTo(x(a.x(s)),py);else c.moveTo(x(a.x(s)),py);previous=s;
     }
    }c.stroke();
   }
