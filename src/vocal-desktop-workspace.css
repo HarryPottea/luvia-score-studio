@@ -103,3 +103,13 @@
 /* Selected edge grips are rendered in the note canvas, not independent event targets. */
 .jwoo-vocal-dialog[data-desktop-studio=true] .vw-studio-playhead::before{content:'';position:absolute;top:0;left:-5px;width:11px;height:8px;background:#354f44;clip-path:polygon(0 0,100% 0,100% 45%,50% 100%,0 45%);pointer-events:none}
 .jwoo-vocal-dialog[data-desktop-studio=true] [data-desktop-waveform][aria-pressed=true]{background:#e2e9df;color:#355b43}
+
+/* Stage 4 screenshot review: normal laptop/FHD toolbars must not hide
+   the create/history tools or expand legacy selectors to a full row.
+   Preserve the existing compact rail below 1200px. */
+@media(min-width:1200px){
+ .jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools{flex-wrap:wrap;overflow:visible;white-space:normal;gap:5px 7px}
+ .jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools>select{flex:0 0 auto;width:auto;min-width:0;max-width:180px}
+ .jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools>input[type=range]{flex:0 0 70px;width:70px;min-width:70px;max-width:70px}
+ .jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools>.vw-desktop-navigation,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools>.vw-plan-tools,.jwoo-vocal-dialog[data-desktop-studio=true] .vw-analysis-tools>.vw-studio-layers{flex:0 0 auto;max-width:100%;flex-wrap:wrap}
+}

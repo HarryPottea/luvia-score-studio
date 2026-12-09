@@ -85,7 +85,7 @@ jobs:
         env:
           JWOO_UX_SCREENSHOTS: ux-fixture-screenshots
       - name: Verify synthetic UI evidence
-        run: node -e "const fs=require('node:fs'); for(const n of ['01-input-1366.png','02-actual-1366.png','03-actual-1920.png','04-added-note-1366.png']){if(fs.statSync('ux-fixture-screenshots/'+n).size<1000)throw Error('Missing screenshot '+n)}"
+        run: node -e "const fs=require('node:fs'); for(const n of ['01-input-1366.png','02-actual-1366.png','03-actual-1920.png','04-added-note-1366.png','05-input-1920.png']){if(fs.statSync('ux-fixture-screenshots/'+n).size<1000)throw Error('Missing screenshot '+n)}"
       - uses: actions/upload-artifact@v4
         with:
           name: J-WOO-UX-synthetic-screenshots-${{ github.sha }}
