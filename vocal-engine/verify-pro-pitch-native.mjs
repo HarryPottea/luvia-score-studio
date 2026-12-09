@@ -43,4 +43,4 @@ for(const [k,v] of [['center',100],['drift',0],['modulation',0]]){
 assert.ok(Math.abs(results.center.mean-baseline.mean-100)<15,JSON.stringify(results));
 assert.ok(Math.abs(results.drift.slope)<Math.abs(baseline.slope)*.45,JSON.stringify(results));
 assert.ok(results.modulation.rms<baseline.rms*.45,JSON.stringify(results));
-console.log('PASS_PRO_PITCH_NATIVE_LINUX_GENERATED_WAV '+JSON.stringify({...results,immutableSource:sha,voiceModel:false,humanListening:false}));
+console.log('PASS_PRO_PITCH_NATIVE_GENERATED_WAV '+JSON.stringify({platform:process.platform,arch:process.arch,...results,immutableSource:sha,voiceModel:false,humanListening:false}));

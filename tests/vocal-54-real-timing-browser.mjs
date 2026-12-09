@@ -1,7 +1,6 @@
 // Actual native pitch + timing requests, browser pointer gestures and playback scheduling.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {startNativeBrowserPreview,bootNativeBrowser} from './native-browser-preview.mjs';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -12,11 +11,9 @@ import JSZip from 'jszip';
 import {mapAnalysisToScore,midiFromHz} from '../src/vocal-analysis.js';
 const digest=b=>createHash('sha256').update(b).digest('hex');
 export async function verifyRealTimingBrowser({host,key,origin}){
- const site='http://127.0.0.1:4173',local='http://127.0.0.1:19470';
- const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4173','--strictPort'],{stdio:'ignore'});
+ const local='http://127.0.0.1:19470',{site,close}=await startNativeBrowserPreview();
  let browser;
  try{
-  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(site)).ok){ready=true;break;}}catch{}await sleep(250);}assert.ok(ready);
   browser=await chromium.launch({headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
   const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true}),errors=[],calls=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -36,7 +33,7 @@ export async function verifyRealTimingBrowser({host,key,origin}){
    const extra={};for(const k of ['X-JWOO-Analysis-Cache','X-JWOO-Timing-Hits','X-JWOO-Timing-Misses'])if(reply.headers.has(k))extra[k]=reply.headers.get(k);
    return route.fulfill({status:reply.status,headers:{...cors,'content-type':reply.headers.get('content-type')||'application/json',...extra},body:bytes});
   });
-  await page.goto(site,{waitUntil:'domcontentloaded'});
+  await bootNativeBrowser(page,site);
   const fixture=await readFile(new URL('./fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
   await page.locator('#file-input').setInputFiles({name:'timing-fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
@@ -167,5 +164,5 @@ export async function verifyRealTimingBrowser({host,key,origin}){
   if(process.env.JWOO_STAGE54_WORKSPACE==='1'){assert.equal(workspaceResults.length,2);console.log('PASS_JWOO54_WORKSPACE_BROWSER '+JSON.stringify(workspaceResults));}
   if(process.env.JWOO_STAGE54_SESSION==='1'){assert.equal(sessionResults.length,2);console.log('PASS_JWOO54_SESSION_BROWSER '+JSON.stringify(sessionResults));}
   console.log('PASS_JWOO54_TIMING_BROWSER '+JSON.stringify({actualNative:true,male:true,female:true,move:true,resize:true,splitMerge:true,undoRedo:true,hybrid:true,loop:true,download:true,staleBlocked:true,renderCount:calls.filter(c=>c.p==='/render').length,timingCount:calls.filter(c=>c.p==='/timing').length,warmScheduleMs:schedules,acousticLatency:'NOT_MEASURED'}));
- }finally{await browser?.close();server.kill('SIGTERM');}
+ }finally{try{await browser?.close();}finally{await close();}}
 }

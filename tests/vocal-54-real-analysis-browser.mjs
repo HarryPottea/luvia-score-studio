@@ -1,15 +1,13 @@
 // Actual native loopback render and analyzer through a CI-only request relay.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {startNativeBrowserPreview,bootNativeBrowser} from './native-browser-preview.mjs';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 export async function verifyRealAnalysisBrowser({host,key,origin}){
- const site='http://127.0.0.1:4173',local='http://127.0.0.1:19470',fixture=await readFile(new URL('./fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
- const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4173','--strictPort'],{stdio:'ignore'});
+ const local='http://127.0.0.1:19470',fixture=await readFile(new URL('./fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
+ const {site,close}=await startNativeBrowserPreview();
  let browser;
  try{
-  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(site)).ok){ready=true;break;}}catch{}await sleep(250);}assert.ok(ready);
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[],calls=[];page.on('pageerror',e=>errors.push(String(e)));
   const cors={'access-control-allow-origin':site,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS','access-control-expose-headers':'X-JWOO-Analysis-Cache'};
@@ -24,7 +22,7 @@ export async function verifyRealAnalysisBrowser({host,key,origin}){
    if(p==='/render'||p==='/analyze')calls.push({p,status:reply.status,cache:reply.headers.get('X-JWOO-Analysis-Cache')});
    return route.fulfill({status:reply.status,headers:{...cors,'content-type':reply.headers.get('content-type')||'application/json',...(reply.headers.has('X-JWOO-Analysis-Cache')?{'X-JWOO-Analysis-Cache':reply.headers.get('X-JWOO-Analysis-Cache')}:{})},body:Buffer.from(await reply.arrayBuffer())});
   });
-  await page.goto(site,{waitUntil:'domcontentloaded'});
+  await bootNativeBrowser(page,site);
   await page.locator('#file-input').setInputFiles({name:'fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:fixture});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
   await page.locator('.jwoo-vocal-launch').click();const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]');
@@ -48,5 +46,5 @@ export async function verifyRealAnalysisBrowser({host,key,origin}){
   }
   assert.equal(calls.filter(c=>c.p==='/render').length,2);assert.equal(calls.filter(c=>c.p==='/analyze'&&c.cache==='hit').length,2);assert.deepEqual(errors,[]);
   console.log('PASS_JWOO54_REAL_BROWSER actualNativeRender=true actualWorldAnalysis=true nativeTransportRelay=true male=true female=true waveform=true scoreMapping=true cache=true invalidation=true');
- }finally{await browser?.close();server.kill('SIGTERM');}
+ }finally{try{await browser?.close();}finally{await close();}}
 }

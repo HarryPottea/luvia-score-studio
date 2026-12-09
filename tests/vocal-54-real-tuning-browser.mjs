@@ -1,7 +1,6 @@
 // Real native render/tuning through isolated CI-only browser request relay.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {startNativeBrowserPreview,bootNativeBrowser} from './native-browser-preview.mjs';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -9,11 +8,9 @@ import {mapAnalysisToScore,midiFromHz} from '../src/vocal-analysis.js';
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const fixture='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Vocal</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="120"/></direction><note><rest/><duration>4</duration><type>quarter</type></note><note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><type>half</type><lyric number="1"><text>나</text></lyric></note><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric number="1"><text>빛</text></lyric></note></measure><measure number="2"><note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><type>half</type><lyric number="1"><text>이</text></lyric></note><note><rest/><duration>8</duration><type>half</type></note></measure></part></score-partwise>';
 export async function verifyRealTuningBrowser({host,key,origin}){
- const site='http://127.0.0.1:4173',local='http://127.0.0.1:19470';
- const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4173','--strictPort'],{stdio:'ignore'});
+ const local='http://127.0.0.1:19470',{site,close}=await startNativeBrowserPreview();
  let browser;
  try{
-  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(site)).ok){ready=true;break;}}catch{}await sleep(250);}assert.ok(ready);
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true}),errors=[],calls=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -32,7 +29,7 @@ export async function verifyRealTuningBrowser({host,key,origin}){
    if(p==='/tune'){const n=body.readUInt32LE(0);calls.push({p,status:reply.status,meta:JSON.parse(body.subarray(4,4+n).toString()),input:digest(body.subarray(4+n)),sha:digest(bytes)});}
    return route.fulfill({status:reply.status,headers:{...cors,'content-type':reply.headers.get('content-type')||'application/json',...(reply.headers.has('X-JWOO-Analysis-Cache')?{'X-JWOO-Analysis-Cache':reply.headers.get('X-JWOO-Analysis-Cache')}:{})},body:bytes});
   });
-  await page.goto(site,{waitUntil:'domcontentloaded'});
+  await bootNativeBrowser(page,site);
   await page.locator('#file-input').setInputFiles({name:'tune-fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:Buffer.from(fixture)});
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
   await page.locator('.jwoo-vocal-launch').click();const d=page.locator('.jwoo-vocal-dialog'),panel=d.locator('[data-analysis-panel]'),t=d.locator('[data-tuning-panel]'),canvas=panel.locator('[data-analysis-canvas]');
@@ -88,5 +85,5 @@ export async function verifyRealTuningBrowser({host,key,origin}){
   }
   assert.equal(calls.filter(c=>c.p==='/render').length,2);assert.ok(calls.filter(c=>c.p==='/tune').every(c=>c.status===200&&c.meta.sourceSha256===c.input));assert.deepEqual(errors,[]);
   console.log('PASS_JWOO54_TUNING_BROWSER actualNative=true male=true female=true mouseDrag=true multiselect=true pen=true parameters=true undoRedo=true download=true staleBlocked=true renderCount=2 tuningCount='+calls.filter(c=>c.p==='/tune').length);
- }finally{await browser?.close();server.kill('SIGTERM');}
+ }finally{try{await browser?.close();}finally{await close();}}
 }

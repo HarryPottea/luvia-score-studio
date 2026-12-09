@@ -33,4 +33,4 @@ const rms=(p,a,b)=>Math.sqrt(Array.from({length:b-a},(_,i)=>p.sample(a+i)**2).re
 assert.ok(rms(out,Math.round(1.65*rate),Math.round(1.75*rate))>.04);
 assert.equal(rms(input,Math.round(1.65*rate),Math.round(1.75*rate)),0);
 await assert.rejects(request([{...stretched[0],at:2*rate},stretched[1]]),/겹칩니다/);
-console.log('PASS_PRO_TIMING_NATIVE_LINUX_GENERATED_WAV '+JSON.stringify({frames,sourceSha256,editedSha256:hash(result.wav),splitMergeNeutral:true,stretchCache:true,untouchedSamplesExact:true,voiceModel:false}));
+console.log('PASS_PRO_TIMING_NATIVE_GENERATED_WAV '+JSON.stringify({platform:process.platform,arch:process.arch,frames,sourceSha256,editedSha256:hash(result.wav),splitMergeNeutral:true,stretchCache:true,untouchedSamplesExact:true,voiceModel:false}));
