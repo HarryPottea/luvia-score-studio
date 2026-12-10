@@ -97,15 +97,15 @@ jobs:
         env:
           CANDIDATE_PUBLIC_KEY: |
             -----BEGIN PUBLIC KEY-----
-            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApU0a0kd0wPZqoTQjnrwb
-            nl0NpDOukH3ghnOG8xkgyrE/swloVZrrsbxkC5ipwEXdmrUpqARyWtoprpVQJCUn
-            91jofkZndxAlPrWK/Yxwa0OA23Zcgmifmc5QjK5UNmDFG3e4FkmQY+dV+3DussOi
-            F1SQI9zqssvN77Mxq6Upx1CHoFRdkzHCfv8ZzI9BN59JOs/mCCa71r+/E4Is7GXR
-            VTiu91jEkdhOCor/gai8s06IMKdKeRDxVX5y3EKhMfkg3atKxI3N+6cIKLi4a1q2
-            D0qAZBmd3Kz7B6zD0JTkYlE3Z5k6bba2Ypxr+S7122BfwzpWe6AUG//46Pj8ZcpK
-            NFebkmtG4tStbIgAkxzGianyVOLnAzGLfxwZxo4rq3VnDTQ9iALDWlA04FYOCsob
-            c+STTh6SenPd+9cC3Ffzv24CfWWaQdA0bqT+zV8z+xlY560MzQeR1yYAA5eTVP8G
-            MbjWc1u1kD8anR7xQXvO7bSHfjwgTqNM4EEWPDb4JCNpAgMBAAE=
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyOOLRgI/a3EDKQPV6tHC
+            /6ftw+EhsaOghjbxli4CFutISUKswwmV63jiJ4z5UN/7iQBRRT9peXe7JIWws7rM
+            MyJSJo8fLllHHHdadcHbXRGIaaozB29u/hCiw2P6G6ZTUfGJLieG6kFCh12G+0bd
+            p9x2Zx4lsxodjdBqlvCU6BysnXru9vVLLpVn/lTh/UWKL3NVTCLxd9qcFpiYxhGN
+            vbXi2Pj7OQsZbS+Pa0gg5ICk4s+jnNLt7i6hRBmDOcfwFAHNbHHY4EpBQ1fr8OUG
+            ME30aVC1HbZ3q67m105gBmScwU23e5ybO+aNa6vHQJEmwt7JaHAzK+6uM3DmR28/
+            MW2T2pksTwFsK5qOFE3wKWyV0hX9Nt7OcWDZ2fGL7UPDyaAW/XjjpYRDMOoZcfz5
+            UOiwIyU8ELJxMS/g1i2C5NWethn2XrL6fCRMTsxP2uTVIQo/Nd6ADtQaJptnKqWA
+            58BK33w5dKojc70TCQ6izqDU28rxP9MQJ1QccpUDCwu7AgMBAAE=
             -----END PUBLIC KEY-----
         run: |
           node --input-type=commonjs <<'NODE'
