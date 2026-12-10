@@ -67,3 +67,16 @@ test('pen is additive on pro Desktop and retains legacy browser reset semantics'
  assert.deepEqual([legacy.center,legacy.drift,legacy.modulation,legacy.gain,legacy.transition],[0,100,100,-6,30]);
  assert.deepEqual(desktop.curve,curve);assert.deepEqual(legacy.curve,curve);
 });
+
+test('drift alone flattens a sloping held pitch but does not fake an effect on flat input',()=>{
+ const contour=(i,slope)=>261.625565*2**((i-100)*slope/1200);
+ for(const slope of [0,1.2]){
+  const fixture={...obs,frames:obs.frames.map((r,i)=>i>=50&&i<150?[contour(i,slope),...r.slice(1)]:r)};
+  const value=v=>buildControls(fixture,plan,[{index:0,edit:{drift:v}}]).controls;
+  const a=value(0),b=value(200);
+  assert.ok(Math.abs(a[70*5]-29.5*slope)<.00001);
+  assert.ok(Math.abs(a[130*5]+30.5*slope)<.00001);
+  assert.ok(Math.abs(b[130*5]-30.5*slope)<.00001);
+  assert.ok(Math.abs(a[99*5]+a[100*5])<.00001);
+ }
+});

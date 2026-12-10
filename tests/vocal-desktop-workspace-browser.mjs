@@ -19,7 +19,7 @@ try{
  page.on('pageerror',e=>errors.push(String(e)));
  const voices=[{id:'fixture',label:'Synthetic only',gender:'여성',credit:'Fixture only',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']}];
  const cors={'access-control-allow-origin':site,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
- let wav,plan,tunedWav=null,timedWav=null,requestTune=[],requestTiming=[],analysisHz=329.62756;
+ let wav,plan,tunedWav=null,timedWav=null,requestTune=[],requestTiming=[],analysisHz=329.62756,holdTuneObservation=null;
  await page.route(local+'/**',async route=>{
   const req=route.request(),p=new URL(req.url()).pathname;
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
@@ -36,6 +36,7 @@ try{
   if(p==='/timing'){requests.push(p);const body=req.postDataBuffer(),size=body.readUInt32LE(0),meta=JSON.parse(body.subarray(4,4+size).toString()),base=tunedWav||wav;assert.deepEqual(body.subarray(4+size),base);assert.equal(meta.sourceSha256,createHash('sha256').update(base).digest('hex'));requestTiming.push(meta);const rate=16000,frames=(wav.length-44)/2;timedWav=meta.segments.some(s=>s.at!==s.start||s.length!==s.end-s.start)?Buffer.from(encodePcm16({rate,channels:1,frames,sample:i=>.08*Math.sin(2*Math.PI*analysisHz*i/rate)})):Buffer.from(base);return route.fulfill({status:200,contentType:'audio/wav',body:timedWav,headers:cors});}
   if(p==='/analyze'){
    requests.push(p);const bytes=req.postDataBuffer();assert.deepEqual(bytes,timedWav||tunedWav||wav);
+   if(holdTuneObservation&&tunedWav&&!timedWav){const hold=holdTuneObservation;holdTuneObservation=null;await hold;}
    const rate=16000,samples=(bytes.length-44)/2;
    return route.fulfill({json:{version:ANALYSIS_VERSION,sourceSha256:createHash('sha256').update(bytes).digest('hex'),rate,samples,hopMs:10,frames:Array.from({length:Math.ceil(samples/(rate/100))},()=>[analysisHz,-.15,.15,.10])},headers:cors});
   }
@@ -101,6 +102,9 @@ try{
  await page.mouse.move(cx,cy);await page.keyboard.down('Alt');await page.mouse.wheel(0,-400);await page.keyboard.up('Alt');
  await page.waitForFunction(h=>Number(document.querySelector('[data-analysis-canvas]').dataset.blockHeight)>=h*2,h0);
  assert.equal(Number(await panel.getAttribute('data-studio-position')),p0);
+ for(const axis of ['time','pitch'])await panel.locator('[data-desktop-zoom="'+axis+'"]').evaluate(e=>{e.value=e.max;e.dispatchEvent(new Event('input',{bubbles:true}));});
+ const tight=await cv.evaluate(c=>({t:Number(c.dataset.viewSpan),p:Number(c.dataset.pitchMax)-Number(c.dataset.pitchMin)}));
+ assert.ok(tight.t<=.09&&tight.t<span0/8&&tight.p<=1.01,JSON.stringify(tight));
  await panel.locator('[data-desktop-view-fit]').click();
  assert.ok(Math.abs(Number(await cv.getAttribute('data-view-span'))-span0)<1e-7);
  assert.ok(Math.abs(Number(await cv.getAttribute('data-block-height'))-h0)<1e-7);
@@ -242,7 +246,19 @@ try{
   const start=await np(.75,41),end=await np(.75,to),n=requestTune.length;
   await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:8});
   assert.equal(requestTune.length,n);
-  await page.mouse.up();await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]').dataset.tuningState==='ready');
+  const tunePanel=d.locator('[data-tuning-panel]');
+  assert.equal(await tunePanel.getAttribute('data-expression-preview-cents'),'0.00','flat contour should show negligible impact while dragging');
+  let finishObservation;
+  if(tool==='drift')holdTuneObservation=new Promise(resolve=>{finishObservation=resolve;});
+  await page.mouse.up();
+  if(finishObservation){
+   await page.waitForFunction(()=>document.querySelector('[data-tuning-audio]').dataset.version==='tuned'&&document.querySelector('[data-tuning-status]').textContent.includes('실제 피치곡선 확인 중'));
+   assert.equal(await tunePanel.getAttribute('data-tuning-state'),'processing');
+   assert.equal(await tunePanel.locator('[data-tuning-action=save]').isEnabled(),false);
+   finishObservation();
+  }
+  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]').dataset.tuningState==='ready');
+  assert.equal(await tunePanel.getAttribute('data-expression-preview-cents'),null);
   assert.equal(requestTune.length,n+1);
   const edit=requestTune.at(-1).edits.find(e=>e.index===1)?.edit;assert.ok(edit);
   assert.equal(edit[tool],value);assert.equal(edit.center,100);

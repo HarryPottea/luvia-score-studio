@@ -1,0 +1,480 @@
+name: J-WOO V3 Windows feedback validation
+on:
+  push:
+    branches: [fix/jwoo-windows-drift-zoom-latency]
+    paths:
+      - '.github/workflows/jwoo-v3-physical-feedback.yml'
+      - 'src/**'
+      - 'desktop/**'
+      - 'tests/**'
+      - 'vocal-engine/**'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-v3-physical-feedback-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  male-source-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - run: python3 vocal-engine/audit-tiger-release.py
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: node --test tests/install-manager.test.mjs
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build
+      - run: node tests/file-save-browser.mjs
+      - run: node tests/voice-library-browser.mjs
+      - run: node tests/vocal-browser.mjs
+      - run: node tests/vocal-53-final-browser.mjs
+      - run: node tests/vocal-desktop-workspace-browser.mjs
+        env:
+          JWOO_UX_SCREENSHOTS: ux-fixture-screenshots
+      - name: Verify synthetic UI evidence
+        run: node -e "const fs=require('node:fs'); for(const n of ['01-input-1366.png','02-actual-1366.png','03-actual-1920.png','04-added-note-1366.png','05-input-1920.png','06-compact-390.png']){if(fs.statSync('ux-fixture-screenshots/'+n).size<1000)throw Error('Missing screenshot '+n)}"
+      - name: Check web output without distribution
+        run: node -e "const fs=require('node:fs');if(!fs.statSync('dist/index.html').isFile())throw Error('Missing web build')"
+  native-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - name: Compile pinned WORLD and Signalsmith native engine
+        shell: bash
+        run: |
+          cmake -S vocal-engine/analysis -B build-world54 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world54 --target jwoo_world_analysis --config Release --parallel 2
+          python3 -c "import pathlib,os; p=pathlib.Path('build-world54'); name='jwoo_world_analysis.exe' if os.name=='nt' else 'jwoo_world_analysis'; exe=list(p.rglob(name)); assert len(exe)==1,exe; lic=p/'_deps/world-src/LICENSE.txt'; assert lic.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_ANALYZER='+str(exe[0].resolve())+'\nJWOO_WORLD_LICENSE='+str(lic.resolve())+'\n'); f.close(); deps=p/'_deps'; stretch=deps/'signalsmith-stretch-src'/'LICENSE.txt'; linear=deps/'signalsmith-linear-src'/'LICENSE.txt'; assert stretch.is_file() and linear.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_STRETCH_LICENSE='+str(stretch.resolve())+'\nJWOO_LINEAR_LICENSE='+str(linear.resolve())+'\n'); f.close()"
+      - run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE1_PRIVATE_MAC: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE5_DIRECTING: '1'
+          JWOO_STAGE6_WORKFLOW: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_STAGE53_FINAL: '1'
+          JWOO_STAGE54_ANALYSIS: '1'
+          JWOO_STAGE54_TUNING: '1'
+          JWOO_STAGE54_TIMING: '1'
+      - name: Check legacy installer and checksum without distribution
+        shell: bash
+        run: |
+          python3 -c "from pathlib import Path; import hashlib; p=Path('artifacts/vocal-mac'); a=list(p.glob('J-WOO-5.4-Setup-*-candidate.dmg')); assert len(a)==1,a; f=a[0]; h=Path(str(f)+'.sha256'); assert h.is_file(); assert hashlib.file_digest(f.open('rb'),'sha256').hexdigest() in h.read_text(encoding='utf-8-sig').lower(); print('LEGACY_INSTALLER_HASH_VERIFIED',f.name)"
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - name: Install pinned NSIS
+        shell: pwsh
+        run: |
+          # Official portable compiler: pinned SHA-256, no Chocolatey feed or installer.
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'jwoo-nsis-3.13'
+          $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+          $sha = 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+          $ok = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            & curl.exe --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 120 --output $zip $url
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $zip)) {
+              if ((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant() -ne $sha) { throw 'NSIS archive SHA-256 mismatch' }
+              $ok = $true; break
+            }
+            if ($attempt -lt 3) { Start-Sleep -Seconds (15 * $attempt) }
+          }
+          if (!$ok) { throw 'Official NSIS download unavailable' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          # NSIS distributions can contain both the root compiler launcher
+          # and Bin/makensis.exe. Select the distribution root explicitly.
+          $rootCandidates = @($dest, (Join-Path $dest 'nsis-3.13'))
+          $roots = @($rootCandidates | Where-Object { (Test-Path (Join-Path $_ 'makensis.exe') -PathType Leaf) -and (Test-Path (Join-Path $_ 'Include') -PathType Container) })
+          if ($roots.Count -ne 1) {
+            Get-ChildItem -LiteralPath $dest -Recurse -File -Filter makensis.exe | ForEach-Object { Write-Output ('Compiler archive path: ' + $_.FullName.Substring($dest.Length)) }
+            throw 'NSIS distribution root mismatch'
+          }
+          $exe = Join-Path $roots[0] 'makensis.exe'
+          $version = (& $exe /VERSION | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notin @('v3.13','3.13','v3.13.0','3.13.0')) { throw "Unexpected NSIS version: $version" }
+          $roots[0] | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $roots[0] | ForEach-Object { "NSISDIR=$_" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
+      - name: Install real browser acceptance dependency
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.0
+          npx playwright install chromium
+      - name: Compile pinned WORLD and Signalsmith native engine
+        shell: bash
+        run: |
+          cmake -S vocal-engine/analysis -B build-world54 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world54 --target jwoo_world_analysis --config Release --parallel 2
+          python3 -c "import pathlib,os; p=pathlib.Path('build-world54'); name='jwoo_world_analysis.exe' if os.name=='nt' else 'jwoo_world_analysis'; exe=list(p.rglob(name)); assert len(exe)==1,exe; lic=p/'_deps/world-src/LICENSE.txt'; assert lic.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_ANALYZER='+str(exe[0].resolve())+'\nJWOO_WORLD_LICENSE='+str(lic.resolve())+'\n'); f.close(); deps=p/'_deps'; stretch=deps/'signalsmith-stretch-src'/'LICENSE.txt'; linear=deps/'signalsmith-linear-src'/'LICENSE.txt'; assert stretch.is_file() and linear.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_STRETCH_LICENSE='+str(stretch.resolve())+'\nJWOO_LINEAR_LICENSE='+str(linear.resolve())+'\n'); f.close()"
+      - run: ./vocal-engine/windows/build-preview.ps1
+        shell: pwsh
+        env:
+          JWOO_STAGE1_REAL_INSTALL: '1'
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE3_PACKAGE_TEST: '1'
+          JWOO_STAGE3_VOICE_LIFECYCLE: '1'
+          JWOO_STAGE5_DIRECTING: '1'
+          JWOO_STAGE6_WORKFLOW: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_STAGE53_FINAL: '1'
+          JWOO_STAGE54_ANALYSIS: '1'
+          JWOO_STAGE54_TUNING: '1'
+          JWOO_STAGE54_TIMING: '1'
+          JWOO_STAGE54_BROWSER: '1'
+          JWOO_STAGE54_TUNING_BROWSER: '1'
+          JWOO_STAGE54_TIMING_BROWSER: '1'
+          JWOO_STAGE54_WORKSPACE: '1'
+          JWOO_STAGE54_SESSION: '1'
+      - name: Check legacy installer and checksum without distribution
+        shell: bash
+        run: |
+          python3 -c "from pathlib import Path; import hashlib; p=Path('artifacts/vocal-windows'); a=list(p.glob('J-WOO-5.4-Setup-win-x64-candidate.exe')); assert len(a)==1,a; f=a[0]; h=Path(str(f)+'.sha256'); assert h.is_file(); assert hashlib.file_digest(f.open('rb'),'sha256').hexdigest() in h.read_text(encoding='utf-8-sig').lower(); print('LEGACY_INSTALLER_HASH_VERIFIED',f.name)"
+  desktop-transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node --check src/vocal-desktop-transport.js
+      - run: node --check src/vocal-analysis-panel.js
+      - run: node --check src/vocal-timing-panel.js
+      - run: node --check desktop/main.cjs
+      - run: node --check desktop/preload.cjs
+      - run: node --check desktop/policy.cjs
+      - run: node --test tests/vocal-desktop-transport.test.mjs tests/vocal-desktop-policy.test.mjs tests/vocal-korean-pronunciation.test.mjs tests/vocal-desktop-archive.test.mjs tests/vocal-session.test.mjs
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/vocal-desktop-workspace-browser.mjs
+  desktop-electron-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npm install --prefix desktop --package-lock=false
+      - name: Install pinned Electron binary explicitly
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npx --no install-electron
+          if ($LASTEXITCODE -ne 0) { throw 'Electron binary installation failed' }
+          node -e "const fs=require('node:fs');const p=require('electron');if(typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing Electron binary');console.log('ELECTRON_BINARY_READY '+require('electron/package.json').version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Electron binary preflight failed' }
+      - run: node tests/vocal-desktop-electron.mjs
+        env:
+          DEBUG: pw:browser
+      - run: node tests/vocal-desktop-electron.mjs --packaged-synthetic
+        env:
+          DEBUG: pw:browser
+      - name: Identify dependency audit findings
+        if: always()
+        shell: pwsh
+        run: |
+          npm audit --json | Set-Content -Encoding utf8 audit-root.json
+          node -e "const fs=require('fs');const x=JSON.parse(fs.readFileSync('audit-root.json','utf8').replace(/^\uFEFF/,''));console.log(JSON.stringify({vulnerabilities:x.vulnerabilities,metadata:x.metadata?.vulnerabilities}));"
+  desktop-electron-macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npm install --prefix desktop --package-lock=false
+      - name: Install pinned Electron binary explicitly
+        working-directory: desktop
+        run: |
+          npx --no install-electron
+          node -e "const fs=require('node:fs');const p=require('electron');if(typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing Electron binary');console.log('ELECTRON_BINARY_READY '+require('electron/package.json').version)"
+      - run: node tests/vocal-desktop-electron.mjs
+        env:
+          DEBUG: pw:browser
+      - run: node tests/vocal-desktop-electron.mjs --packaged-synthetic
+        env:
+          DEBUG: pw:browser
+  desktop-real-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable candidate checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "JWOO_STAGE8_COMMIT=$GITHUB_SHA"
+      - name: Verify exact candidate commit
+        shell: bash
+        run: |
+          actual=$(git rev-parse HEAD)
+          test "$actual" = "$GITHUB_SHA"
+          echo "JWOO_NATIVE_CANDIDATE_COMMIT=$actual"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npm install --prefix desktop --package-lock=false
+      - name: Install pinned Electron binary explicitly
+        working-directory: desktop
+        shell: bash
+        run: |
+          npx --no install-electron
+          node -e "const fs=require('node:fs');const p=require('electron');if(typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing Electron binary');console.log('ELECTRON_BINARY_READY '+require('electron/package.json').version)"
+      - name: Compile pinned WORLD and Signalsmith native engine
+        shell: bash
+        run: |
+          cmake -S vocal-engine/analysis -B build-world54 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world54 --target jwoo_world_analysis --config Release --parallel 2
+          python3 -c "import pathlib,os; p=pathlib.Path('build-world54'); name='jwoo_world_analysis.exe' if os.name=='nt' else 'jwoo_world_analysis'; exe=list(p.rglob(name)); assert len(exe)==1,exe; lic=p/'_deps/world-src/LICENSE.txt'; assert lic.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_ANALYZER='+str(exe[0].resolve())+'\nJWOO_WORLD_LICENSE='+str(lic.resolve())+'\n'); f.close(); deps=p/'_deps'; stretch=deps/'signalsmith-stretch-src'/'LICENSE.txt'; linear=deps/'signalsmith-linear-src'/'LICENSE.txt'; assert stretch.is_file() and linear.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_STRETCH_LICENSE='+str(stretch.resolve())+'\nJWOO_LINEAR_LICENSE='+str(linear.resolve())+'\n'); f.close()"
+      - name: Verify native pitch and timing with deterministic PCM
+        shell: bash
+        run: |
+          node vocal-engine/verify-pro-pitch-native.mjs "$JWOO_ANALYZER"
+          node vocal-engine/verify-pro-timing-native.mjs "$JWOO_ANALYZER"
+      - name: Build and verify real packaged Windows engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./vocal-engine/windows/build-preview.ps1
+        env:
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_DESKTOP_NATIVE_CANDIDATE: '1'
+          JWOO_DESKTOP_NATIVE_PRONUNCIATION: '1'
+          DEBUG: pw:browser
+      - name: Build and verify real packaged macOS engine
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash vocal-engine/macos/build-preview.sh
+        env:
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_DESKTOP_NATIVE_CANDIDATE: '1'
+          JWOO_DESKTOP_NATIVE_PRONUNCIATION: '1'
+          DEBUG: pw:browser
+      # No bundled model, user data, or plaintext application artifact.
+      # Acoustic intelligibility remains human-reviewed.
+      - name: Validate candidate scope and archive for physical acceptance
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir private-stage
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            pkg="artifacts/vocal-mac/J-WOO Studio osx-arm64 candidate.app"
+            [[ -d "$pkg" ]]
+            codesign --verify --deep --strict "$pkg"
+          else
+            pkg="artifacts/vocal-windows/J-WOO Studio win-x64 candidate"
+            [[ -f "$pkg/J-WOO Studio.exe" ]]
+          fi
+          python3 - "$pkg" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          for p in root.rglob('*'):
+              rel=p.relative_to(root)
+              if p.name.lower() in {'bridge.key','voicebank','voicebanks','singers','engineupdates'} or p.suffix.lower() in {'.onnx','.pth','.ckpt','.safetensors','.wav','.jwoo'}:
+                  raise SystemExit('Blocked unapproved packaged asset: '+str(rel))
+          print('NO_PACKAGED_USER_PROFILE_OR_VOICE_ASSETS')
+          PY
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            ditto -c -k --sequesterRsrc --keepParent "$pkg" private-stage/J-WOO-Studio-macos-arm64-candidate.zip
+            unzip -tq private-stage/J-WOO-Studio-macos-arm64-candidate.zip
+          else
+            python3 - "$pkg" <<'PY'
+          import pathlib,sys,zipfile
+          root=pathlib.Path(sys.argv[1])
+          dest=pathlib.Path('private-stage/J-WOO-Studio-windows-x64-candidate.zip')
+          with zipfile.ZipFile(dest,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as z:
+              for p in root.rglob('*'):
+                  if p.is_file(): z.write(p,p.relative_to(root.parent))
+          with zipfile.ZipFile(dest) as z:
+              if z.testzip() is not None: raise SystemExit('ZIP CRC failed')
+          PY
+          fi
+      - name: Encrypt package for recipient only
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CANDIDATE_PUBLIC_KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyOOLRgI/a3EDKQPV6tHC
+            /6ftw+EhsaOghjbxli4CFutISUKswwmV63jiJ4z5UN/7iQBRRT9peXe7JIWws7rM
+            MyJSJo8fLllHHHdadcHbXRGIaaozB29u/hCiw2P6G6ZTUfGJLieG6kFCh12G+0bd
+            p9x2Zx4lsxodjdBqlvCU6BysnXru9vVLLpVn/lTh/UWKL3NVTCLxd9qcFpiYxhGN
+            vbXi2Pj7OQsZbS+Pa0gg5ICk4s+jnNLt7i6hRBmDOcfwFAHNbHHY4EpBQ1fr8OUG
+            ME30aVC1HbZ3q67m105gBmScwU23e5ybO+aNa6vHQJEmwt7JaHAzK+6uM3DmR28/
+            MW2T2pksTwFsK5qOFE3wKWyV0hX9Nt7OcWDZ2fGL7UPDyaAW/XjjpYRDMOoZcfz5
+            UOiwIyU8ELJxMS/g1i2C5NWethn2XrL6fCRMTsxP2uTVIQo/Nd6ADtQaJptnKqWA
+            58BK33w5dKojc70TCQ6izqDU28rxP9MQJ1QccpUDCwu7AgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),c=require('node:crypto');
+          const {pipeline}=require('node:stream/promises');
+          (async()=>{
+          const platform=process.platform==='darwin'?'macos-arm64':'windows-x64';
+          if(!((process.platform==='darwin'&&process.arch==='arm64')||(process.platform==='win32'&&process.arch==='x64')))throw Error('Unexpected platform');
+          const name='J-WOO-Studio-'+platform+'-candidate.zip',input=path.resolve('private-stage',name);
+          const stat=await fsp.stat(input);if(!stat.isFile()||stat.size<1||stat.size>8*1024**3-16384)throw Error('Invalid package size');
+          const hash=c.createHash('sha256');for await(const chunk of fs.createReadStream(input))hash.update(chunk);
+          const sha256=hash.digest('hex'),key=c.randomBytes(32),iv=c.randomBytes(12);
+          const wrapped=c.publicEncrypt({key:process.env.CANDIDATE_PUBLIC_KEY,padding:c.constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},key);
+          const h=Buffer.from(JSON.stringify({source:process.env.GITHUB_SHA,platform,name,bytes:stat.size,sha256,iv:iv.toString('base64'),wrapped:wrapped.toString('base64')}));
+          const prefix=Buffer.alloc(12);prefix.write('JWOOPKG1');prefix.writeUInt32BE(h.length,8);
+          const out=path.resolve('encrypted-candidate',name+'.jwooenc');await fsp.mkdir(path.dirname(out),{recursive:true});
+          await fsp.writeFile(out,Buffer.concat([prefix,h]),{flag:'wx',mode:0o600});
+          const cipher=c.createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(h);
+          await pipeline(fs.createReadStream(input),cipher,fs.createWriteStream(out,{flags:'a'}));
+          await fsp.appendFile(out,cipher.getAuthTag());
+          const check=await fsp.stat(out);if(check.size!==12+h.length+stat.size+16)throw Error('Encryption size mismatch');
+          const eh=c.createHash('sha256');for await(const chunk of fs.createReadStream(out))eh.update(chunk);
+          console.log('PRIVATE_CANDIDATE_ENCRYPTED source='+process.env.GITHUB_SHA+' platform='+platform+' plaintextSHA256='+sha256+' encryptedSHA256='+eh.digest('hex')+' bytes='+check.size);
+          })().catch(e=>{console.error(e.message);process.exitCode=1;});
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: J-WOO-V3-physical-feedback-private-windows-x64
+          path: encrypted-candidate/*.jwooenc
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0

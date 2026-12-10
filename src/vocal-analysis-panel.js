@@ -5,7 +5,7 @@ import {validateAnalysis,mapAnalysisToScore,midiFromHz,scoreTimeMap} from './voc
 import {sha256} from './vocal-project.js';
 import {mountTuningControls} from './vocal-tuning-panel.js';
 import {mountTimingPanel} from './vocal-timing-panel.js';
-import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun,mapEditorRegions} from './vocal-studio-view.js';
+import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,minimumEditorTimeSpan,minimumEditorPitchSpan,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun,mapEditorRegions} from './vocal-studio-view.js';
 import {noteAuditionWindow,studioNoteHit} from './vocal-desktop-transport.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
@@ -24,7 +24,7 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  // Desktop only: the same analysis canvas is navigated continuously; legacy presets stay available.
  const navigation=make('div');navigation.className='vw-desktop-navigation';
  const axis=(label,id,max)=>{const l=make('label',label+' '),r=make('input');r.type='range';r.min='0';r.max=String(max);r.step='.01';r.value='0';r.dataset.desktopZoom=id;r.setAttribute('aria-label',label+' 확대');l.append(r);navigation.append(l);return r;};
- const zx=axis('시간축','time',3),zy=axis('음정축','pitch',2);
+ const zx=axis('시간축','time',1),zy=axis('음정축','pitch',1);
  const fit=make('button','전체 맞춤');fit.type='button';fit.dataset.desktopViewFit='';navigation.append(fit);
  const fitSelection=make('button','선택 맞춤');fitSelection.type='button';fitSelection.dataset.desktopFitSelection='';navigation.append(fitSelection);
  const overview=make('canvas');overview.dataset.desktopOverview='';overview.tabIndex=0;overview.setAttribute('aria-label','전체 곡 탐색 · 드래그 또는 방향키로 이동');navigation.append(overview);
@@ -111,10 +111,10 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  function seekTo(sec){const resume=timing?.playing();tuning?.pause();timing?.pause();setCursor(sec);if(resume)startPlayback(variant);}
  seek.oninput=()=>seekTo(Number(seek.value));
  function chooseSpan(span){const v=String(span);let o=Array.from(zoom.options).find(n=>n.value===v);if(!o){o=new Option(Number(span).toFixed(2)+'초',v);o.dataset.continuous='true';zoom.add(o);}zoom.value=v;for(const n of Array.from(zoom.options))if(n.dataset.continuous==='true'&&n!==o)n.remove();}
- function shareView(){updatePan();if(desktopMode()&&viewMap()){zx.value=String(Math.log2(viewMap().duration/range().span));zy.value=String(Math.log2((baseMaxMidi-baseMinMidi)/(maxMidi-minMidi)));}timing?.view(zoom.value,Number(pan.value));paint();}
+ function shareView(){updatePan();if(desktopMode()&&viewMap()){const d=viewMap().duration,p=baseMaxMidi-baseMinMidi;zx.max=String(Math.log2(d/minimumEditorTimeSpan(d)));zy.max=String(Math.log2(p/minimumEditorPitchSpan(p)));zx.value=String(Math.log2(d/range().span));zy.value=String(Math.log2(p/(maxMidi-minMidi)));}timing?.view(zoom.value,Number(pan.value));paint();}
  function changeView(axis,factor,p){if(!desktopMode()||!viewMap()||smart||scrub||planGesture||marquee)return;const span=range().span,pr=maxMidi-minMidi,duration=viewMap().duration;follow.checked=false;
-  if(axis==='time'){const u=clamp((p.x-48)/(p.w-56),0,1),at=Number(pan.value)+u*span,next=clamp(span/factor,Math.min(duration,Math.max(.05,duration/8)),duration);chooseSpan(next>=duration?'0':next);updatePan();pan.value=String(clamp(at-u*next,0,Number(pan.max)));}
-  else{const u=clamp((pitchBottom()-p.y)/pitchHeight(),0,1),at=minMidi+u*pr,next=clamp(pr/factor,(baseMaxMidi-baseMinMidi)/4,baseMaxMidi-baseMinMidi);minMidi=clamp(at-u*next,0,127-next);maxMidi=minMidi+next;}
+  if(axis==='time'){const u=clamp((p.x-48)/(p.w-56),0,1),at=Number(pan.value)+u*span,next=clamp(span/factor,minimumEditorTimeSpan(duration),duration);chooseSpan(next>=duration?'0':next);updatePan();pan.value=String(clamp(at-u*next,0,Number(pan.max)));}
+  else{const u=clamp((pitchBottom()-p.y)/pitchHeight(),0,1),at=minMidi+u*pr,next=clamp(pr/factor,minimumEditorPitchSpan(baseMaxMidi-baseMinMidi),baseMaxMidi-baseMinMidi);minMidi=clamp(at-u*next,0,127-next);maxMidi=minMidi+next;}
   shareView();
  }
  function centerPoint(){return {x:48+(Math.max(280,canvas.clientWidth)-56)/2,y:22+pitchHeight()/2,w:Math.max(280,canvas.clientWidth)};}

@@ -89,3 +89,10 @@ test('group move and edge changes are one validated history revision, never part
  const sized=groupTimingEdit(moved,groupedPlan,rate,frames,[0,1],'right',-800);assert.equal(sized[0].length,b[0].length-800);assert.equal(sized[1].length,b[1].length-800);assert.throws(()=>groupTimingEdit(moved,groupedPlan,rate,frames,[0,1],'move',-64000));assert.throws(()=>groupTimingEdit(b,groupedPlan,rate,frames,[0,1],'move',rate*1.5));assert.throws(()=>groupTimingEdit(b,groupedPlan,rate,frames,[0,1],'right',800));assert.deepEqual(h.value,moved);
  const merged=mergeSegments(b,0);assert.throws(()=>groupTimingEdit(merged,groupedPlan,rate,frames,[0,2],'move',-1600));assert.equal(groupTimingEdit(merged,groupedPlan,rate,frames,[0,1],'move',-1600)[0].at,b[0].at-1600);const split=splitSegment(b,0,b[0].start+4000,rate);const splitMoved=groupTimingEdit(split,groupedPlan,rate,frames,[0,1],'move',-1600);assert.equal(splitMoved[1].at,split[1].at-1600);assert.throws(()=>groupTimingEdit(split,groupedPlan,rate,frames,[0,1],'right',-800));
 });
+
+test('selection zoom resolves one short note even inside a long recording',()=>{
+ const view=fitNoteWindow([{index:0,start:152.4,end:152.6,midi:63.7}],300,48);
+ assert.ok(view.span<.27&&view.span>.25);
+ assert.ok(view.start<=152.4&&view.start+view.span>=152.6);
+ assert.ok(view.minMidi<63.7&&view.maxMidi>63.7&&view.maxMidi-view.minMidi<=2);
+});
