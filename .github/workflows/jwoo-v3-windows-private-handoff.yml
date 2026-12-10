@@ -1,0 +1,140 @@
+name: J-WOO V3 Windows private acceptance package
+on:
+  push:
+    branches: [feature/jwoo-v3-windows-private-handoff-20261210]
+    paths: ['.github/workflows/jwoo-v3-windows-private-handoff.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: 'ed0f0c494e9755eb4a8b9dc85f53a22fecdc83c9'
+jobs:
+  package-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ed0f0c494e9755eb4a8b9dc85f53a22fecdc83c9
+          persist-credentials: false
+      - name: Verify exact candidate commit
+        shell: bash
+        run: |
+          actual=$(git rev-parse HEAD)
+          test "$actual" = "$SOURCE_SHA"
+          echo "JWOO_NATIVE_CANDIDATE_COMMIT=$actual"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.0
+      - run: npm install --prefix desktop --package-lock=false
+      - name: Install pinned Electron binary explicitly
+        working-directory: desktop
+        shell: bash
+        run: |
+          npx --no install-electron
+          node -e "const fs=require('node:fs');const p=require('electron');if(typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing Electron binary');console.log('ELECTRON_BINARY_READY '+require('electron/package.json').version)"
+      - name: Compile pinned WORLD and Signalsmith native engine
+        shell: bash
+        run: |
+          cmake -S vocal-engine/analysis -B build-world54 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world54 --target jwoo_world_analysis --config Release --parallel 2
+          python3 -c "import pathlib,os; p=pathlib.Path('build-world54'); name='jwoo_world_analysis.exe' if os.name=='nt' else 'jwoo_world_analysis'; exe=list(p.rglob(name)); assert len(exe)==1,exe; lic=p/'_deps/world-src/LICENSE.txt'; assert lic.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_ANALYZER='+str(exe[0].resolve())+'\nJWOO_WORLD_LICENSE='+str(lic.resolve())+'\n'); f.close(); deps=p/'_deps'; stretch=deps/'signalsmith-stretch-src'/'LICENSE.txt'; linear=deps/'signalsmith-linear-src'/'LICENSE.txt'; assert stretch.is_file() and linear.is_file(); f=open(os.environ['GITHUB_ENV'],'a',encoding='utf8'); f.write('JWOO_STRETCH_LICENSE='+str(stretch.resolve())+'\nJWOO_LINEAR_LICENSE='+str(linear.resolve())+'\n'); f.close()"
+      - name: Build and verify real packaged Windows engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./vocal-engine/windows/build-preview.ps1
+        env:
+          JWOO_STAGE1_PACKAGE_COMPACT: '1'
+          JWOO_STAGE1_CPU_COMPACT: '1'
+          JWOO_STAGE7_RELEASE: '1'
+          JWOO_DESKTOP_NATIVE_CANDIDATE: '1'
+          JWOO_DESKTOP_NATIVE_PRONUNCIATION: '1'
+          DEBUG: pw:browser
+      - name: Validate candidate scope and archive for physical acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir private-stage
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            pkg="artifacts/vocal-mac/J-WOO Studio osx-arm64 candidate.app"
+            [[ -d "$pkg" ]]
+            codesign --verify --deep --strict "$pkg"
+          else
+            pkg="artifacts/vocal-windows/J-WOO Studio win-x64 candidate"
+            [[ -f "$pkg/J-WOO Studio.exe" ]]
+          fi
+          python3 - "$pkg" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          for p in root.rglob('*'):
+              rel=p.relative_to(root)
+              if p.name.lower() in {'bridge.key','voicebank','voicebanks','singers','engineupdates'} or p.suffix.lower() in {'.onnx','.pth','.ckpt','.safetensors','.wav','.jwoo'}:
+                  raise SystemExit('Blocked unapproved packaged asset: '+str(rel))
+          print('NO_PACKAGED_USER_PROFILE_OR_VOICE_ASSETS')
+          PY
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            ditto -c -k --sequesterRsrc --keepParent "$pkg" private-stage/J-WOO-Studio-macos-arm64-candidate.zip
+            unzip -tq private-stage/J-WOO-Studio-macos-arm64-candidate.zip
+          else
+            python3 - "$pkg" <<'PY'
+          import pathlib,sys,zipfile
+          root=pathlib.Path(sys.argv[1])
+          dest=pathlib.Path('private-stage/J-WOO-Studio-windows-x64-candidate.zip')
+          with zipfile.ZipFile(dest,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as z:
+              for p in root.rglob('*'):
+                  if p.is_file(): z.write(p,p.relative_to(root.parent))
+          with zipfile.ZipFile(dest) as z:
+              if z.testzip() is not None: raise SystemExit('ZIP CRC failed')
+          PY
+          fi
+      - name: Encrypt package for recipient only
+        shell: bash
+        env:
+          CANDIDATE_PUBLIC_KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApU0a0kd0wPZqoTQjnrwb
+            nl0NpDOukH3ghnOG8xkgyrE/swloVZrrsbxkC5ipwEXdmrUpqARyWtoprpVQJCUn
+            91jofkZndxAlPrWK/Yxwa0OA23Zcgmifmc5QjK5UNmDFG3e4FkmQY+dV+3DussOi
+            F1SQI9zqssvN77Mxq6Upx1CHoFRdkzHCfv8ZzI9BN59JOs/mCCa71r+/E4Is7GXR
+            VTiu91jEkdhOCor/gai8s06IMKdKeRDxVX5y3EKhMfkg3atKxI3N+6cIKLi4a1q2
+            D0qAZBmd3Kz7B6zD0JTkYlE3Z5k6bba2Ypxr+S7122BfwzpWe6AUG//46Pj8ZcpK
+            NFebkmtG4tStbIgAkxzGianyVOLnAzGLfxwZxo4rq3VnDTQ9iALDWlA04FYOCsob
+            c+STTh6SenPd+9cC3Ffzv24CfWWaQdA0bqT+zV8z+xlY560MzQeR1yYAA5eTVP8G
+            MbjWc1u1kD8anR7xQXvO7bSHfjwgTqNM4EEWPDb4JCNpAgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),c=require('node:crypto');
+          const {pipeline}=require('node:stream/promises');
+          (async()=>{
+          const platform=process.platform==='darwin'?'macos-arm64':'windows-x64';
+          if(!((process.platform==='darwin'&&process.arch==='arm64')||(process.platform==='win32'&&process.arch==='x64')))throw Error('Unexpected platform');
+          const name='J-WOO-Studio-'+platform+'-candidate.zip',input=path.resolve('private-stage',name);
+          const stat=await fsp.stat(input);if(!stat.isFile()||stat.size<1||stat.size>8*1024**3-16384)throw Error('Invalid package size');
+          const hash=c.createHash('sha256');for await(const chunk of fs.createReadStream(input))hash.update(chunk);
+          const sha256=hash.digest('hex'),key=c.randomBytes(32),iv=c.randomBytes(12);
+          const wrapped=c.publicEncrypt({key:process.env.CANDIDATE_PUBLIC_KEY,padding:c.constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},key);
+          const h=Buffer.from(JSON.stringify({source:process.env.SOURCE_SHA,platform,name,bytes:stat.size,sha256,iv:iv.toString('base64'),wrapped:wrapped.toString('base64')}));
+          const prefix=Buffer.alloc(12);prefix.write('JWOOPKG1');prefix.writeUInt32BE(h.length,8);
+          const out=path.resolve('encrypted-candidate',name+'.jwooenc');await fsp.mkdir(path.dirname(out),{recursive:true});
+          await fsp.writeFile(out,Buffer.concat([prefix,h]),{flag:'wx',mode:0o600});
+          const cipher=c.createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(h);
+          await pipeline(fs.createReadStream(input),cipher,fs.createWriteStream(out,{flags:'a'}));
+          await fsp.appendFile(out,cipher.getAuthTag());
+          const check=await fsp.stat(out);if(check.size!==12+h.length+stat.size+16)throw Error('Encryption size mismatch');
+          const eh=c.createHash('sha256');for await(const chunk of fs.createReadStream(out))eh.update(chunk);
+          console.log('PRIVATE_CANDIDATE_ENCRYPTED source='+process.env.SOURCE_SHA+' platform='+platform+' plaintextSHA256='+sha256+' encryptedSHA256='+eh.digest('hex')+' bytes='+check.size);
+          })().catch(e=>{console.error(e.message);process.exitCode=1;});
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J-WOO-V3-private-windows-x64-ed0f0c4
+          path: encrypted-candidate/*.jwooenc
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
