@@ -228,3 +228,11 @@
 .vw-section[data-audio-focus=true]>:not(.vw-analysis){display:none!important}
 @container (max-width:760px){.vw-studio-layout{grid-template-columns:minmax(0,1fr)}.vw-studio-inspector .vw-tuning-fields{grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}}
 @container (max-width:400px){.vw-studio-inspector{padding:8px}.vw-analysis-tools{gap:6px}.vw-studio-transport{gap:5px}.vw-studio-transport input[type=range]{flex-basis:100%}}
+
+/* Experimental per-note range; no general restyling of the editor. */
+[data-tuning-range]{margin-top:10px;border-top:1px solid #d6d0bd;padding-top:7px;font-size:12px}
+[data-tuning-range] summary{cursor:pointer}
+[data-tuning-range] form{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+[data-tuning-range] label{display:flex;gap:4px;align-items:center}
+[data-tuning-range] input{width:4.5em;font-variant-numeric:tabular-nums}
+[data-tuning-range] p{line-height:1.4}

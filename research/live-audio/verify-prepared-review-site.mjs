@@ -20,7 +20,7 @@ const api='http://127.0.0.1:19470',requests=[],errors=[];
 const cors={'access-control-allow-origin':REVIEW_ORIGIN,'access-control-allow-headers':'authorization,content-type,x-jwoo-source-sha',
  'access-control-allow-methods':'GET,POST,OPTIONS','access-control-expose-headers':'x-jwoo-source-sha'};
 const voice=preparedTestVoice;
-const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000),longFixture=process.env.JWOO_FIXTURE_LONG==='1';
+const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000),longFixture=process.env.JWOO_FIXTURE_LONG==='1',guarded=process.env.JWOO_FIXTURE_RANGE==='1';
 assert.ok([44100,48000].includes(sourceRate));
 let browser,wav;
 try{
@@ -37,7 +37,7 @@ try{
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='start'||m.type==='seek')jumps.push({kind:m.type,frame:m.frame,at:context.currentTime});
-     if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});
+     if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs)),last:m.wet.findLastIndex(v=>v>0)});
      const bytes=m.type==='prepare'?m.prepared.byteLength:0,result=send(m,transfer);
      if(bytes)handoff.push({bytes,detached:m.prepared.byteLength===0});return result;
     };
@@ -95,6 +95,19 @@ try{
  await canvas.focus();await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:10000});
  await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>.35,{},{timeout:5000});
+ let priorTunes=0;
+ if(guarded){
+  await d.locator('[data-desktop-action=pitch]').click();
+  const form=d.locator('[data-tuning-range]');
+  await form.locator('summary').click();
+  await form.locator('[data-tuning-range-edge=to]').fill('65');
+  await form.locator('[data-tuning-range-apply]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-tuning-range] summary')?.textContent.includes('0–65%'));
+  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState==='error');
+  priorTunes=requests.filter(p=>p==='/tune').length;assert.equal(priorTunes,1);
+  await form.locator('summary').click();
+  await d.locator('[data-desktop-action=details]').click();
+ }
  await d.locator('[data-tuning-action=smart]').click();
  // The supplied score starts with one long A3 note. Find its drawn centre by
  // pointer hit-testing around the center line, without preselecting a pitch.
@@ -109,9 +122,13 @@ try{
  assert.equal(await canvas.getAttribute('data-smart-gesture'),'captured');
  await page.mouse.move(x,mid-68);
  await page.waitForFunction(()=>window.pcmTaps[0]?.revision.some(v=>v.peak>=100));
+ if(guarded){
+  const last=await page.evaluate(()=>window.pcmTaps[0].revision.find(v=>v.peak>=100).last);
+  assert.ok(last>70&&last<(longFixture?780:156),last);
+ }
  await page.waitForTimeout(275);
  const before=await page.evaluate(()=>window.pcmTaps[0].revision.length);
- assert.equal(requests.filter(p=>p==='/tune').length,0);
+ assert.equal(requests.filter(p=>p==='/tune').length,priorTunes);
  await page.mouse.up();
  await page.waitForTimeout(120);
  assert.equal(await page.evaluate(()=>window.pcmTaps[0].revision.length),before);
@@ -126,7 +143,7 @@ try{
   return {dry:f(at-.15,at-.05),changed:f(at+.12,at+.23)};
  });
  assert.ok(pcmResult.dry&&pcmResult.changed&&pcmResult.changed>pcmResult.dry*1.07,JSON.stringify(pcmResult));
- assert.equal(requests.filter(p=>p==='/tune').length,1);
+ assert.equal(requests.filter(p=>p==='/tune').length,priorTunes+1);
  // Seek across the first and second notes while the graph is still open.
  // Playhead and measured PCM must jump to the other note without reopening.
  await d.locator('[data-tuning-action=undo]').click();
@@ -151,5 +168,5 @@ try{
  assert.equal(requests.filter(r=>r==='/preview/prepare').length,1);
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,bufferTransferred:handoff[0].bytes,seekInSameGraph:{...jumped,backward},...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,guarded,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,bufferTransferred:handoff[0].bytes,seekInSameGraph:{...jumped,backward},...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
 }finally{await browser?.close();prepared.close();await site.close();}

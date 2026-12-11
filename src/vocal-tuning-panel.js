@@ -34,12 +34,26 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   };
   i.onchange=()=>{expressionPreview=null;if(!canEdit()){repaint();return;}try{commit(replaceEdits(history.value,selection,{[key]:Number(i.value)},mapping.notes.length));}catch(e){status.textContent=e.message;sync();}repaint();};
  }
+ const dspRangePanel=el('details');dspRangePanel.dataset.tuningRange='';dspRangePanel.hidden=true;
+ const dspRangeSummary=el('summary','발음 보호 · 보정 구간'),dspRangeForm=el('form');
+ const rangeEdge=(caption,name)=>{const label=el('label',caption+' '),input=el('input');input.type='number';input.min='0';input.max='100';input.step='1';input.required=true;input.dataset.tuningRangeEdge=name;input.setAttribute('aria-label',caption+'(%)');label.append(input,document.createTextNode('%'));dspRangeForm.append(label);return input;};
+ const rangeFrom=rangeEdge('시작','from'),rangeTo=rangeEdge('끝','to');
+ const rangeApply=el('button','적용');rangeApply.type='submit';rangeApply.dataset.tuningRangeApply='';
+ const rangeReset=el('button','전체 범위');rangeReset.type='button';rangeReset.dataset.tuningRangeReset='';
+ dspRangeForm.append(rangeApply,rangeReset);
+ dspRangePanel.append(dspRangeSummary,dspRangeForm,el('p','선택한 음표의 0–100% 기준입니다. 구간 바깥의 피치와 음색은 원본 그대로 유지합니다. 볼륨은 별도이며, 정확한 자음 경계는 직접 확인해 주세요.'));
+ dspRangeForm.onsubmit=e=>{e.preventDefault();applyDspRange([rangeFrom.valueAsNumber,rangeTo.valueAsNumber]);};
+ rangeReset.onclick=()=>applyDspRange(null);
+ function applyDspRange(dspRange){
+  if(!liveOptions().makePreview||!canEdit()||selection.size!==1||active===null)return;
+  try{commit(replaceEdits(history.value,[active],{dspRange},mapping.notes.length));}catch(e){status.textContent=e.message;sync();}
+ }
  const status=el('p','실제 가창 음표를 선택하고 상하로 움직이세요.');status.dataset.tuningStatus='';status.setAttribute('role','status');
  const liveStatus=el('output');liveStatus.hidden=true;liveStatus.dataset.liveAudioStatus='';liveStatus.setAttribute('role','status');
  const player=el('audio');player.controls=true;player.dataset.tuningAudio='';player.hidden=true;
  const a=btn('A 원본','original',()=>listen(false)),b=btn('B 튜닝','tuned',()=>listen(true)),download=btn('튜닝 WAV 저장','save',()=>{if(validOutput()){const c=output,s=source;void saveTuned(c.bytes,()=>source===s&&output===c&&validOutput());}});
  const help=el('p','상하 드래그: 원본 피치 대비 이동 · Ctrl/⌘/Shift: 다중 선택 · 피치 펜: 선택 음표에 직접 곡선 그리기. 원본 WAV와 악보는 변경하지 않습니다. 가창 조건 변경 시 튜닝이 초기화됩니다.');
- help.className='vw-analysis-legend';panel.append(tools,selectedLabel,fields,status,liveStatus,player,help);host.append(panel);
+ help.className='vw-analysis-legend';panel.append(tools,selectedLabel,fields,dspRangePanel,status,liveStatus,player,help);host.append(panel);
  let source=null,analysis=null,mapping=null,history=null,selection=new Set(),active=null,mode='center',pending=false,revision=0,output=null,url=null,gesture=null,measured=null,target=null,expressionPreview=null,audition=null;
  let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false;
  const liveCompatible=edits=>edits.every(({edit})=>edit.formant===0&&edit.gain===0);
@@ -90,6 +104,11 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function sync(){
   const edit=canEdit(),has=selection.size>0,values=history?.value||[],e=values.find(v=>v.index===active)?.edit||NEUTRAL;
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
+  dspRangePanel.hidden=!liveOptions().makePreview||!has;
+  rangeFrom.disabled=rangeTo.disabled=rangeApply.disabled=rangeReset.disabled=!edit||selection.size!==1;
+  const [from,to]=e.dspRange??[0,100];
+  rangeFrom.value=String(from);rangeTo.value=String(to);
+  dspRangeSummary.textContent='발음 보호 · '+(e.dspRange?from+'–'+to+'%':'전체 범위');
   selectedLabel.textContent=has?selection.size+'개 음표 선택'+(selection.size>1?' · 조절값은 활성 음표 기준':''):'음표를 선택하세요.';
   for(const [tool,button] of toolsByMode){button.disabled=!edit;if(tool==='drift'||tool==='modulation')button.hidden=!professionalDesktop();}
   correct.disabled=neutral.disabled=!edit||!has;all.disabled=!edit||!values.length;
@@ -221,6 +240,14 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   for(const index of selection){const n=mapping.notes[index];if(n?.voicedStart==null)continue;c.strokeStyle='#926833';c.lineWidth=1.2;const baseCenter=edits.get(n.index)?.center||0,center=clamp(baseCenter+(gesture?.mode==='center'&&gesture.indices.includes(index)?gesture.delta:0),-300,300)/100;
    const bh=g.height?(g.bottom-g.top)/(g.maxMidi-g.minMidi)*.82:16;
    for(const a of slices(n.voicedStart,n.voicedEnd)){const left=x(a.x(a.from));c.strokeRect(left,y(baseMidi(n)+center)-bh/2,Math.max(1,x(a.x(a.to))-left),bh);}
+   const range=edits.get(n.index)?.dspRange;
+   if(range){
+    const [from,to]=range.map(v=>n.scoreStart+(n.scoreEnd-n.scoreStart)*v/100),yy=y(baseMidi(n)+center)+bh/2;
+    for(const a of slices(from,to)){
+     const left=x(a.x(a.from)),right=x(a.x(a.to));
+     c.save();c.lineWidth=2;c.strokeStyle='#634d20';c.beginPath();c.moveTo(left,yy-4);c.lineTo(left,yy);c.lineTo(right,yy);c.lineTo(right,yy-4);c.stroke();c.restore();
+    }
+   }
   }
   function line(rows,color,offset){c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
    for(const a of slices(0,rows.length/100))forEachVoicedRun(rows,a.from,a.to,(i,hz,first)=>{

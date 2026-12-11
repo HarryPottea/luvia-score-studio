@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readPcmWav,encodePcm16} from '../src/vocal-workflow.js';
 import {validatePlan} from '../src/vocal-core.js';
-import {TUNING_VERSION,buildControls,normalizeEdits} from '../src/vocal-tuning.js';
+import {TUNING_VERSION,buildControls,normalizeEdits,hasTuningSignal} from '../src/vocal-tuning.js';
 const run=promisify(execFile),hash=b=>createHash('sha256').update(b).digest('hex'),maxMeta=2*1024*1024,maxWav=120*1024*1024;
 export async function readTuneBody(req){
  let n=0;const chunks=[];const declared=req.headers['content-length'];if(declared!==undefined&&(!/^\d+$/.test(declared)||Number(declared)>maxMeta+maxWav+4))throw Error('Tuning request too large');
@@ -19,7 +19,7 @@ export async function tuneWav(executable,analysisService,{meta,bytes}){
  if(!meta||Object.keys(meta).sort().join(',')!=='edits,plan,sourceSha256,version'||meta.version!==TUNING_VERSION||meta.sourceSha256!==hash(bytes))throw Error('Tuning source mismatch');
  const plan=validatePlan(meta.plan),edits=normalizeEdits(meta.edits,plan.notes.length),a=readPcmWav(bytes);
  if(a.format!==1||a.bits!==16||a.channels!==1||a.rate<16000||a.rate>96000||a.rate%100)throw Error('PCM16 mono required');
- if(!edits.length)return bytes; // exact RIFF byte bypass, including metadata
+ if(!edits.some(x=>hasTuningSignal(x.edit)))return bytes; // exact RIFF byte bypass, including metadata
  const observed=JSON.parse((await analysisService.analyze(bytes)).body);
  const {controls,windows}=buildControls(observed,plan,edits);
  if(windows.some(w=>w.end>a.seconds+.011))throw Error('Note beyond source');

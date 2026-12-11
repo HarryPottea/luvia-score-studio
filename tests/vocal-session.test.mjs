@@ -69,3 +69,15 @@ test('optional ordered audio edit journal round trips without promoting impossib
  assert.deepEqual(restored.single.orderedHistory,chron);
  await assert.rejects(validateSessionAudio({project,assets,state:{...s,single:{...s.single,orderedHistory:{past:['pitch','timing'],future:[]}}}},single,rows),/불일치/);
 });
+
+test('a guarded pitch range restores with its correction and validates saved bounds',async()=>{
+ const h=createTuningHistory(1);
+ h.commit([{index:0,edit:{dspRange:[45,80]}}]);
+ h.commit([{index:0,edit:{center:100,dspRange:[45,80]}}]);
+ const s={...state,single:{...state.single,pitch:{...state.single.pitch,history:h.snapshot()}}};
+ const restored=await validateSessionAudio(await unpackSession(await packSession(project,s,assets)),single,rows);
+ assert.deepEqual(restored.single.bytes,source);
+ assert.deepEqual(restored.single.pitch.history,h.snapshot());
+ const corrupt=structuredClone(s);corrupt.single.pitch.history.current[0].edit.dspRange=[90,10];
+ await assert.rejects(validateSessionAudio({project,assets,state:corrupt},single,rows),/범위/);
+});

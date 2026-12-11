@@ -80,3 +80,29 @@ test('drift alone flattens a sloping held pitch but does not fake an effect on f
   assert.ok(Math.abs(a[99*5]+a[100*5])<.00001);
  }
 });
+
+test('manual DSP ranges persist in undo and preserve both boundary frames',()=>{
+ const range=[55,90],edits=replaceEdits([], [0], {dspRange:range}, 2),h=createTuningHistory(2);
+ assert.ok(h.commit(edits));range[0]=5;assert.deepEqual(h.value[0].edit.dspRange,[55,90]);
+ assert.ok(buildControls(obs,plan,h.value).controls.every(x=>x===0));
+ h.commit(replaceEdits(h.value,[0],{center:200},2));
+ const c=buildControls(obs,plan,h.value).controls;
+ for(let i=0;i<obs.frames.length;i++)if(i<=105||i>=139)assert.equal(c[i*5+3],0);
+ assert.equal(c[110*5],200);assert.equal(c[110*5+3],1);
+ assert.equal(c[104*5],0);assert.equal(c[140*5],0);
+ const saved=h.snapshot(),r=createTuningHistory(2);r.restore(saved);
+ assert.ok(r.undo());assert.deepEqual(r.value[0].edit.dspRange,[55,90]);assert.equal(r.value[0].edit.center,0);
+ assert.ok(r.redo());assert.deepEqual(r.value,h.value);
+ assert.deepEqual(replaceEdits(edits,[0],{dspRange:[0,100]},2),[]);
+ assert.deepEqual(replaceEdits(edits,[0],{dspRange:null},2),[]);
+ for(const bad of [[85,82],[45,49],[1.2,90],[1,101],[-1,90],[1,90,99],{},[],Array(2)])
+  assert.throws(()=>normalizeEdit({dspRange:bad}),/범위/);
+ assert.throws(()=>buildControls(obs,plan,[{index:0,edit:{dspRange:[80,90],center:300,curve:[[0,300],[1,300]],modulation:200,drift:200}}]),/600/);
+});
+test('a manual range cannot apply pitch or formant to an unvoiced tail',()=>{
+ const dry={...obs,frames:obs.frames.map((r,i)=>i>=115&&i<150?[0,...r.slice(1)]:r)};
+ assert.throws(()=>buildControls(dry,plan,[{index:0,edit:{dspRange:[75,95],center:120}}]),/유성음/);
+ assert.throws(()=>buildControls(dry,plan,[{index:0,edit:{dspRange:[75,95],formant:1}}]),/유성음/);
+ const c=buildControls(dry,plan,[{index:0,edit:{dspRange:[75,95],gain:-6}}]).controls;
+ assert.equal(c[100*5+2],-6);assert.equal(c[135*5+2],-6);
+});
