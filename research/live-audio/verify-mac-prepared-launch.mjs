@@ -30,6 +30,13 @@ try{
  await dialog.locator('[data-studio-action=play-live]').click();
  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:12000});
  await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>.2,{},{timeout:6000});
- await app.evaluate(({app,dialog})=>{dialog.showMessageBox=async()=>({response:1});setTimeout(()=>app.quit(),50);});
  console.log('MAC_PREPARED_STUDIO_REAL_NATIVE_STARTUP_PASS',manifest.revision,'preparedGraph=true physical=false logic=false');
-}finally{await app.close().catch(()=>{});}
+}finally{
+ // Handle the confirmation even if the test failed before its last action.
+ const proc=app.process();
+ if(proc.exitCode===null&&proc.signalCode===null){
+  const cleanup=setTimeout(()=>{if(proc.exitCode===null&&proc.signalCode===null)proc.kill('SIGTERM');},5000);
+  try{await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});await app.close().catch(()=>{});}
+  finally{clearTimeout(cleanup);}
+ }
+}

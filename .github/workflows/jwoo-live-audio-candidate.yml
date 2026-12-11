@@ -63,6 +63,12 @@ jobs:
           npm ci
           npm install --no-save --package-lock=false playwright@1.56.0
           npm install --prefix desktop --package-lock=false
+          (
+            cd desktop
+            npx --no install-electron
+            node -e "const fs=require('node:fs');const p=require('electron');if(require('electron/package.json').version!=='45.6.1'||typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing pinned Electron binary');console.log('ELECTRON_BINARY_READY 45.6.1')"
+            test -x node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+          )
           git init "$RUNNER_TEMP/jwoo-world"
           git -C "$RUNNER_TEMP/jwoo-world" fetch --depth=1 https://github.com/mmorise/World.git c794856b537758a3d300757db2e5e31685a822c2
           git -C "$RUNNER_TEMP/jwoo-world" checkout --detach FETCH_HEAD

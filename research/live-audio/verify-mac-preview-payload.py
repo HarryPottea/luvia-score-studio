@@ -31,6 +31,7 @@ for p in sorted(root.rglob('*')):
         continue
     else:
         assert p.is_file(), rel
+        assert p.name not in {'.env', 'bridge.key', 'models.local.json', 'models.managed.json', 'browser-session.json'}, rel
         assert p.suffix.lower() not in {'.onnx', '.pth', '.ckpt', '.safetensors', '.wav', '.mp3', '.ogg', '.jwoo'}, rel
         with p.open('rb') as f:
             sha = hashlib.file_digest(f, 'sha256').hexdigest()
