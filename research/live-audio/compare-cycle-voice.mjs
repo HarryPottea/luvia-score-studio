@@ -24,8 +24,12 @@ const sha=x=>createHash('sha256').update(x).digest('hex');
 const sourceSha256=sha(bytes),analyzer=createAnalysisService(executable);
 const analyze=async wav=>JSON.parse((await analyzer.analyze(wav)).body);
 const input=await analyze(bytes),prepared=prepareCycles(source,input.frames);
-const noteEnd=Math.floor(source.length/RATE*960);
-const plan={duration:noteEnd,tempos:[{position:0,bpm:120}],notes:[{position:0,duration:noteEnd,tone:57,lyric:'아'}]};
+const totalTicks=Math.floor(source.length/RATE*960),sampleWindow=process.env.JWOO_COMPARE_NOTE_MS;
+const windowMatch=sampleWindow?.match(/^(\d{1,5}):(\d{1,5})$/);
+if(sampleWindow&&!windowMatch)throw Error('JWOO_COMPARE_NOTE_MS expects start:end milliseconds');
+const [first,last]=windowMatch?windowMatch.slice(1).map(x=>Math.round(Number(x)*.96)):[0,totalTicks];
+if(last<=first||last>totalTicks||last-first<92)throw Error('Invalid analysis note window');
+const plan={duration:totalTicks,tempos:[{position:0,bpm:120}],notes:[{position:first,duration:last-first,tone:57,lyric:'아'}]};
 const round=x=>Number.isFinite(x)?+x.toFixed(2):null;
 const p95=x=>x.length?x.sort((a,b)=>a-b)[Math.ceil(x.length*.95)-1]:NaN;
 const scale=(v,ref)=>1200*Math.log2(v/ref);
@@ -126,4 +130,4 @@ for(const center of [-300,-100,100,300]){
  results.push({center,cycle:{...cycle,uncoveredWetSamples:player.missing},offline,...(worldWasm?{worldWasm}:{})});
 }
 assert.equal(sha(await readFile(inputName)),sourceSha256,'fixture was modified');
-console.log(JSON.stringify({sourceSha256,duration:sourceWav.seconds,physicalOutputMeasured:false,listeningTest:false,results},null,2));
+console.log(JSON.stringify({sourceSha256,duration:sourceWav.seconds,noteWindowTicks:[first,last],physicalOutputMeasured:false,listeningTest:false,results},null,2));

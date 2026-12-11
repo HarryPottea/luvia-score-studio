@@ -3,7 +3,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
  constructor({processorOptions:{module,prepared}}){
   super();if(sampleRate!==48000)throw Error('WORLD fixture requires 48 kHz');
   this.engine=createWorldWasmRenderer(module,prepared);
-  this.play=false;this.closed=false;this.reported=0;
+  this.play=false;this.closed=false;this.reported=0;this.first=true;
   this.port.onmessage=({data:m})=>{
    if(this.closed)return;
    if(m?.type==='start'){this.play=true;return;}
@@ -18,6 +18,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   if(this.closed)return false;
   const out=outputs[0]?.[0];
   if(!out||!this.play)return true;
+  if(this.first){this.first=false;this.port.postMessage({type:'first',frame:currentFrame});}
   const n=this.engine.render(out),p=this.engine.position();
   if(n<0){this.port.postMessage({type:'fail',samples:p});this.close();return false;}
   if(p-this.reported>=512||p===this.engine.samples){this.reported=p;this.port.postMessage({type:'clock',samples:p});}
