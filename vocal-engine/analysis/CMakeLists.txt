@@ -16,3 +16,10 @@ target_include_directories(jwoo_world_analysis PRIVATE "${signalsmith-stretch_SO
 if(MSVC)
  target_compile_options(jwoo_world_analysis PRIVATE /bigobj)
 endif()
+
+option(JWOO_BUILD_STREAM_PROBE "Build experimental WORLD stream benchmark" OFF)
+if(JWOO_BUILD_STREAM_PROBE)
+ add_executable(jwoo_world_stream_probe ../../research/live-audio/world-stream-probe.cpp)
+ target_compile_features(jwoo_world_stream_probe PRIVATE cxx_std_17)
+ target_link_libraries(jwoo_world_stream_probe PRIVATE world::core)
+endif()
