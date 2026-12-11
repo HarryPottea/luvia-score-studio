@@ -31,3 +31,12 @@ test('deny foreign blob origins and active blob/data scripts',()=>{
  assert.equal(requestPolicy(req('data:image/png;base64,AA','GET','image'),owner),true);
  assert.equal(requestPolicy(req('blob:'+SITE+'/download','GET','other'),owner),true);
 });
+
+test('experimental preview endpoints remain exact native window requests',()=>{
+ for(const route of ['/preview/open','/preview/step','/preview/close']){
+  assert.ok(requestPolicy(req(ENGINE+route,'POST'),owner));
+  assert.equal(requestPolicy(req(ENGINE+route,'GET'),owner),false);
+  assert.equal(requestPolicy(req(ENGINE+route,'POST','xhr',99),owner),false);
+ }
+ assert.equal(requestPolicy(req(ENGINE+'/preview/other','POST'),owner),false);
+});

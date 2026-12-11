@@ -4,7 +4,7 @@ const SITE='http://127.0.0.1:19474',ENGINE='http://127.0.0.1:19470';
 const ROUTES=new Map([
  ['/health',['GET']],['/voices',['GET']],['/session',['GET']],
  ['/catalog',['GET']],['/install/status',['GET']],['/install',['POST']],['/install/cancel',['POST']],['/install/remove',['POST']],['/install/retry',['POST']],
- ['/render',['POST']],['/analyze',['POST']],['/tune',['POST']],['/timing',['POST']]
+ ['/render',['POST']],['/analyze',['POST']],['/tune',['POST']],['/timing',['POST']],['/preview/open',['POST']],['/preview/step',['POST']],['/preview/close',['POST']]
 ]);
 function isStudioNavigation(value){
  try{const u=new URL(value);return u.origin===SITE&&u.pathname==='/'&&u.searchParams.get('studio')==='desktop'&&!u.username&&!u.password;}catch{return false;}

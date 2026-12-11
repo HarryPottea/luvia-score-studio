@@ -18,23 +18,29 @@ struct Worker {
   std::vector<double> source;
   Prepared features;
   Engine synth;
-  std::vector<double> target, offsets;
+  std::vector<double> target, offsets, wet, applied;
+  bool blendSource=false;
   size_t fed=0, cursor=0;
   uint64_t revision=0;
 
   explicit Worker(std::vector<double> pcm):
     source(std::move(pcm)), features(prepare(source)),synth(features.fft),
-    target(features.f0), offsets(target.size()) {}
+    target(features.f0), offsets(target.size()),wet(target.size()),applied(target.size()) {}
 
-  void patch(uint64_t rev,size_t start,size_t n,std::istream& in) {
-    if(rev<=revision||!n||n>128||start>=target.size()||n>target.size()-start)
+  void patch(uint64_t rev,size_t start,size_t n,std::istream& in,bool mix) {
+    if(rev<=revision||!n||n>128||start>=target.size()||n>target.size()-start||(mix&&revision&&!blendSource)||(!mix&&blendSource))
       throw std::runtime_error("patch bounds or stale revision");
-    std::vector<double> pending(n);
-    for(double& v:pending) if(!(in>>v)||!std::isfinite(v)||std::abs(v)>600)
-      throw std::runtime_error("bad cents");
+    std::vector<double> pending(n),mixes(n);
+    for(size_t i=0;i<n;++i) {
+      if(!(in>>pending[i])||!std::isfinite(pending[i])||std::abs(pending[i])>600)
+        throw std::runtime_error("bad cents");
+      if(mix&&(!(in>>mixes[i])||!std::isfinite(mixes[i])||mixes[i]<0||mixes[i]>1))
+        throw std::runtime_error("bad wet envelope");
+    }
     std::string extra;
     if(in>>extra) throw std::runtime_error("trailing field");
     std::copy(pending.begin(),pending.end(),offsets.begin()+start);
+    if(mix){blendSource=true;std::copy(mixes.begin(),mixes.end(),wet.begin()+start);}
     revision=rev;
     std::cout<<"OK "<<revision<<' '<<fed<<'\n'<<std::flush;
   }
@@ -47,7 +53,9 @@ struct Worker {
       if(cursor+quantum>source.size()) break;
       bool ready=Synthesis2(&synth.value);
       while(!ready&&fed<target.size()) {
-        target[fed]=features.f0[fed]*std::exp2(offsets[fed]/1200.0);
+        applied[fed]=features.f0[fed]>0?wet[fed]:0;
+        const double cents=(!blendSource||applied[fed]>0)?offsets[fed]:0;
+        target[fed]=features.f0[fed]*std::exp2(cents/1200.0);
         if(!AddParameters(target.data()+fed,1,features.spp.data()+fed,features.app.data()+fed,&synth.value))
           throw std::runtime_error("WORLD queue is full before a block is ready");
         ++fed;
@@ -56,6 +64,19 @@ struct Worker {
       if(!ready) break;
       for(int j=0;j<quantum;++j) {
         double out=synth.value.buffer[j];
+        if(blendSource) {
+          const size_t hop=rate/100, sample=cursor+j, index=sample/hop;
+          const size_t next=std::min(index+1,applied.size()-1);
+          const double frac=static_cast<double>(sample%hop)/hop;
+          // A masked or unvoiced frame stays dry. Ramp down before entering
+          // it, and scale from dry inside the next allowed frame.
+          double mix=0;
+          if(applied[index]>0) {
+            const double incoming=index&&applied[index-1]<=0?frac:1;
+            mix=(applied[index]+(applied[next]-applied[index])*frac)*incoming;
+          }
+          out=mix>0?source[sample]*(1-mix)+out*mix:source[sample];
+        }
         if(!std::isfinite(out)||std::abs(out)>1) throw std::runtime_error("invalid synthesis sample");
         pcm.push_back(static_cast<float>(out));
       }
@@ -80,20 +101,21 @@ static std::vector<double> readSource(const char* path) {
 }
 int main(int argc,char** argv) {
   try {
-    if(argc!=2) throw std::runtime_error("usage: jwoo_world_pull_worker source.f32");
+    if(argc!=2&&argc!=3) throw std::runtime_error("usage: jwoo_world_pull_worker source.f32");
 #ifdef _WIN32
     _setmode(_fileno(stdout),_O_BINARY);
 #endif
     Worker w(readSource(argv[1]));
+    if(argc==3){if(std::string(argv[2])!="--dry-mix")throw std::runtime_error("unknown mix mode");w.blendSource=true;}
     std::cout<<"READY "<<w.source.size()<<' '<<w.target.size()<<'\n'<<std::flush;
     // Fixed line buffer bounds memory even if a test client is malformed.
     char line[4096];
     while(std::cin.getline(line,sizeof(line))) {
       std::istringstream in(line); std::string cmd, extra; in>>cmd;
-      if(cmd=="PATCH") {
+      if(cmd=="PATCH"||cmd=="CONTROL") {
         uint64_t rev; size_t frame,n;
         if(!(in>>rev>>frame>>n)) throw std::runtime_error("invalid patch header");
-        w.patch(rev,frame,n,in);
+        w.patch(rev,frame,n,in,cmd=="CONTROL");
       } else if(cmd=="PULL") {
         size_t blocks;
         if(!(in>>blocks)||in>>extra) throw std::runtime_error("invalid pull header");
