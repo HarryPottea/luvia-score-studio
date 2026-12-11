@@ -18,5 +18,10 @@ const hit=await service.prepare(wav,sha);assert.equal(hit.hit,true);assert.equal
 const aborted=new AbortController();aborted.abort();await assert.rejects(service.prepare(wav,sha,{signal:aborted.signal}),{status:503});
 await assert.rejects(service.prepare(wav,'0'.repeat(64)),{status:400});
 service.clear();assert.equal((await service.prepare(wav,sha)).hit,false);
+const input44=Buffer.from(encodePcm16({rate:44100,channels:1,frames:44101,sample:i=>.13*Math.sin(2*Math.PI*221*i/44100)}));
+const hash44=createHash('sha256').update(input44).digest('hex');
+const p44=(await service.prepare(input44,hash44)).packed;
+assert.equal(p44.readUInt32LE(12),48002);
+assert.equal(createHash('sha256').update(input44).digest('hex'),hash44);
 service.close();await assert.rejects(service.prepare(wav,sha),{status:503});
 console.log(JSON.stringify({preparedSamples:parsed.samples,cacheAndSourceValidation:true,concurrencyAndCleanup:true}));

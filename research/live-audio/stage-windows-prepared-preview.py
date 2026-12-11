@@ -102,7 +102,7 @@ def main():
             'Extract to a NEW folder. Do not overwrite the previous J-WOO package.\n'
             'Close the previous J-WOO app first (same loopback ports). Run Start-Prepared-Preview.cmd.\n'
             'Uses separate development settings and does not include any voice or personal files.\n'
-            'Test a copy of your score. Live preview currently requires mono PCM 48 kHz, 0.5–12 seconds; no seek/loop.\n'
+            'Test a copy of your score. Live preview currently requires mono PCM16, 0.5–12 seconds; no seek/loop.\n'
             'Source revision: ' + a.revision + '\n', encoding='utf-8')
         manifest = [{'path': str(p.relative_to(a.out).as_posix()), 'bytes': p.stat().st_size, 'sha256': sha(p)}
                     for p in sorted(a.out.rglob('*')) if p.is_file()]

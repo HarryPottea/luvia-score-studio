@@ -71,7 +71,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
     onError:e=>{if(live?.preview===preview){closeLive();panel.dataset.livePreviewFailure=e.code||'error';if(Number.isInteger(e.frame))panel.dataset.livePreviewFailureFrame=String(e.frame);liveStatus.textContent=e.message;liveStatus.hidden=false;sync();}}});
    live={preview,context,clock,edits:null};sendLive(history.value);
    delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;panel.dataset.livePreview='starting';liveStatus.textContent='실시간 재생 준비 중…';liveStatus.hidden=false;
-   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent='실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
+   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=options.makePreview?'실험 재생 · 모노 미리듣기 · 반복 및 탐색 미지원':'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
    sync();return true;
   }catch(e){if(live?.preview===preview&&live)closeLive();else if(context)void context.close();liveStatus.textContent=e.message;liveStatus.hidden=false;return false;}
  }

@@ -2,12 +2,16 @@
 import {readPcmWav} from '../../src/vocal-workflow.js';
 import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../../src/vocal-live-pitch.js';
 import {parsePreparedWorld} from './world-wasm-core.mjs';
+import {prepareMonitorPcm} from '../../src/vocal-monitor-source.js';
 export function makeWorldFixture(module,prepared,workletUrl=null){
  return ({source,analysis,context,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
   const wav=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
-  if(wav.rate!==48000||wav.channels!==1||wav.bits!==16||wav.format!==1||wav.frames!==analysis.samples||
-     wav.frames!==actual.samples||context.sampleRate!==48000||!actual.source.every((v,i)=>v===wav.sample(i)))
-   throw Error('WORLD fixture and editor source mismatch');
+  if(wav.frames!==analysis.samples||wav.rate!==analysis.rate||context.sampleRate!==48000)
+   throw Error('WORLD preview and editor source mismatch');
+  const monitor=prepareMonitorPcm(wav),epsilon=wav.rate===48000?0:2**-22;
+  if(monitor.length!==actual.samples||analysis.frames.length>actual.controls||
+     !actual.source.every((v,i)=>Number.isFinite(v)&&Math.abs(v-monitor[i])<=epsilon))
+   throw Error('WORLD preview returned different monitor PCM');
   const model=createLivePitchControls({analysis,plan:source.plan,sourceSha256:analysis.sourceSha256});
   let node,closed=false,started=false,revision=0,pending=null;
   function send(){
@@ -41,7 +45,7 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
      node.onprocessorerror=()=>fail('WORLD fixture audio processor failed');
      node.port.onmessage=({data:m})=>{
       if(m?.type==='clock'&&Number.isInteger(m.samples))onClock(m.samples/48000);
-      if(m?.type==='done'){if(m.samples===wav.frames)onDone();else fail('WORLD fixture ended early');}
+      if(m?.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
       if(m?.type==='fail'||m?.type==='reject')fail('WORLD fixture render or edit rejected at '+(m.samples??m.revision));
      };
      node.connect(context.destination);send();node.port.postMessage({type:'start'});return true;

@@ -7,9 +7,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {readPcmWav} from '../src/vocal-workflow.js';
+import {monitorFrameCount,prepareMonitorPcm} from '../src/vocal-monitor-source.js';
 const run=promisify(execFile),rate=48000,hop=480,fft=4096,bins=2049;
-const maxFrames=12*rate,minFrames=rate/2;
-export const WORLD_PREPARED_WAV_LIMIT=2*maxFrames+8192;
+export const WORLD_PREPARED_WAV_LIMIT=2*12*96000+8192;
 const binarySize=(samples,frames)=>32+4*(samples+(samples&1))+8*frames*(1+2*bins);
 function fail(message,status=422){return Object.assign(Error(message),{status});}
 function validatePack(data,n){
@@ -38,22 +38,22 @@ export function createWorldPreparedService(executable){
    if(active)throw fail('PREPARED_WORLD_BUSY',409);
    let wav;
    try{wav=readPcmWav(bytes);}catch{throw fail('PREPARED_WORLD_INPUT_INVALID',400);}
-   if(wav.format!==1||wav.rate!==rate||wav.channels!==1||wav.bits!==16||wav.frames<minFrames||wav.frames>maxFrames)
-    throw fail('PREPARED_WORLD_UNSUPPORTED_WAV',400);
+   let monitorFrames;
+   try{monitorFrames=monitorFrameCount(wav);}catch{throw fail('PREPARED_WORLD_UNSUPPORTED_WAV',400);}
    const controller=new AbortController(),ticket=epoch;active=controller;
    const combined=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
    let dir;
    try{
-    const marks=Buffer.allocUnsafe(wav.frames*4);
-    for(let i=0;i<wav.frames;i++)marks.writeFloatLE(wav.sample(i),i*4);
+    const pcm=prepareMonitorPcm(wav),marks=Buffer.allocUnsafe(monitorFrames*4);
+    for(let i=0;i<monitorFrames;i++)marks.writeFloatLE(pcm[i],i*4);
     dir=await mkdtemp(path.join(tmpdir(),'jwoo-prepared-'));
     const input=path.join(dir,'source.f32'),output=path.join(dir,'prepared.bin');
     await writeFile(input,marks,{flag:'wx',mode:0o600,signal:combined});
     try{await run(executable,[input,output],{signal:combined,timeout:45000,maxBuffer:65536,windowsHide:true});}
     catch{throw fail(combined.aborted?'PREPARED_WORLD_CANCELLED':'PREPARED_WORLD_ANALYSIS_FAILED');}
-    const bytesExpected=binarySize(wav.frames,Math.floor(wav.frames/hop)+11);
+    const bytesExpected=binarySize(monitorFrames,Math.floor(monitorFrames/hop)+11);
     if((await stat(output)).size!==bytesExpected)throw fail('PREPARED_WORLD_OUTPUT_INVALID');
-    const packed=validatePack(await readFile(output,{signal:combined}),wav.frames);
+    const packed=validatePack(await readFile(output,{signal:combined}),monitorFrames);
     if(ticket!==epoch||closed||combined.aborted)throw fail('PREPARED_WORLD_CANCELLED');
     cached={sha,packed};return {sha,packed:Buffer.from(packed),hit:false};
    }finally{

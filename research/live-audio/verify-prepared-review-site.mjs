@@ -19,6 +19,8 @@ const api='http://127.0.0.1:19470',requests=[],errors=[];
 const cors={'access-control-allow-origin':REVIEW_ORIGIN,'access-control-allow-headers':'authorization,content-type,x-jwoo-source-sha',
  'access-control-allow-methods':'GET,POST,OPTIONS','access-control-expose-headers':'x-jwoo-source-sha'};
 const voice={id:'fixture',label:'Synthetic',gender:'여성',credit:'Fixture',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']};
+const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000);
+assert.ok([44100,48000].includes(sourceRate));
 let browser,wav;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
@@ -33,7 +35,7 @@ try{
   assert.equal(req.headers().authorization,'Bearer desktop-window');
   if(url==='/voices')return route.fulfill({headers:cors,json:{voices:[voice]}});
   if(url==='/render'){
-   const plan=req.postDataJSON().plan,rate=48000,n=Math.round(rate*secondsAt(plan,plan.duration));
+   const plan=req.postDataJSON().plan,rate=sourceRate,n=Math.round(rate*secondsAt(plan,plan.duration));
    assert.ok(n>=24000&&n<=rate*12,n);
    wav=Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>.16*Math.sin(2*Math.PI*329.6*i/rate)}));
    return route.fulfill({headers:cors,contentType:'audio/wav',body:wav});
@@ -66,5 +68,5 @@ try{
  assert.equal(requests.filter(r=>r==='/preview/prepare').length,1);
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({builtLocalReview:true,runningPreparedRenderer:true,prepareCount:1,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({builtLocalReview:true,sourceRate,runningPreparedRenderer:true,prepareCount:1,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
 }finally{await browser?.close();prepared.close();await site.close();}
