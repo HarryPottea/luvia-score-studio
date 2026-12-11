@@ -21,8 +21,9 @@ const sha=createHash('sha256').update(bytes).digest('hex');
 const server=createServer(async(req,res)=>{
  if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});return res.end('<!doctype html><title>J-WOO renderer fixture</title><button>Play</button>');}
  if(req.url==='/source.wav'){res.writeHead(200,{'content-type':'audio/wav'});return res.end(bytes);}
- if(!/^\/src\/[a-z][a-z0-9-]+\.js$/.test(req.url)){res.writeHead(404);return res.end();}
- try{const data=await readFile(path.join(root,req.url));res.writeHead(200,{'content-type':'text/javascript'});res.end(data);}
+ const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+ if(!/^\/src\/[a-z][a-z0-9-]+\.js$/.test(pathname)){res.writeHead(404);return res.end();}
+ try{const data=await readFile(path.join(root,pathname));res.writeHead(200,{'content-type':'text/javascript'});res.end(data);}
  catch{res.writeHead(404);res.end();}
 });
 let child,browser,exited;

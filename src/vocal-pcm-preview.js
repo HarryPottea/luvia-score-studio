@@ -3,10 +3,13 @@
 import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from './vocal-live-pitch.js';
 import {readPcmWav} from './vocal-workflow.js';
 
-const RATE=48000,HOP=480,QUANTUM=128,TARGET=1536,LOW=1024,REFRESH=96;
-const worklet=new URL('./vocal-pcm-preview-worklet.js',import.meta.url);
+const RATE=48000,HOP=480,QUANTUM=128,REFRESH=96;
+// Electron's app-window request policy rejects data scripts. Keep a same-origin asset.
+const worklet=new URL('./vocal-pcm-preview-worklet.js?no-inline',import.meta.url);
 const json={'Content-Type':'application/json'};
-export function createPcmPreview({request,source,analysis,context,onClock=()=>{},onDone=()=>{},onError=()=>{}}){
+export function createPcmPreview({request,source,analysis,context,onClock=()=>{},onDone=()=>{},onError=()=>{},queueFrames=1536}){
+ if(queueFrames!==1024&&queueFrames!==1536)throw Error('실시간 미리듣기 큐 설정 오류');
+ const low=queueFrames===1024?768:1024;
  const wav=readPcmWav(source.bytes);
  if(wav.rate!==RATE||wav.channels!==1||wav.format!==1||wav.bits!==16||
   wav.frames<RATE/2||wav.frames>12*RATE||analysis.samples!==wav.frames||analysis.rate!==RATE||
@@ -29,8 +32,8 @@ export function createPcmPreview({request,source,analysis,context,onClock=()=>{}
  }
  function fail(error){if(!closed){void close();onError(error);}}
  function fill(){
-  if(closed||ended||operation||!node||write-read>LOW)return;
-  const blocks=Math.min(8,Math.ceil((TARGET-(write-read))/QUANTUM)),start=Math.floor(write/HOP);
+  if(closed||ended||operation||!node||write-read>low)return;
+  const blocks=Math.min(8,Math.ceil((queueFrames-(write-read))/QUANTUM)),start=Math.floor(write/HOP);
   let edit;
   if(start<analysis.frames.length&&(update!==sent||start-sentStart>=REFRESH)){
    const patch=controls.window(start,Math.min(MAX_LIVE_PITCH_FRAMES,analysis.frames.length-start));
@@ -56,7 +59,7 @@ export function createPcmPreview({request,source,analysis,context,onClock=()=>{}
     send('pcm',{start:write,pcm},[data]);write+=count;
    }
    if(write===wav.frames){ended=true;send('end',{frames:write});}
-   if(!playing&&(write>=TARGET||ended)){playing=true;send('start');}
+   if(!playing&&(write>=queueFrames||ended)){playing=true;send('start');}
   })();
   operation.then(()=>{operation=null;fill();},error=>{operation=null;fail(error);});
  }
@@ -76,7 +79,7 @@ export function createPcmPreview({request,source,analysis,context,onClock=()=>{}
     node=new AudioWorkletNode(context,'jwoo-desktop-pcm-preview',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{epoch}});
     node.port.onmessage=({data:m})=>{
      if(closed||m?.epoch!==epoch)return;
-     if(m.type==='error'){fail(Error('실시간 미리듣기 오디오가 끊겼습니다.'));return;}
+     if(m.type==='error'){const e=Error(m.reason==='underrun'?'실시간 미리듣기 오디오가 끊겼습니다.':'실시간 미리듣기 오디오 순서가 맞지 않습니다.');e.code=m.reason==='underrun'?'underrun':'protocol';e.frame=m.read;fail(e);return;}
      if(m.type==='done'){void close();onDone();return;}
      if(m.type==='clock'&&Number.isInteger(m.read)&&m.read>=read&&m.read<=write){
       read=m.read;onClock(read/RATE);fill();
