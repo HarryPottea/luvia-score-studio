@@ -41,8 +41,9 @@ const server=createServer(async(req,res)=>{
    class Capture extends AudioWorkletProcessor {
     constructor(){super();this.data=new Float32Array(1024);this.length=0;}
     process(ins){const input=ins[0]?.[0];if(!input)return true;
+     if(this.length===0)this.first=currentFrame;
      this.data.set(input,this.length);this.length+=input.length;
-     if(this.length===this.data.length){this.port.postMessage(this.data,[this.data.buffer]);this.data=new Float32Array(1024);this.length=0;}return true;}
+     if(this.length===this.data.length){this.port.postMessage({frame:this.first,pcm:this.data},[this.data.buffer]);this.data=new Float32Array(1024);this.length=0;}return true;}
    }
    registerProcessor('fixture-capture',Capture);`);
  }
@@ -69,12 +70,12 @@ try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage(),errors=[],threaded=process.env.JWOO_THREADED==='1';
  page.on('pageerror',e=>errors.push(e.message));await page.goto(site);
- const queueFrames=Number(process.env.JWOO_QUEUE_FRAMES||1536);
- await page.evaluate(async({engine,desktop,queueFrames,threaded})=>{
+ const creditDriven=process.env.JWOO_CLOCK_PUMP!=='1',queueFrames=Number(process.env.JWOO_QUEUE_FRAMES||1536),steadyBatch=process.env.JWOO_STEADY_BATCH?Number(process.env.JWOO_STEADY_BATCH):undefined;
+ await page.evaluate(async({engine,desktop,queueFrames,steadyBatch,creditDriven,threaded})=>{
   const {mountTuningControls}=await import('/src/vocal-tuning-panel.js');
   const {mapAnalysisToScore}=await import('/src/vocal-analysis.js');
   const bytes=new Uint8Array(await (await fetch('/source.wav')).arrayBuffer());
-  const pcm=[],clocks=[],requests=[],patches=[],metrics=[];let commits=0,graphs=0,context;
+  const pcm=[],clocks=[],requests=[],patches=[],metrics=[];let commits=0,graphs=0,context,captureStart=null,captureGap=false;
   const Context=window.AudioContext,Worklet=window.AudioWorkletNode;
   if(threaded){const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{
    constructor(url,options){
@@ -88,7 +89,7 @@ try{
   window.AudioWorkletNode=class extends Worklet{
    constructor(...args){super(...args);graphs++;}
    connect(dest){const tap=new Worklet(context,'fixture-capture',{numberOfInputs:1,numberOfOutputs:1});
-    tap.port.onmessage=({data})=>{for(const v of data)pcm.push(v);};
+    tap.port.onmessage=({data})=>{if(captureStart===null)captureStart=data.frame;if(captureStart+pcm.length!==data.frame)captureGap=true;for(const v of data.pcm)pcm.push(v);};
     tap.connect(dest);super.connect(tap);return super.connect(dest);}
   };
   const request=(url,opts)=>{
@@ -103,18 +104,18 @@ try{
   const geometry=()=>({width:680,height:300,left:48,right:672,top:22,bottom:265,minMidi:51,maxMidi:67,start:0,span:5});
   const state=mountTuningControls({host,canvas,geometry,request,available:()=>true,locked:()=>false,
    setLock:()=>{throw Error('live commit blocked UI');},repaint:()=>{},saveTuned:()=>{},
-   professionalDesktop:()=>true,liveOptions:()=>({enabled:true,renderer:{queueFrames,...(threaded?{engineOrigin:engine}:{}),onMetrics:v=>metrics.push(v)}}),
+   professionalDesktop:()=>true,liveOptions:()=>({enabled:true,renderer:{queueFrames,steadyBatch,creditDriven,...(threaded?{engineOrigin:engine}:{}),onMetrics:v=>metrics.push(v)}}),
    onClock:v=>{if(v!==null)clocks.push(v);},onCommit:()=>{commits++;}});
   state.bind({bytes,plan},analysis,mapping);
   document.querySelector('#start').onclick=()=>state.startLive();
-  function s(){return {clock:clocks.at(-1)||0,commits,graphs,state:host.firstChild.dataset.tuningState,
+  function s(){return {clock:clocks.at(-1)||0,commits,graphs,lastMetrics:metrics.at(-1),state:host.firstChild.dataset.tuningState,
    live:host.firstChild.dataset.livePreview||null,failure:host.firstChild.dataset.livePreviewFailure||null,failureFrame:Number(host.firstChild.dataset.livePreviewFailureFrame)||null,status:host.querySelector('[data-tuning-status]').textContent,liveStatus:host.querySelector('[data-live-audio-status]').textContent,
    opened:requests.filter(x=>x==='/preview/open').length,tuningRequests:requests.filter(x=>x==='/tune').length,history:state.snapshot()?.history};}
-  let gestureSample,releaseSample,undoSample;
-  canvas.addEventListener('pointermove',e=>{if(e.buttons===1&&gestureSample===undefined)gestureSample=Math.round((clocks.at(-1)||0)*48000);});
+  let gestureSample,releaseSample,undoSample,gestureFrame;
+  canvas.addEventListener('pointermove',e=>{if(e.buttons===1&&gestureSample===undefined){gestureSample=Math.round((clocks.at(-1)||0)*48000);gestureFrame=Math.round(context.currentTime*48000);}});
   canvas.addEventListener('pointerup',()=>{releaseSample=Math.round((clocks.at(-1)||0)*48000);});
   host.querySelector('[data-tuning-action=undo]').addEventListener('click',()=>{undoSample=Math.round((clocks.at(-1)||0)*48000);});
-  window.fixture={s,points(){const r=canvas.getBoundingClientRect(),g=geometry();
+  window.fixture={s,settled:()=>state.stopLive(),points(){const r=canvas.getBoundingClientRect(),g=geometry();
    const y=r.top+g.top+(g.maxMidi-mapping.notes[0].centerCents/100)/(g.maxMidi-g.minMidi)*(g.bottom-g.top);
    return {x:r.left+110,y,dy:2/(g.maxMidi-g.minMidi)*(g.bottom-g.top)+.5};},
    result(){const pos=pcm.findIndex(v=>Math.abs(v)>.001)-1,raw=new DataView(bytes.buffer,bytes.byteOffset),cents=(sample,size=768)=>{
@@ -125,10 +126,11 @@ try{
    for(let i=gestureSample;i<releaseSample-8;i++){let changed=true;for(let j=0;j<8;j++)if(Math.abs(pcm[pos+i+j]-raw.getInt16(44+2*(i+j),true)/32768)<.001){changed=false;break;}if(changed){change=i;break;}}
    for(let i=gestureSample;i<undoSample;i+=128){let peak=0;for(let j=0;j<128;j++)peak=Math.max(peak,Math.abs(pcm[pos+i+j]));if(peak<.015)quiet++;}
    const f=(a,b)=>cents(Math.round((a+b)/2)-384);
-   return {captured:pcm.length,startAt:pos,gestureSample,releaseSample,undoSample,change,estimatedFirstChangeMs:change===null?null:(change-gestureSample)/48,
-    before:cents(gestureSample-2048),pending:f(gestureSample+6500,releaseSample),after:f(releaseSample+4096,undoSample),afterUndo:cents(undoSample+6500),quiet,patches,metrics,s:s()};}
+   return {captured:pcm.length,captureGap,startAt:pos,gestureSample,releaseSample,undoSample,change,estimatedFirstChangeMs:change===null?null:(change-gestureSample)/48,
+    graphEstimateMs:change===null||captureGap?null:(captureStart+pos+change-gestureFrame)/48,
+    before:cents(gestureSample-2048),pending:f(gestureSample+6500,releaseSample),after:f(releaseSample+4096,undoSample),afterUndo:cents(undoSample+6500),quiet,patches,metrics:[metrics[0],metrics.at(-1)].filter(Boolean),s:s()};}
   };
- },{engine,desktop,queueFrames,threaded});
+ },{engine,desktop,queueFrames,steadyBatch,creditDriven,threaded});
  await page.locator('[data-tuning-action=drift]').click();await page.locator('#start').click();
  try{
   await page.waitForFunction(()=>window.fixture.s().clock>.60,null,{timeout:5000,polling:40});
@@ -149,16 +151,18 @@ try{
  await page.waitForFunction(()=>{const s=window.fixture.s();return s.failure||(!s.live&&s.clock>4.97);},null,{timeout:6200,polling:40});
  await page.waitForFunction(()=>window.fixture.s().state==='ready',null,{timeout:6500,polling:60});
  const r=await page.evaluate(()=>window.fixture.result());
- console.log(JSON.stringify({threaded,queueFrames,...r,softwareEstimateOnly:true,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({threaded,queueFrames,steadyBatch,creditDriven,...r,softwareEstimateOnly:true,physicalLatencyMeasured:false}));
  assert.deepEqual(errors,[]);
  assert.equal(whileHeld.commits,0);assert.equal(whileHeld.tuningRequests,0);
  assert.equal(released.commits,1);assert.equal(released.history.current[0].edit.drift,0);
  assert.equal(whileHeld.live,'playing');assert.equal(released.live,'playing');assert.equal(released.graphs,1);assert.equal(r.s.graphs,1);if(!threaded)assert.equal(r.s.opened,1);
  assert.equal(r.s.history.current.length,0);assert.equal(r.s.history.future.length,1);
- if(!threaded)assert.ok(r.patches.some(p=>p.max>100&&p.max-p.min>35));assert.ok(r.change!==null&&r.change>r.gestureSample,JSON.stringify(r));
+ if(!threaded)assert.ok(r.patches.some(p=>p.max>100&&p.max-p.min>35));assert.ok(r.change!==null&&r.change>r.gestureSample&&!r.captureGap&&r.graphEstimateMs>=0,JSON.stringify({change:r.change,from:r.gestureSample,graph:r.graphEstimateMs,gap:r.captureGap}));
  assert.ok(Math.abs(r.pending-250)<30&&Math.abs(r.after-250)<30,JSON.stringify(r));
  assert.ok(Math.abs(r.afterUndo-100*(r.undoSample+6884)/48000)<30,JSON.stringify(r));
  assert.equal(r.quiet,0);assert.equal(r.s.failure,null,JSON.stringify(r));assert.ok(r.s.clock>4.97,JSON.stringify(r));
+ await page.evaluate(()=>window.fixture.settled());
+ await browser.close();browser=null;
  child.stdin.end('STOP\n');assert.equal((await exited)[0],0,stderr);
 }finally{
  await browser?.close();if(child?.exitCode===null){child.kill();await exited;}

@@ -3,7 +3,7 @@ import {normalizeEdits} from './vocal-tuning.js';
 
 // Browser code never sees the Desktop launch credential. Electron's existing
 // exact-origin request policy must authorize each worker request or it fails.
-export function createThreadedPcmPreview({engineOrigin,source,analysis,context,queueFrames=1536,onClock=()=>{},onDone=()=>{},onError=()=>{},onMetrics=()=>{}}){
+export function createThreadedPcmPreview({engineOrigin,source,analysis,context,queueFrames=1536,steadyBatch,creditDriven=true,onClock=()=>{},onDone=()=>{},onError=()=>{},onMetrics=()=>{}}){
  validatePreviewWav(source,analysis,context.sampleRate);
  let worker,node,edits=[],closing=false,starting=false,shutdown,resolveStart,resolveClose,finished=false;
  function end(){
@@ -29,7 +29,7 @@ export function createThreadedPcmPreview({engineOrigin,source,analysis,context,q
     node=new AudioWorkletNode(context,'jwoo-desktop-pcm-preview',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{epoch:m.epoch}});
     node.port.onmessage=({data})=>{if(data?.type==='error')fail(Error('실시간 미리듣기 채널 연결 오류'));};
     node.onprocessorerror=()=>fail(Error('실시간 미리듣기 렌더러 오류'));
-    node.port.postMessage({type:'attach',epoch:m.epoch,port:m.port},[m.port]);node.connect(context.destination);
+    node.port.postMessage({type:'attach',epoch:m.epoch,port:m.port,flow:m.flow},[m.port]);node.connect(context.destination);
    }else if(m?.type==='started'&&node)resolveStart?.(true);
    else if(m?.type==='clock'&&Number.isFinite(m.sec))onClock(m.sec);
    else if(m?.type==='done'){void close();onDone();}
@@ -53,7 +53,7 @@ export function createThreadedPcmPreview({engineOrigin,source,analysis,context,q
     worker.onmessage=fromWorker;
     worker.onerror=worker.onmessageerror=()=>{fail(Error('실시간 미리듣기 작업 실행 오류'));end();};
     const result=new Promise(resolve=>{resolveStart=resolve;});
-    worker.postMessage({type:'init',engineOrigin,source:{bytes:source.bytes,plan:source.plan},analysis,queueFrames,edits});
+    worker.postMessage({type:'init',engineOrigin,source:{bytes:source.bytes,plan:source.plan},analysis,queueFrames,steadyBatch,creditDriven,edits});
     const timer=setTimeout(()=>fail(Error('실시간 미리듣기 준비 시간 초과')),7600);
     try{return await result;}finally{clearTimeout(timer);}
    }catch(e){fail(e);return false;}

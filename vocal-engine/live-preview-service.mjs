@@ -84,15 +84,17 @@ export function createLivePreviewService(executable){
    }
    active=true;
    try{
+    const start=s.cursor,pull='PULL '+m.blocks;
+    // The subprocess reads commands in order. Send a bounded edit and its
+    // first pull together so one extra pipe round-trip is not on the deadline.
     if(e){
-     s.worker.write(['CONTROL',e.revision,e.start,e.cents.length,...e.cents.flatMap((v,i)=>[v.toFixed(5),e.wet[i].toFixed(5)])].join(' '));
+     const control=['CONTROL',e.revision,e.start,e.cents.length,...e.cents.flatMap((v,i)=>[v.toFixed(5),e.wet[i].toFixed(5)])].join(' ');
+     s.worker.write(control+'\n'+pull);
      const ack=await s.worker.line();
      const [tag,rev,fed,...extra]=ack.split(' ');
      if(tag!=='OK'||+rev!==e.revision||!integer(+fed,0,s.controlFrames)||extra.length)throw Error('invalid preview acknowledgement');
      s.revision=e.revision;
-    }
-    const start=s.cursor;
-    s.worker.write('PULL '+m.blocks);
+    }else s.worker.write(pull);
     const [tag,rev,cursor,n,fed,...extra]=(await s.worker.line()).split(' '),count=+n;
     if(tag!=='PCM'||+rev!==s.revision||+cursor!==start||!integer(count,0,Math.min(m.blocks*quantum,s.frames-start))||
        (count%quantum&&start+count!==s.frames)||!integer(+fed,0,s.controlFrames)||extra.length)throw Error('misaligned preview audio');

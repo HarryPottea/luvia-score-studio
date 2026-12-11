@@ -16,13 +16,15 @@ self.onmessage=async({data:m})=>{
     if(method!=='POST'||!paths.has(route))throw Error('실시간 미리듣기 요청 범위 오류');
     return fetch(m.engineOrigin+route,{method,headers,body,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(route==='/preview/open'?6000:1600)});
    };
-   pump=createPcmPreview({request,source:m.source,analysis:m.analysis,context:{sampleRate:48000},queueFrames:m.queueFrames,urgentRefill:true,
+   const creditDriven=m.creditDriven!==false;
+   const flow=creditDriven?{target:m.queueFrames,batch:m.steadyBatch??(m.queueFrames===1024?256:512)}:null;
+   pump=createPcmPreview({request,source:m.source,analysis:m.analysis,context:{sampleRate:48000},queueFrames:m.queueFrames,steadyBatch:m.steadyBatch,urgentRefill:true,creditDriven,
     prepare:()=>Promise.resolve(),
-    makeNode(epoch){const channel=new MessageChannel();tell('mount',{epoch,port:channel.port2},[channel.port2]);
+    makeNode(epoch){const channel=new MessageChannel();tell('mount',{epoch,flow,port:channel.port2},[channel.port2]);
      return {port:channel.port1,connect(){},disconnect(){}};},
     onClock(sec){const frame=Math.round(sec*48000);if(frame>=clock+256){clock=frame;tell('clock',{sec});}},
     onMetrics:value=>tell('metrics',{value}),
-    onDone:()=>tell('done'),
+    onDone(){const end=m.analysis.samples;if(clock<end)tell('clock',{sec:end/48000});tell('done');},
     onError:failed
    });
    if(m.edits?.length)pump.update(m.edits);

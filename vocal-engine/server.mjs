@@ -101,7 +101,13 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!==('127.0.0.1:'+port)||(req.headers.origin!==origin&&(!reviewOrigin||req.headers.origin!==reviewOrigin))){json(403,{error:'Origin denied'});return;}
  if(closing){json(503,{error:'Engine stopping'});return;}
  res.setHeader('Access-Control-Allow-Origin',req.headers.origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
- if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers',livePreview&&req.headers.origin===reviewOrigin?'Authorization, Content-Type, X-JWOO-Source-SHA':'Authorization, Content-Type');res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;}
+ if(req.method==='OPTIONS'){
+  const previewPreflight=livePreview&&req.headers.origin===reviewOrigin&&liveRoutes.has(req.url);
+  res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers',livePreview&&req.headers.origin===reviewOrigin?'Authorization, Content-Type, X-JWOO-Source-SHA':'Authorization, Content-Type');
+  if(previewPreflight)res.setHeader('Access-Control-Max-Age','120');
+  res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;
+ }
  if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId,releaseVersion:'5.4',reviewSite:!!reviewOrigin,audioAnalysis:!!analysisService,audioTuning:!!analysisService,audioTiming:!!timingService,...(livePreview&&req.headers.origin===reviewOrigin?{livePitchPreview:true}:{})});return;}
  if(req.method==='POST'&&req.url==='/pair'&&pairing){
   if(pairBusy||Date.now()-lastPair<15000){json(429,{error:'Pairing busy'});return;}
@@ -134,7 +140,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(livePreview&&liveRoutes.has(req.url)){
   if(!liveAuth(req)){json(403,{error:'PREVIEW_DESKTOP_ONLY'});return;}
-  const open=req.url==='/preview/open';
+  const open=req.url==='/preview/open',requestAt=performance.now();
   const type=open?/^audio\/wav(?:;|$)/i:/^application\/json(?:;|$)/i;
   if(!type.test(req.headers['content-type']||'')){json(415,{error:'PREVIEW_CONTENT_TYPE'});return;}
   try{
@@ -150,9 +156,10 @@ const server=http.createServer(async(req,res)=>{
     await livePreview.stop(m.epoch);json(200,{closed:true});return;
    }
    const out=await livePreview.step(m);
-   res.setHeader('Access-Control-Expose-Headers','X-JWOO-Epoch, X-JWOO-Revision, X-JWOO-Start');
+   res.setHeader('Access-Control-Expose-Headers','X-JWOO-Epoch, X-JWOO-Revision, X-JWOO-Start, X-JWOO-Step-Ms');
    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':out.pcm.length,
-    'X-JWOO-Epoch':out.epoch,'X-JWOO-Revision':String(out.revision),'X-JWOO-Start':String(out.start)});
+    'X-JWOO-Epoch':out.epoch,'X-JWOO-Revision':String(out.revision),'X-JWOO-Start':String(out.start),
+    'X-JWOO-Step-Ms':(performance.now()-requestAt).toFixed(3)});
    res.end(out.pcm);return;
   }catch(e){json(e?.status||422,{error:e?.status?e.message:'PREVIEW_FAILED'});return;}
  }

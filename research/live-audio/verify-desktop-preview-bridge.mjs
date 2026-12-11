@@ -26,6 +26,12 @@ try{
  for(let i=0;i<100;i++){try{health=await request('/health',{method:'GET'});if(health.ok)break;}catch{}await wait(50);}
  assert.ok(health?.ok,stderr);assert.equal((await health.json()).livePitchPreview,true);
  assert.equal((await (await request('/health',{method:'GET',origin:webSite,key:web})).json()).livePitchPreview,undefined);
+ const preflight=(target,origin)=>fetch(engine+target,{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type'}});
+ const allowed=await preflight('/preview/step',site);
+ assert.equal(allowed.status,204);assert.equal(allowed.headers.get('access-control-max-age'),'120');
+ assert.equal((await preflight('/preview/step',webSite)).headers.get('access-control-max-age'),null);
+ assert.equal((await preflight('/analyze',site)).headers.get('access-control-max-age'),null);
+ assert.equal((await preflight('/preview/step','https://unrelated.invalid')).status,403);
  const wav=Buffer.from(encodePcm16({rate,channels:1,frames:rate*3,sample:i=>.15*Math.sin(2*Math.PI*220*i/rate)})),source=readPcmWav(wav),sha=hex(wav);
  const open=(origin,key,sourceSha=sha)=>request('/preview/open',{body:wav,type:'audio/wav',origin,key,sha:sourceSha});
  assert.equal((await open(webSite,web)).status,403);
@@ -41,7 +47,7 @@ try{
  const pcm=[];
  for(let j=0;j<26;j++){
   const res=await step(j===0?{edit:ctl}:{});
-  assert.equal(res.status,200,stderr);assert.equal(+res.headers.get('x-jwoo-start'),(j+1)*1024);assert.equal(+res.headers.get('x-jwoo-revision'),1);
+  assert.equal(res.status,200,stderr);assert.match(res.headers.get('x-jwoo-step-ms'),/^\d+\.\d{3}$/);assert.equal(+res.headers.get('x-jwoo-start'),(j+1)*1024);assert.equal(+res.headers.get('x-jwoo-revision'),1);
   const b=Buffer.from(await res.arrayBuffer());for(let i=0;i<b.length;i+=4)pcm.push(b.readFloatLE(i));
  }
  for(let i=22*480;i<28*480;i++)assert.equal(pcm[i-1024],source.sample(i));
