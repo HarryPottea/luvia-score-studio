@@ -26,7 +26,22 @@ let browser,wav;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage({viewport:{width:1366,height:768}});
- await page.addInitScript(()=>{window.jwooDesktop={active:true};});
+ await page.addInitScript(()=>{
+  window.jwooDesktop={active:true};
+  window.pcmTaps=[];
+  const Native=window.AudioWorkletNode;
+  window.AudioWorkletNode=class extends Native{
+   constructor(context,name,options){
+    super(context,name,options);if(name!=='jwoo-world-research')return;
+    const revision=[],record=[],tap=context.createScriptProcessor(1024,1,1);
+    const send=this.port.postMessage.bind(this.port);
+    this.port.postMessage=(m,transfer)=>{if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});return send(m,transfer);};
+    tap.onaudioprocess=e=>{record.push({at:e.playbackTime,pcm:Array.from(e.inputBuffer.getChannelData(0))});};
+    this.connect(tap);tap.connect(context.destination);
+    window.pcmTaps.push({revision,record});
+   }
+  };
+ });
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route(api+'/**',async route=>{
   const req=route.request(),url=new URL(req.url()).pathname;
@@ -63,12 +78,43 @@ try{
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
  await d.locator('[data-render]').click();
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:20000});
- const preview=d.locator('[data-studio-action=play-live]');
- await preview.click({timeout:3000});
+ // Follow the ordinary user path: Space, then the integrated (smart) tool.
+ const canvas=d.locator('[data-analysis-canvas]');
+ await canvas.focus();await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:10000});
- await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>.15,{},{timeout:5000});
+ await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>.35,{},{timeout:5000});
+ await d.locator('[data-tuning-action=smart]').click();
+ // The supplied score starts with one long A3 note. Find its drawn centre by
+ // pointer hit-testing around the center line, without preselecting a pitch.
+ const area=await canvas.boundingBox();
+ const height=await canvas.evaluate(c=>Number(c.dataset.pitchBottom));
+ const x=area.x+area.width*.27,mid=area.y+(22+height)/2;
+ for(const offset of [0,10,-10,20,-20,30,-30]){
+  await page.mouse.move(x,mid+offset);await page.mouse.down();
+  if(await canvas.getAttribute('data-smart-gesture')==='captured')break;
+  await page.mouse.up();
+ }
+ assert.equal(await canvas.getAttribute('data-smart-gesture'),'captured');
+ await page.mouse.move(x,mid-68);
+ await page.waitForFunction(()=>window.pcmTaps[0]?.revision.some(v=>v.peak>=100));
+ await page.waitForTimeout(275);
+ const before=await page.evaluate(()=>window.pcmTaps[0].revision.length);
+ assert.equal(requests.filter(p=>p==='/tune').length,0);
+ await page.mouse.up();
+ await page.waitForTimeout(120);
+ assert.equal(await page.evaluate(()=>window.pcmTaps[0].revision.length),before);
+ assert.equal(await canvas.getAttribute('data-smart-gesture'),'pitch-commit');
+ const pcmResult=await page.evaluate(()=>{
+  const {revision,record}=window.pcmTaps[0];const at=revision.find(r=>r.peak>=100).at;
+  function f(a,b){const x=record.filter(v=>v.at>=a&&v.at<b).flatMap(v=>v.pcm),ix=[];
+   for(let i=1;i<x.length;i++)if(x[i-1]<=0&&x[i]>0)ix.push(i);
+   if(ix.length<3)return null;const periods=ix.slice(1).map((v,i)=>v-ix[i]).sort((m,n)=>m-n);return 48000/periods[periods.length>>1];}
+  return {dry:f(at-.15,at-.05),changed:f(at+.12,at+.23)};
+ });
+ assert.ok(pcmResult.dry&&pcmResult.changed&&pcmResult.changed>pcmResult.dry*1.07,JSON.stringify(pcmResult));
+ assert.equal(requests.filter(p=>p==='/tune').length,1);
  assert.equal(requests.filter(r=>r==='/preview/prepare').length,1);
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({builtLocalReview:true,sourceRate,runningPreparedRenderer:true,prepareCount:1,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({builtLocalReview:true,sourceRate,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
 }finally{await browser?.close();prepared.close();await site.close();}
