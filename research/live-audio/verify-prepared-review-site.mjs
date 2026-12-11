@@ -9,7 +9,7 @@ import {startReviewSite,REVIEW_ORIGIN} from '../../vocal-engine/review-site.mjs'
 import {createAnalysisService} from '../../vocal-engine/analysis-service.mjs';
 import {createWorldPreparedService} from '../../vocal-engine/world-prepared-service.mjs';
 import {preparedTestVoice,preparedTestWav} from '../../vocal-engine/prepared-test-voice.mjs';
-import {encodePcm16} from '../../src/vocal-workflow.js';
+import {encodePcm16,readPcmWav} from '../../src/vocal-workflow.js';
 import {secondsAt} from '../../src/vocal-core.js';
 
 const [siteDir,analyzer,packer]=process.argv.slice(2);
@@ -54,7 +54,10 @@ try{
    const plan=req.postDataJSON().plan,rate=sourceRate,n=Math.round(rate*secondsAt(plan,plan.duration));
    assert.ok(n>=24000&&n<=rate*12,n);
    assert.equal(req.postDataJSON().modelId,voice.id);
-   wav=rate===48000?Buffer.from(preparedTestWav(plan)):Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>.16*Math.sin(2*Math.PI*329.6*i/rate)}));
+   const signal=preparedTestWav(plan),src=readPcmWav(signal);
+   wav=rate===src.rate?Buffer.from(signal):Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>{
+    const f=i*src.rate/rate,k=Math.floor(f),a=src.sample(k),b=src.sample(Math.min(k+1,src.frames-1));return a+(b-a)*(f-k);
+   }}));
    return route.fulfill({headers:cors,contentType:'audio/wav',body:wav});
   }
   if(url==='/analyze'){
