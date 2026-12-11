@@ -8,6 +8,7 @@ import {chromium} from 'playwright';
 import {startReviewSite,REVIEW_ORIGIN} from '../../vocal-engine/review-site.mjs';
 import {createAnalysisService} from '../../vocal-engine/analysis-service.mjs';
 import {createWorldPreparedService} from '../../vocal-engine/world-prepared-service.mjs';
+import {preparedTestVoice,preparedTestWav} from '../../vocal-engine/prepared-test-voice.mjs';
 import {encodePcm16} from '../../src/vocal-workflow.js';
 import {secondsAt} from '../../src/vocal-core.js';
 
@@ -18,7 +19,7 @@ const analysis=createAnalysisService(resolve(analyzer));
 const api='http://127.0.0.1:19470',requests=[],errors=[];
 const cors={'access-control-allow-origin':REVIEW_ORIGIN,'access-control-allow-headers':'authorization,content-type,x-jwoo-source-sha',
  'access-control-allow-methods':'GET,POST,OPTIONS','access-control-expose-headers':'x-jwoo-source-sha'};
-const voice={id:'fixture',label:'Synthetic',gender:'여성',credit:'Fixture',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']};
+const voice=preparedTestVoice;
 const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000);
 assert.ok([44100,48000].includes(sourceRate));
 let browser,wav;
@@ -37,7 +38,8 @@ try{
   if(url==='/render'){
    const plan=req.postDataJSON().plan,rate=sourceRate,n=Math.round(rate*secondsAt(plan,plan.duration));
    assert.ok(n>=24000&&n<=rate*12,n);
-   wav=Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>.16*Math.sin(2*Math.PI*329.6*i/rate)}));
+   assert.equal(req.postDataJSON().modelId,voice.id);
+   wav=rate===48000?Buffer.from(preparedTestWav(plan)):Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>.16*Math.sin(2*Math.PI*329.6*i/rate)}));
    return route.fulfill({headers:cors,contentType:'audio/wav',body:wav});
   }
   if(url==='/analyze'){
@@ -52,7 +54,7 @@ try{
   }
   return route.fulfill({status:404,headers:cors});
  });
- const xml=await readFile(new URL('../../tests/fixtures/J-WOO-5.3-device-fixture.musicxml',import.meta.url));
+ const xml=await readFile(new URL('./J-WOO-Prepared-Test-Signal.musicxml',import.meta.url));
  await page.goto(REVIEW_ORIGIN+'/?studio=desktop',{waitUntil:'domcontentloaded'});
  await page.locator('#file-input').setInputFiles({name:'fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:xml});
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));

@@ -36,6 +36,14 @@ try{
  assert.equal((await preflight('/preview/step','https://unrelated.invalid')).status,403);
  const wav=Buffer.from(encodePcm16({rate,channels:1,frames:rate*3,sample:i=>.15*Math.sin(2*Math.PI*220*i/rate)})),source=readPcmWav(wav),sha=hex(wav);
  if(packer){
+  const testPlan={duration:1920,tempos:[{position:0,bpm:100}],notes:[{position:0,duration:1920,tone:57,lyric:'아'}]};
+  const testBody=JSON.stringify({modelId:'jwoo-prepared-test-tone',plan:testPlan,style:{}});
+  assert.equal((await request('/render',{body:testBody,origin:webSite,key:web})).status,403);
+  assert.equal((await request('/render',{body:testBody,key:web})).status,403);
+  const test=await request('/render',{body:testBody});
+  assert.equal(test.status,200);
+  const tone=readPcmWav(new Uint8Array(await test.arrayBuffer()));
+  assert.equal(tone.rate,48000);assert.equal(tone.frames,115200);assert.ok(Math.abs(tone.sample(500))>.001);
   const prepare=(origin,key,sourceSha=sha)=>request('/preview/prepare',{body:wav,type:'audio/wav',origin,key,sha:sourceSha});
   assert.equal((await prepare(webSite,web)).status,403);
   assert.equal((await prepare(site,web)).status,403);

@@ -90,6 +90,8 @@ def main():
                          'JwooPayload/engine/jwoo_world_analysis.exe', 'JwooPayload/engine/pack-world-features.exe']:
             if not (a.out / required).is_file():
                 raise ValueError(f'missing {required}')
+        fixture = subprocess.check_output(['git','show',a.revision+':research/live-audio/J-WOO-Prepared-Test-Signal.musicxml'],cwd=ROOT)
+        (a.out / 'J-WOO-Prepared-Test-Signal.musicxml').write_bytes(fixture)
         launcher = (
             '@echo off\r\nsetlocal\r\nset "JWOO_DESKTOP_DEV_PREPARED=1"\r\n'
             'set "JWOO_DESKTOP_DEV_PAYLOAD=%~dp0JwooPayload"\r\n'
@@ -101,7 +103,8 @@ def main():
             'Windows x64 only. Native launch, audio latency and acceptance are UNVERIFIED.\n'
             'Extract to a NEW folder. Do not overwrite the previous J-WOO package.\n'
             'Close the previous J-WOO app first (same loopback ports). Run Start-Prepared-Preview.cmd.\n'
-            'Uses separate development settings and does not include any voice or personal files.\n'
+            'Uses separate development settings and does not include any model or personal files.\n'
+            'Open J-WOO-Prepared-Test-Signal.musicxml, select the built-in test signal, and click Generate Vocal WAV. No model installation is needed.\n'
             'Test a copy of your score. Live preview currently requires mono PCM16, 0.5–12 seconds; no seek/loop.\n'
             'Source revision: ' + a.revision + '\n', encoding='utf-8')
         manifest = [{'path': str(p.relative_to(a.out).as_posix()), 'bytes': p.stat().st_size, 'sha256': sha(p)}

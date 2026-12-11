@@ -6,6 +6,7 @@ import {readTuneBody,tuneWav} from './tuning-service.mjs';
 import {createTimingService} from './timing-service.mjs';
 import {createLivePreviewService,LIVE_WAV_LIMIT} from './live-preview-service.mjs';
 import {createWorldPreparedService,WORLD_PREPARED_WAV_LIMIT} from './world-prepared-service.mjs';
+import {preparedTestVoice,preparedTestWav} from './prepared-test-voice.mjs';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {createInstallManager,InstallError} from './install-manager.mjs';
 import {createSessionStore} from './session-store.mjs';
@@ -51,10 +52,10 @@ const bearer=value=>typeof value==='string'&&value.startsWith('Bearer ')?value.s
 const auth=(req)=>{const value=req.headers.authorization,a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);if(a.length===b.length&&timingSafeEqual(a,b))return true;
  if(desktopToken){const d=Buffer.from('Bearer '+desktopToken);if(a.length===d.length&&timingSafeEqual(a,d))return !!reviewOrigin&&req.headers.origin===reviewOrigin&&desktopRoutes.get(req.url)===req.method;}
  return !!session?.matches(bearer(value));};
-function liveAuth(req,service=livePreview){
+function liveAuth(req,service=livePreview,method='POST'){
  const value=Buffer.from(bearer(req.headers.authorization));
  const token=Buffer.from(desktopToken);
- return !!service&&req.headers.origin===reviewOrigin&&req.method==='POST'&&
+ return !!service&&req.headers.origin===reviewOrigin&&req.method===method&&
   value.length===token.length&&timingSafeEqual(value,token);
 }
 async function liveBody(req,limit){
@@ -185,7 +186,7 @@ const server=http.createServer(async(req,res)=>{
    res.end(out.pcm);return;
   }catch(e){json(e?.status||422,{error:e?.status?e.message:'PREVIEW_FAILED'});return;}
  }
- if(req.method==='GET'&&req.url==='/voices'){json(200,{voices:await voices(true)});return;}
+ if(req.method==='GET'&&req.url==='/voices'){const models=await voices(true);json(200,{voices:liveAuth(req,preparedPreview,'GET')?[preparedTestVoice,...models]:models});return;}
  if(req.method==='POST'&&req.url==='/timing'){
   if(!timingService){json(503,{error:'TIMING_UNAVAILABLE'});return;}
   if(rendering||analyzing||installer?.busy()){json(409,{error:'ENGINE_BUSY'});return;}
@@ -227,7 +228,10 @@ const server=http.createServer(async(req,res)=>{
  if(req.method==='POST'&&req.url==='/render'){
   if(rendering||analyzing||installer?.busy()){json(409,{error:'Engine busy'});return;}
   rendering=true;
-  try{const x=await body(req);if(!auth(req)){json(401,{error:'Unauthorized'});return;}validatePlan(x.plan);const model=(await voices()).find(v=>v.id===x.modelId);if(!model)throw Error('Model unavailable');const ustx=buildUstx(x.plan,model,x.style);const form=new FormData();form.append('file',new Blob([ustx],{type:'text/yaml'}),'jwoo.ustx');const wav=renderer?await renderNative(ustx,x.plan):await boundedWav(await upstream('/api/project/render?format=wav',{method:'POST',body:form}),x.plan);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);}
+  try{const x=await body(req);if(!auth(req)){json(401,{error:'Unauthorized'});return;}validatePlan(x.plan);if(x.modelId===preparedTestVoice.id){
+   if(!liveAuth(req,preparedPreview)){json(403,{error:'PREVIEW_DESKTOP_ONLY'});return;}
+   const wav=preparedTestWav(x.plan);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);return;
+  }const model=(await voices()).find(v=>v.id===x.modelId);if(!model)throw Error('Model unavailable');const ustx=buildUstx(x.plan,model,x.style);const form=new FormData();form.append('file',new Blob([ustx],{type:'text/yaml'}),'jwoo.ustx');const wav=renderer?await renderNative(ustx,x.plan):await boundedWav(await upstream('/api/project/render?format=wav',{method:'POST',body:form}),x.plan);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':wav.length});res.end(wav);}
   finally{rendering=false;}return;
  }
  json(404,{error:'Not found'});
