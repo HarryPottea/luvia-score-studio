@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 root = Path(sys.argv[1]).resolve(strict=True)
 revision = sys.argv[2]
+signature = sys.argv[3]
+assert signature in {'verified', 'upstream-dev-no-resource-seal'}
 manifest = root / 'J-WOO-DEV-MANIFEST.json'
 assert not manifest.exists()
 paths = [
@@ -37,5 +39,5 @@ for p in sorted(root.rglob('*')):
             sha = hashlib.file_digest(f, 'sha256').hexdigest()
         rows.append({'path': rel.as_posix(), 'sha256': sha, 'bytes': p.stat().st_size})
 with manifest.open('x') as f:
-    json.dump({'platform':'darwin-arm64','revision':revision,'nativeAcceptance':False,'files':rows}, f, indent=2)
+    json.dump({'platform':'darwin-arm64','revision':revision,'nativeAcceptance':False,'electronBundleSignature':signature,'eligibleForDelivery':False,'files':rows}, f, indent=2)
 print('MAC_PREPARED_DEV_STAGE_OK', revision, len(rows), 'physical=false')

@@ -2,11 +2,19 @@
 # Creates a separate Apple Silicon development folder, not an installer.
 # Do not edit the vendor Electron bundle, strip quarantine or touch release profiles.
 set -euo pipefail
-[[ $# = 6 ]] || { echo 'Usage: <native stage> <electron dist> <prepared site> <native packer> <new output> <exact revision>' >&2; exit 2; }
+[[ $# = 6 ]] || { echo 'Usage: <native stage> <pinned electron ZIP> <prepared site> <native packer> <new output> <exact revision>' >&2; exit 2; }
 [[ "$(uname -s):$(uname -m)" = Darwin:arm64 ]] || { echo 'Apple Silicon build host required' >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 stage="$(cd "$1" && pwd -P)"
-dist="$(cd "$2" && pwd -P)"
+archive="$2"
+[[ -f "$archive" && ! -L "$archive" ]]
+echo "dc75a922132e76691ab5fbbbd35c57faf0f584752ceb047cdb1cd207b3711eec  $archive" | shasum -a 256 -c
+dist="$(mktemp -d)"
+out=''
+cleanup() { rc=$?; rm -rf -- "$dist"; if [[ "$rc" != 0 && -n "$out" && "${owned:-0}" = 1 ]]; then rm -rf -- "$out"; fi; }
+trap cleanup EXIT
+/usr/bin/ditto -x -k "$archive" "$dist"
+
 site="$(cd "$3" && pwd -P)"
 packer="$4" out="$5" revision="$6"
 cd "$root"
@@ -20,10 +28,19 @@ for f in "$dist/version" "$dist/LICENSE" "$stage/licenses/Node-LICENSE.txt" "$st
  [[ -f "$f" && ! -L "$f" ]]
 done
 [[ "$(cat "$dist/version")" = 45.6.1 ]]
-/usr/bin/codesign --verify --deep --strict "$dist/Electron.app"
+signature=verified
+if ! signatureLog=$(/usr/bin/codesign --verify --deep --strict "$dist/Electron.app" 2>&1); then
+ echo "$signatureLog" >&2
+ # The official development ZIP ships without its app resource seal.
+ # A hosted test may use that exact hash-pinned archive as-is; a user
+ # candidate cannot use this exception. The OS is never reconfigured.
+ [[ "${CI:-}" = true && "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$out" = "$RUNNER_TEMP/jwoo-prepared-mac" ]]
+ [[ "$signatureLog" == *'code has no resources but signature indicates they must be present'* ]]
+ [[ ! -e "$dist/Electron.app/Contents/_CodeSignature/CodeResources" ]]
+ signature=upstream-dev-no-resource-seal
+fi
 mkdir "$out"
-cleanup() { rc=$?; if [[ "$rc" != 0 ]]; then rm -rf -- "$out"; fi; }
-trap cleanup EXIT
+owned=1
 p="$out/JwooPayload"; mkdir -p "$p" "$out/App"
 for part in runtime engine licenses; do
  [[ -d "$stage/$part" && ! -L "$stage/$part" ]]
@@ -38,7 +55,11 @@ git archive "$revision" -- src vocal-engine package.json | tar -xf - -C "$p"
 /usr/bin/ditto "$site" "$p/vocal-engine/review-site"
 /usr/bin/ditto "$dist/Electron.app" "$out/Electron.app"
 cp "$dist/LICENSE" "$out/Electron-LICENSE.txt"
-/usr/bin/codesign --verify --deep --strict "$out/Electron.app"
+if [[ "$signature" = verified ]]; then
+ /usr/bin/codesign --verify --deep --strict "$out/Electron.app"
+else
+ diff -qr "$dist/Electron.app" "$out/Electron.app"
+fi
 git show "$revision:research/live-audio/J-WOO-Prepared-Test-Signal.musicxml" > "$out/J-WOO-Prepared-Test-Signal.musicxml"
 cat > "$out/Start-Prepared-Preview.command" <<'LAUNCH'
 #!/bin/bash
@@ -57,4 +78,4 @@ Start with Start-Prepared-Preview.command using normal macOS permissions.
 No models are included. Open the accompanying MusicXML and select the built-in test signal.
 Exact revision: $revision. Physical device, listening and Logic acceptance not tested.
 README
-python3 "$root/research/live-audio/verify-mac-preview-payload.py" "$out" "$revision"
+python3 "$root/research/live-audio/verify-mac-preview-payload.py" "$out" "$revision" "$signature"

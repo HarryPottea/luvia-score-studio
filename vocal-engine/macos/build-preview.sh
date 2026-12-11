@@ -84,7 +84,7 @@ echo 'MAC_NATIVE_DISCOVERY_PASS'
 if [[ "${JWOO_MAC_PREPARED_STAGE:-0}" = 1 ]]; then
   [[ "${CI:-}" = true && "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$RID" = osx-arm64 ]]
   [[ "${JWOO_PREPARED_MAC_OUTPUT:-}" = "$RUNNER_TEMP/jwoo-prepared-mac" ]]
-  bash "$ROOT/research/live-audio/stage-mac-prepared-preview.sh" "$STAGE" "$ROOT/desktop/node_modules/electron/dist" \
+  bash "$ROOT/research/live-audio/stage-mac-prepared-preview.sh" "$STAGE" "$RUNNER_TEMP/electron-v45.6.1-darwin-arm64.zip" \
     "$JWOO_PREPARED_MAC_SITE" "$JWOO_PREPARED_MAC_PACKER" "$JWOO_PREPARED_MAC_OUTPUT" "$GITHUB_SHA"
   exit 0
 fi

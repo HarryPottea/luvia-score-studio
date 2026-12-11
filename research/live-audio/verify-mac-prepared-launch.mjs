@@ -9,6 +9,7 @@ if(process.platform!=='darwin'||process.arch!=='arm64'||process.env.CI!=='true'|
 const manifest=JSON.parse(await readFile(join(root,'J-WOO-DEV-MANIFEST.json'),'utf8'));
 assert.equal(manifest.revision,process.env.GITHUB_SHA);
 assert.equal(manifest.nativeAcceptance,false);
+assert.equal(manifest.eligibleForDelivery,false);
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('JWOO_')&&!k.startsWith('OPENUTAU_')&&!['NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE'].includes(k)));
 Object.assign(env,{JWOO_DESKTOP_DEV_PREPARED:'1',JWOO_DESKTOP_DEV_PAYLOAD:join(root,'JwooPayload')});
 const app=await electron.launch({executablePath:join(root,'Electron.app','Contents','MacOS','Electron'),args:[join(root,'App')],env,timeout:120000});
