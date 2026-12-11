@@ -74,17 +74,21 @@ try{
  assert.ok(initial>=4,'The prepared worklet must output PCM before editing');
  await page.mouse.move(x,mid-68);
  await page.waitForFunction(()=>{const t=window.preparedSmokeTaps[0];const e=t?.edits.find(v=>v.peak>=100);return e&&t.frames.at(-1)?.at>e.at+.26;},{},{timeout:5000});
- const observation=await page.evaluate(()=>{
-  const t=window.preparedSmokeTaps[0],at=t.edits.find(v=>v.peak>=100).at;
-  function hz(a,b){
-   const pcm=t.frames.filter(f=>f.at>=a&&f.at<b).flatMap(f=>f.pcm),cross=[];
-   for(let i=1;i<pcm.length;i++)if(pcm[i-1]<=0&&pcm[i]>0)cross.push(i);
-   if(cross.length<3)return null;
-   const periods=cross.slice(1).map((v,i)=>v-cross[i]).sort((a,b)=>a-b);
-   return t.rate/periods[periods.length>>1];
-  }
-  return {original:hz(at-.15,at-.05),edited:hz(at+.12,at+.23),revisions:t.edits.length};
- });
+ async function pitchFor(which){
+  return page.evaluate(which=>{
+   const t=window.preparedSmokeTaps[0];
+   const at=(which==='undo'?t.edits.at(-1):t.edits.find(v=>v.peak>=100)).at;
+   function hz(a,b){
+    const pcm=t.frames.filter(f=>f.at>=a&&f.at<b).flatMap(f=>f.pcm),cross=[];
+    for(let i=1;i<pcm.length;i++)if(pcm[i-1]<=0&&pcm[i]>0)cross.push(i);
+    if(cross.length<3)return null;
+    const periods=cross.slice(1).map((v,i)=>v-cross[i]).sort((a,b)=>a-b);
+    return t.rate/periods[periods.length>>1];
+   }
+   return {original:hz(at-.15,at-.05),edited:hz(at+.12,at+.23),revisions:t.edits.length};
+  },which);
+ }
+ const observation=await pitchFor('drag');
  assert.ok(observation.original&&observation.edited>observation.original*1.07,JSON.stringify(observation));
  await page.mouse.up();
  assert.equal(await canvas.getAttribute('data-smart-gesture'),'pitch-commit');
@@ -94,6 +98,15 @@ try{
  assert.deepEqual(graph,[{prepares:1,revisions:observation.revisions}]);
  console.log('MAC_PREPARED_STUDIO_REAL_NATIVE_STARTUP_PASS',manifest.revision,'preparedGraph=true physical=false logic=false');
  console.log('MAC_PREPARED_STUDIO_DRAG_PCM_PASS',JSON.stringify({...observation,physical:false}));
+ await dialog.locator('[data-tuning-action=undo]').click();
+ await page.waitForFunction(count=>{
+  const t=window.preparedSmokeTaps[0],e=t?.edits.at(-1);
+  return t?.edits.length===count+1&&e.peak===0&&t.frames.at(-1)?.at>e.at+.26;
+ },observation.revisions,{timeout:5000});
+ const restored=await pitchFor('undo');
+ assert.ok(restored.edited&&Math.abs(restored.edited/observation.original-1)<.04,JSON.stringify(restored));
+ assert.deepEqual(await page.evaluate(()=>window.preparedSmokeTaps.map(t=>t.prepares)),[1]);
+ console.log('MAC_PREPARED_STUDIO_UNDO_PCM_PASS',JSON.stringify({restored:restored.edited,physical:false}));
 }finally{
  // Handle the confirmation even if the test failed before its last action.
  const proc=app.process();
