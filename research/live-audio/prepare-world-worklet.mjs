@@ -6,7 +6,10 @@ import {join,resolve} from 'node:path';
 const [from,to]=process.argv.slice(2);
 if(!from||!to||resolve(from)===resolve(to))throw Error('Usage: <WORLD src directory> <separate output directory>');
 const root=resolve(to);
-let cpp=await readFile(join(from,'synthesisrealtime.cpp'),'utf8'),h=await readFile(join(from,'world','synthesisrealtime.h'),'utf8');
+// Git on Windows may check out identical source using CRLF. Canonicalize
+// line endings only; all other changes still fail the pinned digest checks.
+const sourceText=async p=>(await readFile(p,'utf8')).replace(/\r\n/g,'\n');
+let cpp=await sourceText(join(from,'synthesisrealtime.cpp')),h=await sourceText(join(from,'world','synthesisrealtime.h'));
 const sha=s=>createHash('sha256').update(s).digest('hex');
 if(sha(cpp)!=='01403f641a1dce3de564335859b82815162bdee2ae7e25b5fa2288930539f5f2'||sha(h)!=='a0f21ec940cc6e692ef6e4cdce6e920c79ae3faff605bb5816ef19686dc60739')throw Error('Unexpected WORLD revision');
 function replace(str,old,next){
