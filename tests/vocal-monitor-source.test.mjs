@@ -9,7 +9,8 @@ test('48k preview is exactly source PCM and conversion bounds are enforced',()=>
  const wav=wave(48000,i=>.4*Math.sin(i*.071),24001),out=prepareMonitorPcm(wav);
  assert.equal(out.length,24001);assert.ok(out.every((v,i)=>v===wav.sample(i)));
  assert.throws(()=>monitorFrameCount({...wav,channels:2}),/Unsupported/);
- assert.throws(()=>monitorFrameCount({...wav,frames:576001}),/Unsupported/);
+ assert.equal(monitorFrameCount({...wav,frames:1440000}),1440000);
+ assert.throws(()=>monitorFrameCount({...wav,frames:1440001}),/Unsupported/);
 });
 test('44.1k monitor maps the original timeline once and carries audible frequency',()=>{
  const rate=44100,f=437,w=wave(rate,i=>.3*Math.sin(2*Math.PI*f*i/rate),rate+3);

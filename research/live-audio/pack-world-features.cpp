@@ -14,7 +14,7 @@ int main(int argc,char** argv){
   if(argc!=3||std::string(argv[1])==argv[2])throw std::runtime_error("usage: source.f32 prepared.bin");
   std::ifstream input(argv[1],std::ios::ate|std::ios::binary);
   const auto bytes=static_cast<std::streamoff>(input.tellg());
-  if(!input||bytes<2*rate||bytes>48*rate||bytes%4)throw std::runtime_error("source bounds");
+  if(!input||bytes<2*rate||bytes>4*30*rate||bytes%4)throw std::runtime_error("source bounds");
   std::vector<float> source(bytes/4);
   input.seekg(0);if(!input.read(reinterpret_cast<char*>(source.data()),bytes))throw std::runtime_error("source truncated");
   if(!std::all_of(source.begin(),source.end(),[](float x){return std::isfinite(x)&&std::abs(x)<=1;}))
@@ -32,7 +32,7 @@ int main(int argc,char** argv){
   const auto write=[&](const std::vector<double>& v){output.write(reinterpret_cast<const char*>(v.data()),v.size()*sizeof(double));};
   write(prepared.f0);
   // F0 stays binary64. The large prior spectral tables need only binary32
-  // on disk/IPC; the Worklet restores them to binary64 before synthesis.
+  // on disk/IPC and in memory; the current synthesis rows expand on demand.
   std::vector<float> row(fft/2+1);
   const auto writeSpectral=[&](const std::vector<std::vector<double>>& rows){
     for(const auto& v:rows){

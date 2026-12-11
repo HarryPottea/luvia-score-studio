@@ -1,11 +1,11 @@
 // Research only. Everything except a small revision or the next output
 // quantum is prepared/allocated before playback; no browser fetch per block.
-const rate=48000,hop=480,quantum=128,fft=4096,bins=2049,maxSamples=12*rate;
+const rate=48000,hop=480,quantum=128,fft=4096,bins=2049,maxSamples=30*rate;
 export function parsePreparedWorld(buffer) {
  if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<32)throw Error('Invalid prepared WORLD binary');
  const h=new DataView(buffer),version=h.getUint32(4,true),samples=h.getUint32(12,true),frames=h.getUint32(16,true),size=h.getUint32(20,true);
  if(h.getUint32(0,true)!==0x3154574a||!([1,2].includes(version))||h.getUint32(8,true)!==rate||size!==fft||
-    samples<rate/2||samples>maxSamples||frames!==Math.floor(samples/hop)+11||h.getUint32(24,true)||h.getUint32(28,true))
+    samples<rate/2||samples>(version===1?12*rate:maxSamples)||frames!==Math.floor(samples/hop)+11||h.getUint32(24,true)||h.getUint32(28,true))
    throw Error('Prepared WORLD metadata mismatch');
  let p=32+4*(samples+(samples&1));
  const Spectral=version===1?Float64Array:Float32Array;
@@ -18,6 +18,11 @@ export function parsePreparedWorld(buffer) {
 export function createWorldWasmRenderer(module,buffer){
  if(!(module instanceof WebAssembly.Module))throw Error('Expected precompiled WORLD module');
  const src=parsePreparedWorld(buffer);
+ // Legacy binary64 inputs must pass the original domain bounds before
+ // conversion: a tiny negative float64 must not round into valid -0.
+ if(src.spectrum instanceof Float64Array&&(!src.spectrum.every(v=>Number.isFinite(v)&&v>=0&&v<=1e8)||
+    !src.aperiodic.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('WORLD Wasm rejected prepared analysis');
+
  // The fixed research module is self-contained. Never construct imports.
  if(WebAssembly.Module.imports(module).length)throw Error('Unexpected WORLD Wasm imports');
  const e=new WebAssembly.Instance(module).exports;
@@ -30,8 +35,8 @@ export function createWorldWasmRenderer(module,buffer){
   };
   view(Float32Array,e.jwoo_render_source(id),src.source.length).set(src.source);
   view(Float64Array,e.jwoo_render_f0(id),src.f0.length).set(src.f0);
-  view(Float64Array,e.jwoo_render_spectrum(id),src.spectrum.length).set(src.spectrum);
-  view(Float64Array,e.jwoo_render_aperiodic(id),src.aperiodic.length).set(src.aperiodic);
+  view(Float32Array,e.jwoo_render_spectrum_f32(id),src.spectrum.length).set(src.spectrum);
+  view(Float32Array,e.jwoo_render_aperiodic_f32(id),src.aperiodic.length).set(src.aperiodic);
   if(e.jwoo_render_seal(id)!==1)throw Error('WORLD Wasm rejected prepared analysis');
   const cents=view(Float32Array,e.jwoo_render_cents(id),src.controls),wet=view(Float32Array,e.jwoo_render_wet(id),src.controls);
   const output=view(Float32Array,e.jwoo_render_output(id),quantum);

@@ -38,8 +38,8 @@ int main(){
   std::copy(cached.f0.begin(),cached.f0.end(),jwoo_render_f0(s));
   const int bins=cached.fft/2+1;
   for(size_t i=0;i<cached.f0.size();++i){
-    std::copy_n(cached.sp[i].data(),bins,jwoo_render_spectrum(s)+i*bins);
-    std::copy_n(cached.ap[i].data(),bins,jwoo_render_aperiodic(s)+i*bins);
+    std::copy_n(cached.sp[i].data(),bins,jwoo_render_spectrum_f32(s)+i*bins);
+    std::copy_n(cached.ap[i].data(),bins,jwoo_render_aperiodic_f32(s)+i*bins);
   }
   assert(jwoo_render_seal(s)==1&&jwoo_render_seal(s)==0);
   assert(!jwoo_render_source(s)&&!jwoo_render_f0(s));

@@ -9,12 +9,12 @@ import {promisify} from 'node:util';
 import {readPcmWav} from '../src/vocal-workflow.js';
 import {monitorFrameCount,prepareMonitorPcm} from '../src/vocal-monitor-source.js';
 const run=promisify(execFile),rate=48000,hop=480,fft=4096,bins=2049;
-export const WORLD_PREPARED_WAV_LIMIT=2*12*96000+8192;
+export const WORLD_PREPARED_WAV_LIMIT=2*30*96000+8192;
 const binarySize=(samples,frames,version)=>32+4*(samples+(samples&1))+8*frames+(version===1?16:8)*frames*bins;
 function fail(message,status=422){return Object.assign(Error(message),{status});}
 function validatePack(data,n){
  const frames=Math.floor(n/hop)+11,version=data.length>=32?data.readUInt32LE(4):0;
- if(![1,2].includes(version)||data.length!==binarySize(n,frames,version)||data.readUInt32LE(0)!==0x3154574a||
+ if(![1,2].includes(version)||(version===1&&n>12*rate)||data.length!==binarySize(n,frames,version)||data.readUInt32LE(0)!==0x3154574a||
     data.readUInt32LE(8)!==rate||data.readUInt32LE(12)!==n||data.readUInt32LE(16)!==frames||
     data.readUInt32LE(20)!==fft||data.readUInt32LE(24)||data.readUInt32LE(28))
   throw fail('PREPARED_WORLD_OUTPUT_INVALID');
@@ -51,7 +51,7 @@ export function createWorldPreparedService(executable){
     await writeFile(input,marks,{flag:'wx',mode:0o600,signal:combined});
     try{await run(executable,[input,output],{signal:combined,timeout:45000,maxBuffer:65536,windowsHide:true});}
     catch{throw fail(combined.aborted?'PREPARED_WORLD_CANCELLED':'PREPARED_WORLD_ANALYSIS_FAILED');}
-    const expected=[1,2].map(v=>binarySize(monitorFrames,Math.floor(monitorFrames/hop)+11,v));
+    const expected=(monitorFrames<=12*rate?[1,2]:[2]).map(v=>binarySize(monitorFrames,Math.floor(monitorFrames/hop)+11,v));
     if(!expected.includes((await stat(output)).size))throw fail('PREPARED_WORLD_OUTPUT_INVALID');
     const packed=validatePack(await readFile(output,{signal:combined}),monitorFrames);
     if(ticket!==epoch||closed||combined.aborted)throw fail('PREPARED_WORLD_CANCELLED');

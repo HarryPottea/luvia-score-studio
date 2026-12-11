@@ -9,8 +9,8 @@
 #include <vector>
 
 namespace {
-constexpr uint32_t rate=48000,hop=480,block=128,maxSamples=rate*12;
-constexpr uint32_t framesAhead=10,fft=4096,bins=fft/2+1;
+constexpr uint32_t rate=48000,hop=480,block=128,maxSamples=rate*30;
+constexpr uint32_t framesAhead=10,fft=4096,bins=fft/2+1,ringSlots=8;
 bool finiteBound(double x,double lo,double hi){return std::isfinite(x)&&x>=lo&&x<=hi;}
 }
 struct JwooRender {
@@ -18,17 +18,18 @@ struct JwooRender {
   WorldSynthesizer synth{};
   bool sealed=false,failed=false;
   uint32_t fed=0,cursor=0,revision=0;
-  std::vector<float> source;
-  std::vector<double> f0,spectrum,aperiodic,target,cents,wet,applied;
-  std::vector<double*> sp,ap;
+  std::vector<float> source,spectrum,aperiodic;
+  std::vector<double> f0,target,cents,wet,applied;
+  std::array<double,ringSlots*bins> spectralSlots{},aperiodicSlots{};
+  std::array<double*,ringSlots> sp{},ap{};
   std::vector<float> editCents,editWet;
   std::array<float,block> output{};
   explicit JwooRender(uint32_t n,uint32_t f):
     samples(n),frames(f),controls(n/hop+1),
-    source(n),f0(f),spectrum(f*bins),aperiodic(f*bins),
-    target(f),cents(f),wet(f),applied(f),sp(f),ap(f),editCents(controls),editWet(controls){
-    for(uint32_t i=0;i<frames;++i){sp[i]=spectrum.data()+i*bins;ap[i]=aperiodic.data()+i*bins;}
-    InitializeSynthesizer(rate,10,fft,block,8,&synth);
+    source(n),spectrum(f*bins),aperiodic(f*bins),f0(f),
+    target(f),cents(f),wet(f),applied(f),editCents(controls),editWet(controls){
+    for(uint32_t i=0;i<ringSlots;++i){sp[i]=spectralSlots.data()+i*bins;ap[i]=aperiodicSlots.data()+i*bins;}
+    InitializeSynthesizer(rate,10,fft,block,ringSlots,&synth);
   }
   ~JwooRender(){DestroySynthesizer(&synth);}
   JwooRender(const JwooRender&)=delete;
@@ -39,7 +40,14 @@ struct JwooRender {
     for(unsigned k=0;!ready&&fed<frames&&k<8;++k){
       applied[fed]=f0[fed]>0?wet[fed]:0;
       target[fed]=f0[fed]*std::exp2((applied[fed]>0?cents[fed]:0)/1200.0);
-      if(!AddParameters(target.data()+fed,1,sp.data()+fed,ap.data()+fed,&synth))break;
+      // WORLD retains the two row pointers until current_pointer2 releases
+      // the slot. Never overwrite a still-live row, even when AddParameters
+      // would otherwise reject it as full.
+      if(synth.head_pointer-synth.current_pointer2>=static_cast<int>(ringSlots))break;
+      const auto slot=static_cast<uint32_t>(synth.head_pointer)%ringSlots;
+      std::copy_n(spectrum.data()+fed*bins,bins,sp[slot]);
+      std::copy_n(aperiodic.data()+fed*bins,bins,ap[slot]);
+      if(!AddParameters(target.data()+fed,1,sp.data()+slot,ap.data()+slot,&synth))break;
       ++fed;
       ready=Synthesis2(&synth);
     }
@@ -70,8 +78,8 @@ JwooRender* jwoo_render_create(uint32_t samples,uint32_t frames,uint32_t fftSize
 void jwoo_render_destroy(JwooRender* r){delete r;}
 float* jwoo_render_source(JwooRender* r){return r&&!r->sealed?r->source.data():nullptr;}
 double* jwoo_render_f0(JwooRender* r){return r&&!r->sealed?r->f0.data():nullptr;}
-double* jwoo_render_spectrum(JwooRender* r){return r&&!r->sealed?r->spectrum.data():nullptr;}
-double* jwoo_render_aperiodic(JwooRender* r){return r&&!r->sealed?r->aperiodic.data():nullptr;}
+float* jwoo_render_spectrum_f32(JwooRender* r){return r&&!r->sealed?r->spectrum.data():nullptr;}
+float* jwoo_render_aperiodic_f32(JwooRender* r){return r&&!r->sealed?r->aperiodic.data():nullptr;}
 float* jwoo_render_cents(JwooRender* r){return r?r->editCents.data():nullptr;}
 float* jwoo_render_wet(JwooRender* r){return r?r->editWet.data():nullptr;}
 int jwoo_render_seal(JwooRender* r){

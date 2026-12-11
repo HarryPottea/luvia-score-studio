@@ -20,7 +20,7 @@ const api='http://127.0.0.1:19470',requests=[],errors=[];
 const cors={'access-control-allow-origin':REVIEW_ORIGIN,'access-control-allow-headers':'authorization,content-type,x-jwoo-source-sha',
  'access-control-allow-methods':'GET,POST,OPTIONS','access-control-expose-headers':'x-jwoo-source-sha'};
 const voice=preparedTestVoice;
-const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000);
+const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000),longFixture=process.env.JWOO_FIXTURE_LONG==='1';
 assert.ok([44100,48000].includes(sourceRate));
 let browser,wav;
 try{
@@ -52,9 +52,12 @@ try{
   if(url==='/voices')return route.fulfill({headers:cors,json:{voices:[voice]}});
   if(url==='/render'){
    const plan=req.postDataJSON().plan,rate=sourceRate,n=Math.round(rate*secondsAt(plan,plan.duration));
-   assert.ok(n>=24000&&n<=rate*12,n);
+   assert.ok(n>=24000&&n<=rate*(longFixture?30:12),n);
    assert.equal(req.postDataJSON().modelId,voice.id);
-   const signal=preparedTestWav(plan),src=readPcmWav(signal);
+   const signal=longFixture?encodePcm16({rate:48000,channels:1,frames:Math.round(n*48000/rate),sample:i=>{
+    const t=i/48000,hz=i<n*24000/rate?220:261.626;
+    return .14*Math.sin(2*Math.PI*hz*t+.15*Math.sin(t*20));
+   }}):preparedTestWav(plan),src=readPcmWav(signal);
    wav=rate===src.rate?Buffer.from(signal):Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>{
     const f=i*src.rate/rate,k=Math.floor(f),a=src.sample(k),b=src.sample(Math.min(k+1,src.frames-1));return a+(b-a)*(f-k);
    }}));
@@ -72,7 +75,8 @@ try{
   }
   return route.fulfill({status:404,headers:cors});
  });
- const xml=await readFile(new URL('./J-WOO-Prepared-Test-Signal.musicxml',import.meta.url));
+ const originalXml=await readFile(new URL('./J-WOO-Prepared-Test-Signal.musicxml',import.meta.url),'utf8');
+ const xml=Buffer.from(longFixture?originalXml.replace('>100<','>20<').replace('tempo="100"','tempo="20"'):originalXml);
  await page.goto(REVIEW_ORIGIN+'/?studio=desktop',{waitUntil:'domcontentloaded'});
  await page.locator('#file-input').setInputFiles({name:'fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:xml});
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
@@ -119,5 +123,5 @@ try{
  assert.equal(requests.filter(r=>r==='/preview/prepare').length,1);
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({builtLocalReview:true,sourceRate,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
 }finally{await browser?.close();prepared.close();await site.close();}

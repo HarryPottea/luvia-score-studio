@@ -11,8 +11,8 @@ JwooRender* jwoo_render_create(uint32_t samples, uint32_t frames, uint32_t fft_s
 void jwoo_render_destroy(JwooRender*);
 float* jwoo_render_source(JwooRender*);     // samples
 double* jwoo_render_f0(JwooRender*);       // frames
-double* jwoo_render_spectrum(JwooRender*); // frames * (fft_size/2 + 1)
-double* jwoo_render_aperiodic(JwooRender*);
+float* jwoo_render_spectrum_f32(JwooRender*); // frames * (fft_size/2 + 1)
+float* jwoo_render_aperiodic_f32(JwooRender*);
 int jwoo_render_seal(JwooRender*);
 float* jwoo_render_cents(JwooRender*);     // revision staging slice, floor(samples/480)+1 entries
 float* jwoo_render_wet(JwooRender*);

@@ -7,7 +7,7 @@ const sinc=x=>Math.abs(x)<1e-14?1:Math.sin(Math.PI*x)/(Math.PI*x);
 export function monitorFrameCount(wav){
  if(!wav||wav.format!==1||wav.channels!==1||wav.bits!==16||!Number.isInteger(wav.rate)||
     wav.rate<16000||wav.rate>96000||wav.rate%100||!Number.isInteger(wav.frames)||
-    wav.frames<wav.rate/2||wav.frames>wav.rate*12)throw Error('Unsupported live preview source');
+    wav.frames<wav.rate/2||wav.frames>wav.rate*30)throw Error('Unsupported live preview source');
  return Math.ceil(wav.frames*MONITOR_RATE/wav.rate);
 }
 export function prepareMonitorPcm(wav){
