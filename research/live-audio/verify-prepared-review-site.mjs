@@ -33,12 +33,16 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const revision=[],record=[],tap=context.createScriptProcessor(1024,1,1);
+    const revision=[],record=[],handoff=[],tap=context.createScriptProcessor(1024,1,1);
     const send=this.port.postMessage.bind(this.port);
-    this.port.postMessage=(m,transfer)=>{if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});return send(m,transfer);};
+    this.port.postMessage=(m,transfer)=>{
+     if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});
+     const bytes=m.type==='prepare'?m.prepared.byteLength:0,result=send(m,transfer);
+     if(bytes)handoff.push({bytes,detached:m.prepared.byteLength===0});return result;
+    };
     tap.onaudioprocess=e=>{record.push({at:e.playbackTime,pcm:Array.from(e.inputBuffer.getChannelData(0))});};
     this.connect(tap);tap.connect(context.destination);
-    window.pcmTaps.push({revision,record});
+    window.pcmTaps.push({revision,record,handoff});
    }
   };
  });
@@ -111,6 +115,8 @@ try{
  await page.waitForTimeout(120);
  assert.equal(await page.evaluate(()=>window.pcmTaps[0].revision.length),before);
  assert.equal(await canvas.getAttribute('data-smart-gesture'),'pitch-commit');
+ const handoff=await page.evaluate(()=>window.pcmTaps[0].handoff);
+ assert.equal(handoff.length,1);assert.ok(handoff[0].detached&&handoff[0].bytes>(longFixture?40000000:5000000));
  const pcmResult=await page.evaluate(()=>{
   const {revision,record}=window.pcmTaps[0];const at=revision.find(r=>r.peak>=100).at;
   function f(a,b){const x=record.filter(v=>v.at>=a&&v.at<b).flatMap(v=>v.pcm),ix=[];
@@ -123,5 +129,5 @@ try{
  assert.equal(requests.filter(r=>r==='/preview/prepare').length,1);
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,bufferTransferred:handoff[0].bytes,...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
 }finally{await browser?.close();prepared.close();await site.close();}

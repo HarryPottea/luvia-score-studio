@@ -13,14 +13,16 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
      !actual.source.every((v,i)=>Number.isFinite(v)&&Math.abs(v-monitor[i])<=epsilon))
    throw Error('WORLD preview returned different monitor PCM');
   const model=createLivePitchControls({analysis,plan:source.plan,sourceSha256:analysis.sourceSha256});
-  let node,closed=false,started=false,revision=0,pending=null;
+  let node,closed=false,started=false,ready=false,revision=0,pending=null;
+  let resolveFirst=null,readyTimer=null;
+  function settle(value){clearTimeout(readyTimer);readyTimer=null;const done=resolveFirst;resolveFirst=null;done?.(value);}
   function send(){
-   if(!node||!pending)return;
+   if(!node||!ready||!pending)return;
    const {cents,wet}=pending;
    node.port.postMessage({type:'edit',revision,cents,wet},[cents.buffer,wet.buffer]);pending=null;
   }
   async function close(){
-   if(closed)return;closed=true;pending=null;
+   if(closed)return;closed=true;pending=null;settle(false);
    if(node){node.port.postMessage({type:'close'});node.port.onmessage=null;node.disconnect();node.port.close();node=null;}
   }
   function fail(reason){if(!closed){void close();onError(reason instanceof Error?reason:Error(reason));}}
@@ -41,14 +43,21 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
      const url=workletUrl||new URL('./world-wasm-worklet.mjs',import.meta.url).href;
      await Promise.all([context.audioWorklet.addModule(url),context.resume()]);
      if(closed)return false;
-     node=new AudioWorkletNode(context,'jwoo-world-research',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{module,prepared}});
+     node=new AudioWorkletNode(context,'jwoo-world-research',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{module}});
      node.onprocessorerror=()=>fail('WORLD fixture audio processor failed');
+     const first=new Promise(r=>{resolveFirst=r;});
+     readyTimer=setTimeout(()=>fail('실시간 피치 재생 준비 시간을 초과했습니다.'),8000);
      node.port.onmessage=({data:m})=>{
+      if(m?.type==='ready'&&!ready){ready=true;send();node.port.postMessage({type:'start'});}
+      if(m?.type==='first')settle(true);
       if(m?.type==='clock'&&Number.isInteger(m.samples))onClock(m.samples/48000);
       if(m?.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
       if(m?.type==='fail'||m?.type==='reject')fail('WORLD fixture render or edit rejected at '+(m.samples??m.revision));
      };
-     node.connect(context.destination);send();node.port.postMessage({type:'start'});return true;
+     node.connect(context.destination);
+     // Transfer ownership after comparing the packed source to local PCM.
+     // processorOptions clones its contents; a 30-second pack is about 55 MB.
+     node.port.postMessage({type:'prepare',prepared},[prepared]);return await first;
     }catch(e){fail(e);return false;}
    },close
   };
