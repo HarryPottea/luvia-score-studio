@@ -14,7 +14,7 @@ cd "$root"
 [[ ! -e "$out" && ! -L "$out" ]]
 for f in "$dist/Electron.app/Contents/MacOS/Electron" "$stage/runtime/node" "$stage/engine/JwooRender" "$stage/engine/jwoo_world_analysis" "$packer"; do
  [[ -f "$f" && -x "$f" && ! -L "$f" ]]
- /usr/bin/lipo -verify_arch arm64 "$f"
+ /usr/bin/lipo "$f" -verify_arch arm64
 done
 for f in "$dist/version" "$dist/LICENSE" "$stage/licenses/Node-LICENSE.txt" "$stage/licenses/OpenUtau-LICENSE.txt" "$stage/licenses/WORLD-LICENSE.txt" "$stage/licenses/Signalsmith-Stretch-LICENSE.txt" "$stage/licenses/Signalsmith-Linear-LICENSE.txt" "$site/index.html" "$site/assets/jwoo-prepared-preview/renderer.wasm"; do
  [[ -f "$f" && ! -L "$f" ]]

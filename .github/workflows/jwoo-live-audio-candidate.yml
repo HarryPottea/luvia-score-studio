@@ -68,6 +68,8 @@ jobs:
             npx --no install-electron
             node -e "const fs=require('node:fs');const p=require('electron');if(require('electron/package.json').version!=='45.6.1'||typeof p!=='string'||!fs.statSync(p).isFile())throw Error('Missing pinned Electron binary');console.log('ELECTRON_BINARY_READY 45.6.1')"
             test -x node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+            /usr/bin/lipo node_modules/electron/dist/Electron.app/Contents/MacOS/Electron -verify_arch arm64
+            /usr/bin/codesign --verify --deep --strict node_modules/electron/dist/Electron.app
           )
           git init "$RUNNER_TEMP/jwoo-world"
           git -C "$RUNNER_TEMP/jwoo-world" fetch --depth=1 https://github.com/mmorise/World.git c794856b537758a3d300757db2e5e31685a822c2
