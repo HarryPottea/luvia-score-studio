@@ -1,0 +1,31 @@
+// Sample-domain clock, bounded buffer; no allocating audio blocks or capturing
+// user audio here. A missed deadline ends the experimental preview visibly.
+class PcmPreview extends AudioWorkletProcessor {
+ constructor({processorOptions:{epoch}}){
+  super();
+  this.epoch=epoch;this.queue=new Float32Array(2048);
+  this.read=this.write=0;this.end=-1;this.playing=this.failed=false;
+  this.port.onmessage=({data:m})=>{
+   if(m?.epoch!==epoch||this.failed)return;
+   if(m.type==='start'){this.playing=true;return;}
+   if(m.type==='end'&&m.frames===this.write){this.end=m.frames;return;}
+   if(m.type!=='pcm'||this.end>=0||!(m.pcm instanceof Float32Array)||m.pcm.length>1024||
+    m.start!==this.write||m.pcm.length>this.queue.length-(this.write-this.read)){this.fail();return;}
+   for(let i=0;i<m.pcm.length;i++)this.queue[(this.write+i)&2047]=m.pcm[i];
+   this.write+=m.pcm.length;
+  };
+ }
+ send(type){this.port.postMessage({type,epoch:this.epoch,read:this.read});}
+ fail(){this.failed=true;this.send('error');}
+ process(_inputs,outputs){
+  if(this.failed)return false;
+  const out=outputs[0]?.[0];
+  if(!out||!this.playing)return true;
+  const remaining=this.end<0?out.length:Math.min(out.length,this.end-this.read);
+  if(this.write-this.read<remaining){this.fail();return false;}
+  for(let i=0;i<remaining;i++)out[i]=this.queue[this.read++&2047];
+  if(this.read===this.end){this.send('done');return false;}
+  this.send('clock');return true;
+ }
+}
+registerProcessor('jwoo-desktop-pcm-preview',PcmPreview);

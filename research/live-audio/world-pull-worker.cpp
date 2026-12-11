@@ -23,12 +23,19 @@ struct Worker {
   size_t fed=0, cursor=0;
   uint64_t revision=0;
 
-  explicit Worker(std::vector<double> pcm):
-    source(std::move(pcm)), features(prepare(source)),synth(features.fft),
-    target(features.f0), offsets(target.size()),wet(target.size()),applied(target.size()) {}
+  // Give the analyzer/synthesizer bounded lookahead at EOF without emitting padding.
+  static Prepared prepareSource(const std::vector<double>& pcm,bool pad) {
+    if(!pad)return prepare(pcm);
+    auto buffered=pcm; buffered.resize(pcm.size()+rate/10);
+    return prepare(buffered);
+  }
+  size_t controlFrames() const {return source.size()/(rate/100)+1;}
+  explicit Worker(std::vector<double> pcm,bool dry):
+    source(std::move(pcm)), features(prepareSource(source,dry)),synth(features.fft),
+    target(features.f0), offsets(target.size()),wet(target.size()),applied(target.size()) {blendSource=dry;}
 
   void patch(uint64_t rev,size_t start,size_t n,std::istream& in,bool mix) {
-    if(rev<=revision||!n||n>128||start>=target.size()||n>target.size()-start||(mix&&revision&&!blendSource)||(!mix&&blendSource))
+    if(rev<=revision||!n||n>128||start>=controlFrames()||n>controlFrames()-start||(mix&&revision&&!blendSource)||(!mix&&blendSource))
       throw std::runtime_error("patch bounds or stale revision");
     std::vector<double> pending(n),mixes(n);
     for(size_t i=0;i<n;++i) {
@@ -42,7 +49,7 @@ struct Worker {
     std::copy(pending.begin(),pending.end(),offsets.begin()+start);
     if(mix){blendSource=true;std::copy(mixes.begin(),mixes.end(),wet.begin()+start);}
     revision=rev;
-    std::cout<<"OK "<<revision<<' '<<fed<<'\n'<<std::flush;
+    std::cout<<"OK "<<revision<<' '<<std::min(fed,controlFrames())<<'\n'<<std::flush;
   }
 
   void pull(size_t blocks) {
@@ -50,7 +57,8 @@ struct Worker {
     std::vector<float> pcm;
     pcm.reserve(blocks*quantum);
     for(size_t i=0;i<blocks;++i) {
-      if(cursor+quantum>source.size()) break;
+      if(cursor>=source.size()||(!blendSource&&cursor+quantum>source.size())) break;
+      const size_t span=std::min<size_t>(quantum,source.size()-cursor);
       bool ready=Synthesis2(&synth.value);
       while(!ready&&fed<target.size()) {
         applied[fed]=features.f0[fed]>0?wet[fed]:0;
@@ -62,7 +70,7 @@ struct Worker {
         ready=Synthesis2(&synth.value);
       }
       if(!ready) break;
-      for(int j=0;j<quantum;++j) {
+      for(size_t j=0;j<span;++j) {
         double out=synth.value.buffer[j];
         if(blendSource) {
           const size_t hop=rate/100, sample=cursor+j, index=sample/hop;
@@ -80,10 +88,10 @@ struct Worker {
         if(!std::isfinite(out)||std::abs(out)>1) throw std::runtime_error("invalid synthesis sample");
         pcm.push_back(static_cast<float>(out));
       }
-      cursor+=quantum;
+      cursor+=span;
     }
     // Reply revision identifies the accepted controls, not the first acoustically changed sample.
-    std::cout<<"PCM "<<revision<<' '<<cursor-pcm.size()<<' '<<pcm.size()<<' '<<fed<<'\n';
+    std::cout<<"PCM "<<revision<<' '<<cursor-pcm.size()<<' '<<pcm.size()<<' '<<std::min(fed,controlFrames())<<'\n';
     if(!pcm.empty()) std::cout.write(reinterpret_cast<const char*>(pcm.data()),pcm.size()*sizeof(float));
     std::cout.flush();
   }
@@ -105,9 +113,9 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
     _setmode(_fileno(stdout),_O_BINARY);
 #endif
-    Worker w(readSource(argv[1]));
-    if(argc==3){if(std::string(argv[2])!="--dry-mix")throw std::runtime_error("unknown mix mode");w.blendSource=true;}
-    std::cout<<"READY "<<w.source.size()<<' '<<w.target.size()<<'\n'<<std::flush;
+    if(argc==3&&std::string(argv[2])!="--dry-mix")throw std::runtime_error("unknown mix mode");
+    Worker w(readSource(argv[1]),argc==3);
+    std::cout<<"READY "<<w.source.size()<<' '<<w.controlFrames()<<'\n'<<std::flush;
     // Fixed line buffer bounds memory even if a test client is malformed.
     char line[4096];
     while(std::cin.getline(line,sizeof(line))) {

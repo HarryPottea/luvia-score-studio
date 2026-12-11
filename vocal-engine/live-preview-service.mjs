@@ -95,7 +95,7 @@ export function createLivePreviewService(executable){
     s.worker.write('PULL '+m.blocks);
     const [tag,rev,cursor,n,fed,...extra]=(await s.worker.line()).split(' '),count=+n;
     if(tag!=='PCM'||+rev!==s.revision||+cursor!==start||!integer(count,0,Math.min(m.blocks*quantum,s.frames-start))||
-       count%quantum||!integer(+fed,0,s.controlFrames)||extra.length)throw Error('misaligned preview audio');
+       (count%quantum&&start+count!==s.frames)||!integer(+fed,0,s.controlFrames)||extra.length)throw Error('misaligned preview audio');
     const pcm=await s.worker.bytes(count*4);s.cursor+=count;
     return {epoch:s.id,revision:s.revision,start,pcm};
    }catch(error){if(current===s){current=null;await release(s);}throw error;}
