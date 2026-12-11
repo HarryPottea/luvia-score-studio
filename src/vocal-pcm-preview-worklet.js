@@ -5,8 +5,13 @@ class PcmPreview extends AudioWorkletProcessor {
   super();
   this.epoch=epoch;this.queue=new Float32Array(2048);
   this.read=this.write=0;this.end=-1;this.playing=this.failed=false;
-  this.port.onmessage=({data:m})=>{
+  this.link=this.port;this.bound=false;
+  this.receive=({data:m})=>{
    if(m?.epoch!==epoch||this.failed)return;
+   if(m.type==='attach'){
+    if(this.bound||this.playing||this.write||!(m.port instanceof MessagePort)){this.fail('protocol');return;}
+    this.bound=true;this.link=m.port;this.port.onmessage=null;this.link.onmessage=this.receive;return;
+   }
    if(m.type==='start'){this.playing=true;return;}
    if(m.type==='end'&&m.frames===this.write){this.end=m.frames;return;}
    if(m.type!=='pcm'||this.end>=0||!(m.pcm instanceof Float32Array)||m.pcm.length>1024||
@@ -14,8 +19,9 @@ class PcmPreview extends AudioWorkletProcessor {
    for(let i=0;i<m.pcm.length;i++)this.queue[(this.write+i)&2047]=m.pcm[i];
    this.write+=m.pcm.length;
   };
+  this.port.onmessage=this.receive;
  }
- send(type,reason){this.port.postMessage({type,epoch:this.epoch,read:this.read,...(reason?{reason}:{})});}
+ send(type,reason){this.link.postMessage({type,epoch:this.epoch,read:this.read,...(reason?{reason}:{})});}
  fail(reason){this.failed=true;this.send('error',reason);}
  process(_inputs,outputs){
   if(this.failed)return false;

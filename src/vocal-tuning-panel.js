@@ -2,6 +2,7 @@ import {NEUTRAL,createTuningHistory,replaceEdits,normalizeEdits,buildControls,en
 import {validateAnalysis,midiFromHz} from './vocal-analysis.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {createPcmPreview} from './vocal-pcm-preview.js';
+import {createThreadedPcmPreview} from './vocal-pcm-threaded-preview.js';
 import {sha256} from './vocal-project.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
@@ -63,7 +64,8 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   try{
    context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
    const clock=options.onClock||onClock;
-   preview=createPcmPreview({request,source,analysis,context,...options.renderer,
+   const makePreview=options.renderer?.engineOrigin?createThreadedPcmPreview:createPcmPreview;
+   preview=makePreview({request,source,analysis,context,...options.renderer,
     onClock:t=>{if(live?.preview===preview)clock(t);},
     onDone:()=>{if(live?.preview===preview){closeLive();sync();}},
     onError:e=>{if(live?.preview===preview){closeLive();panel.dataset.livePreviewFailure=e.code||'error';if(Number.isInteger(e.frame))panel.dataset.livePreviewFailureFrame=String(e.frame);liveStatus.textContent=e.message;liveStatus.hidden=false;sync();}}});
