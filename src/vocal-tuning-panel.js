@@ -64,7 +64,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   try{
    context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
    const clock=options.onClock||onClock;
-   const makePreview=options.renderer?.engineOrigin?createThreadedPcmPreview:createPcmPreview;
+   const makePreview=options.makePreview??(options.renderer?.engineOrigin?createThreadedPcmPreview:createPcmPreview);
    preview=makePreview({request,source,analysis,context,...options.renderer,
     onClock:t=>{if(live?.preview===preview)clock(t);},
     onDone:()=>{if(live?.preview===preview){closeLive();sync();}},
