@@ -2,7 +2,7 @@
 import {readPcmWav} from '../../src/vocal-workflow.js';
 import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../../src/vocal-live-pitch.js';
 import {parsePreparedWorld} from './world-wasm-core.mjs';
-export function makeWorldFixture(module,prepared){
+export function makeWorldFixture(module,prepared,workletUrl=null){
  return ({source,analysis,context,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
   const wav=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
   if(wav.rate!==48000||wav.channels!==1||wav.bits!==16||wav.format!==1||wav.frames!==analysis.samples||
@@ -34,8 +34,8 @@ export function makeWorldFixture(module,prepared){
    async start(){
     if(started||closed)throw Error('WORLD fixture starts once');started=true;
     try{
-     const url=new URL('./world-wasm-worklet.mjs',import.meta.url);
-     await Promise.all([context.audioWorklet.addModule(url.href),context.resume()]);
+     const url=workletUrl||new URL('./world-wasm-worklet.mjs',import.meta.url).href;
+     await Promise.all([context.audioWorklet.addModule(url),context.resume()]);
      if(closed)return false;
      node=new AudioWorkletNode(context,'jwoo-world-research',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{module,prepared}});
      node.onprocessorerror=()=>fail('WORLD fixture audio processor failed');

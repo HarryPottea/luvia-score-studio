@@ -40,3 +40,13 @@ test('experimental preview endpoints remain exact native window requests',()=>{
  }
  assert.equal(requestPolicy(req(ENGINE+'/preview/other','POST'),owner),false);
 });
+
+test('prepared preview is limited to explicit development and exact owning window method',()=>{
+ const p=ENGINE+'/preview/prepare',key='c'.repeat(64);
+ assert.equal(requestPolicy(req(p,'POST'),owner),false);
+ assert.equal(authorizeHeaders(req(p,'POST'),owner,key),null);
+ assert.equal(requestPolicy(req(p,'POST'),owner,true),true);
+ assert.equal(requestPolicy(req(p,'GET'),owner,true),false);
+ assert.equal(requestPolicy(req(p,'POST','xhr',99),owner,true),false);
+ assert.deepEqual(authorizeHeaders(req(p,'POST'),owner,key,true),{Authorization:'Bearer '+key});
+});

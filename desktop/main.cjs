@@ -6,6 +6,7 @@ const {lstat,realpath}=require('node:fs/promises');
 const {randomBytes}=require('node:crypto');
 const {SITE,isStudioNavigation,requestPolicy,authorizeHeaders}=require('./policy.cjs');
 const win=process.platform==='win32',mac=process.platform==='darwin';
+const preparedDev=!app.isPackaged&&process.env.JWOO_DESKTOP_DEV_PREPARED==='1';
 let child=null,window=null,key='',ready=false,quitting=false,finished=false,deadline=null,buffer='',closingPrompt=false;
 app.setName('J-WOO Studio');
 app.enableSandbox();
@@ -41,9 +42,9 @@ async function openWindow(){
  isolated.setPermissionCheckHandler(()=>false);
  window=new BrowserWindow({title:'J-WOO Studio',width:1440,height:900,minWidth:1024,minHeight:640,show:false,backgroundColor:'#efeee8',webPreferences:{session:isolated,preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,devTools:false}});
  const owner=window.webContents.id;
- isolated.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!requestPolicy(details,owner)}));
+ isolated.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!requestPolicy(details,owner,preparedDev)}));
  isolated.webRequest.onBeforeSendHeaders((details,callback)=>{
-  try{const headers=authorizeHeaders(details,owner,key);callback({requestHeaders:headers||details.requestHeaders});}
+  try{const headers=authorizeHeaders(details,owner,key,preparedDev);callback({requestHeaders:headers||details.requestHeaders});}
   catch{callback({cancel:true});}
  });
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -73,6 +74,7 @@ async function start(){
  for(const f of [runtime,bootstrap]){const s=await lstat(f);if(!s.isFile()||s.isSymbolicLink())throw Error('Invalid payload');}
  const env={...process.env};for(const k of Object.keys(env))if(k.startsWith('JWOO_')||k.startsWith('OPENUTAU_')||['NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE'].includes(k))delete env[k];
  key=randomBytes(32).toString('hex');env.JWOO_STUDIO_LAUNCH_TOKEN=key;
+ if(preparedDev)env.JWOO_DESKTOP_DEV_PREPARED='1';
  child=spawn(runtime,[bootstrap],{cwd:root,env,stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
  child.stdin.on('error',()=>{});child.stderr.resume();
  child.on('error',fail);
