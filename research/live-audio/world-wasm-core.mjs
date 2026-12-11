@@ -3,15 +3,16 @@
 const rate=48000,hop=480,quantum=128,fft=4096,bins=2049,maxSamples=12*rate;
 export function parsePreparedWorld(buffer) {
  if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<32)throw Error('Invalid prepared WORLD binary');
- const h=new DataView(buffer),samples=h.getUint32(12,true),frames=h.getUint32(16,true),size=h.getUint32(20,true);
- if(h.getUint32(0,true)!==0x3154574a||h.getUint32(4,true)!==1||h.getUint32(8,true)!==rate||size!==fft||
+ const h=new DataView(buffer),version=h.getUint32(4,true),samples=h.getUint32(12,true),frames=h.getUint32(16,true),size=h.getUint32(20,true);
+ if(h.getUint32(0,true)!==0x3154574a||!([1,2].includes(version))||h.getUint32(8,true)!==rate||size!==fft||
     samples<rate/2||samples>maxSamples||frames!==Math.floor(samples/hop)+11||h.getUint32(24,true)||h.getUint32(28,true))
    throw Error('Prepared WORLD metadata mismatch');
  let p=32+4*(samples+(samples&1));
- if(buffer.byteLength!==p+8*frames*(1+2*bins))throw Error('Prepared WORLD byte count mismatch');
+ const Spectral=version===1?Float64Array:Float32Array;
+ if(buffer.byteLength!==p+8*frames+2*frames*bins*Spectral.BYTES_PER_ELEMENT)throw Error('Prepared WORLD byte count mismatch');
  const source=new Float32Array(buffer,32,samples),f0=new Float64Array(buffer,p,frames);p+=8*frames;
- const spectrum=new Float64Array(buffer,p,frames*bins);p+=spectrum.byteLength;
- const aperiodic=new Float64Array(buffer,p,frames*bins);
+ const spectrum=new Spectral(buffer,p,frames*bins);p+=spectrum.byteLength;
+ const aperiodic=new Spectral(buffer,p,frames*bins);
  return {source,f0,spectrum,aperiodic,samples,frames,size,controls:Math.floor(samples/hop)+1};
 }
 export function createWorldWasmRenderer(module,buffer){

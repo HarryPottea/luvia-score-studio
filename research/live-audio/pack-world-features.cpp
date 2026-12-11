@@ -24,15 +24,27 @@ int main(int argc,char** argv){
   const uint32_t n=source.size(),f=prepared.f0.size(),fft=prepared.fft;
   if(fft!=4096||f!=n/480+11)throw std::runtime_error("prepared frame dimensions");
   std::ofstream output(argv[2],std::ios::binary);
-  const std::array<uint32_t,8> header{0x3154574a,1,rate,n,f,fft,0,0}; // JWT1
+  const std::array<uint32_t,8> header{0x3154574a,2,rate,n,f,fft,0,0}; // JWT1
   output.write(reinterpret_cast<const char*>(header.data()),sizeof(header));
   output.write(reinterpret_cast<const char*>(source.data()),source.size()*sizeof(float));
   // Pad to an aligned float64 boundary.
   if(n%2){const uint32_t zero=0;output.write(reinterpret_cast<const char*>(&zero),sizeof(zero));}
   const auto write=[&](const std::vector<double>& v){output.write(reinterpret_cast<const char*>(v.data()),v.size()*sizeof(double));};
   write(prepared.f0);
-  for(const auto& s:prepared.sp)write(s);
-  for(const auto& a:prepared.ap)write(a);
+  // F0 stays binary64. The large prior spectral tables need only binary32
+  // on disk/IPC; the Worklet restores them to binary64 before synthesis.
+  std::vector<float> row(fft/2+1);
+  const auto writeSpectral=[&](const std::vector<std::vector<double>>& rows){
+    for(const auto& v:rows){
+      for(size_t i=0;i<row.size();++i){
+        const double x=v[i];
+        if(!std::isfinite(x)||x<0||x>1e8)throw std::runtime_error("feature amplitude");
+        row[i]=static_cast<float>(x);
+      }
+      output.write(reinterpret_cast<const char*>(row.data()),row.size()*sizeof(float));
+    }
+  };
+  writeSpectral(prepared.sp);writeSpectral(prepared.ap);
   if(!output)throw std::runtime_error("prepared feature write failed");
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

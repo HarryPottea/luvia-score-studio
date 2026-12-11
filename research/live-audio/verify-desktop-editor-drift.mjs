@@ -187,7 +187,10 @@ try{
   assert.equal(state.failure,null,JSON.stringify(state));
  }
  const {x,y,dy}=await page.evaluate(()=>window.fixture.points());
- await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+dy);
+ await page.mouse.move(x,y);await page.mouse.down();
+ const burst=process.env.JWOO_GESTURE_BURST==='1';
+ if(burst)for(const v of [.35,-.65,.82,-.4,.72,-.3,.9,-.2])await page.mouse.move(x,y+v*dy);
+ await page.mouse.move(x,y+dy);
  await wait(340);
  const whileHeld=await page.evaluate(()=>window.fixture.s());
  await page.mouse.up();
@@ -203,7 +206,7 @@ try{
  await page.waitForFunction(()=>{const s=window.fixture.s();return s.failure||(!s.live&&s.clock>4.97);},null,{timeout:6200,polling:40});
  await page.waitForFunction(()=>window.fixture.s().state==='ready',null,{timeout:6500,polling:60});
  const r=await page.evaluate(()=>window.fixture.result());
- console.log(JSON.stringify({threaded,cycle,mode,wasm:!!worldWasm,queueFrames,steadyBatch,creditDriven,...r,softwareEstimateOnly:true,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({threaded,cycle,mode,burst,wasm:!!worldWasm,queueFrames,steadyBatch,creditDriven,...r,softwareEstimateOnly:true,physicalLatencyMeasured:false}));
  assert.deepEqual(errors,[]);
  assert.equal(whileHeld.commits,0);assert.equal(whileHeld.tuningRequests,0);
  assert.equal(released.commits,1);assert.equal(released.history.current[0].edit[mode],mode==='center'?-200:0);
