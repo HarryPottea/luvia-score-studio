@@ -110,3 +110,21 @@ The pinned WORLD real-time implementation allocated per impulse and when admitti
 `bash research/live-audio/verify-world-noalloc.sh /path/to/pinned/World/src [authorized-48k-mono.f32]` rebuilds baseline and candidate, compares the resulting floating-point PCM byte-for-byte, and asserts that the candidate performs zero C++ new/delete operations inside the measured AddParameters/Synthesis2 window, while the baseline uses the instrumented allocator. The twelve-second synthetic fixture exercises pitch glides, multiple ranges, unvoiced regions, five target revisions and exact-length output. The optional local upstream vowel sample is the same fixture as the previous run, converted to 48 kHz mono float32. The two paths produced byte-identical output on each clip. In the first audited run, baseline C++ allocations during rendering were 30,623 for 576,000 synthetic samples and 1,880 for 38,096 vowel samples; they were zero in the generated candidate. The uninstrumented dry-mix worker continues to allocate elsewhere (transport/output vector, control parsing), and this audit does not measure C malloc, device, browser, export parity, or human listening. Native callback compute varied and is not a physical timing estimate. The existing persistent-worker pitch-gesture fixture also passed against the generated backend.
 
 Next: expose a bounded buffer-only WASM interface to the prepared WORLD spectral frames and render block, without rebuilding source analysis inside the AudioWorklet or serving per-block PCM over HTTP. Measure complete browser render-callback cost with actual source/epoch/undo controls and repeat the vowel comparison, then evaluate authorized Korean singing. No detector accuracy, real-device latency, release, or stage completion is claimed.
+
+## Immediate run after voice request: bounded in-process render interface (19:32 KST)
+
+A research-only C interface now bridges cached acoustic analysis into the allocation-audited WORLD block renderer without a subprocess, localhost connection, or recurring PCM transfer. It accepts one sealed 48 kHz mono source of 0.5–12 seconds with precomputed 10 ms f0/spectrum/aperiodicity and 100 ms analysis padding. The owner fills typed spans before sealing, then only sends revision-tagged prepared cents/wet slices. Updates validate the whole slice before publishing, stale revisions are rejected, and accepted changes apply only to future synthesis frames. Render owns a continuously advancing 128-sample cursor, returns the exact last partial block, and copies dry and masked samples unchanged. The research memory interface assumes its caller owns the module and will not retain or mutate source views once sealed. It is not an app entrypoint and does not provide arbitrary seek, loop, timing edits, or multi-rate audio.
+
+Linux contract reproducer, from the repository root (with the pinned official WORLD checkout):
+```sh
+world=/path/to/pinned/World/src
+fixed=$(mktemp -d)
+node research/live-audio/prepare-world-worklet.mjs "$world" "$fixed"
+g++ -std=c++17 -O3 -I"$fixed" -I"$world" \
+  research/live-audio/{verify-world-render-abi,world-render-abi}.cpp \
+  "$world"/{cheaptrick,common,d4c,dio,fft,matlabfunctions,stonemask}.cpp \
+  "$fixed/synthesisrealtime.cpp" -o "$fixed/check"
+"$fixed/check"
+```
+
+The native run completed 240,017 consecutive samples. The positive and negative 200-cent commands yielded approximately +201 and −200.2 cents. Unedited, masked and post-undo regions returned the original float bytes; invalid dimensions, stale revisions, out-of-range edits and nonfinite input controls were rejected. This demonstrates an in-process interface, not that an actual mouse gesture, Electron Worklet, D/A output, or Korean singing has passed. This cloud environment does not currently expose an installed Emscripten or Clang WASM toolchain. Next compile and verify WASM via an approved toolchain, connect a research-only Worklet to the real editor gestures, and explicitly screen continuity, mouseup, and saved-output ownership. Keep every release gate open.

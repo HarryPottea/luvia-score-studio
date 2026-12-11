@@ -1,0 +1,98 @@
+// Research only. Link solely against prepare-world-worklet.mjs's fixed
+// single-frame WORLD backend, not the shipping library.
+#include "world-render-abi.h"
+#include "world/synthesisrealtime.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <vector>
+
+namespace {
+constexpr uint32_t rate=48000,hop=480,block=128,maxSamples=rate*12;
+constexpr uint32_t framesAhead=10,fft=4096,bins=fft/2+1;
+bool finiteBound(double x,double lo,double hi){return std::isfinite(x)&&x>=lo&&x<=hi;}
+}
+struct JwooRender {
+  const uint32_t samples,frames,controls;
+  WorldSynthesizer synth{};
+  bool sealed=false,failed=false;
+  uint32_t fed=0,cursor=0,revision=0;
+  std::vector<float> source;
+  std::vector<double> f0,spectrum,aperiodic,target,cents,wet,applied;
+  std::vector<double*> sp,ap;
+  std::vector<float> editCents,editWet;
+  std::array<float,block> output{};
+  explicit JwooRender(uint32_t n,uint32_t f):
+    samples(n),frames(f),controls(n/hop+1),
+    source(n),f0(f),spectrum(f*bins),aperiodic(f*bins),
+    target(f),cents(f),wet(f),applied(f),sp(f),ap(f),editCents(controls),editWet(controls){
+    for(uint32_t i=0;i<frames;++i){sp[i]=spectrum.data()+i*bins;ap[i]=aperiodic.data()+i*bins;}
+    InitializeSynthesizer(rate,10,fft,block,8,&synth);
+  }
+  ~JwooRender(){DestroySynthesizer(&synth);}
+  JwooRender(const JwooRender&)=delete;
+  int step(){
+    if(!sealed||failed)return -1;
+    if(cursor==samples)return 0;
+    bool ready=Synthesis2(&synth);
+    for(unsigned k=0;!ready&&fed<frames&&k<8;++k){
+      applied[fed]=f0[fed]>0?wet[fed]:0;
+      target[fed]=f0[fed]*std::exp2((applied[fed]>0?cents[fed]:0)/1200.0);
+      if(!AddParameters(target.data()+fed,1,sp.data()+fed,ap.data()+fed,&synth))break;
+      ++fed;
+      ready=Synthesis2(&synth);
+    }
+    if(!ready){failed=true;output.fill(0);return -1;}
+    const uint32_t n=std::min(block,samples-cursor);
+    for(uint32_t i=0;i<n;++i){
+      const uint32_t p=cursor+i,f=p/hop;
+      double v=source[p];
+      if(applied[f]>0){
+        const double frac=static_cast<double>(p%hop)/hop;
+        const double incoming=f&&applied[f-1]<=0?frac:1;
+        const double mix=(applied[f]+(applied[f+1]-applied[f])*frac)*incoming;
+        v=v*(1-mix)+mix*synth.buffer[i];
+      }
+      if(!finiteBound(v,-1,1)){failed=true;output.fill(0);return -1;}
+      output[i]=static_cast<float>(v);
+    }
+    std::fill(output.begin()+n,output.end(),0);
+    cursor+=n;return static_cast<int>(n);
+  }
+};
+extern "C" {
+JwooRender* jwoo_render_create(uint32_t samples,uint32_t frames,uint32_t fftSize){
+  // Analyze 100 ms of zero padding once, to allow WORLD's tail lookahead.
+  if(samples<rate/2||samples>maxSamples||frames!=samples/hop+1+framesAhead||fftSize!=fft)return nullptr;
+  try{return new JwooRender(samples,frames);}catch(...){return nullptr;}
+}
+void jwoo_render_destroy(JwooRender* r){delete r;}
+float* jwoo_render_source(JwooRender* r){return r&&!r->sealed?r->source.data():nullptr;}
+double* jwoo_render_f0(JwooRender* r){return r&&!r->sealed?r->f0.data():nullptr;}
+double* jwoo_render_spectrum(JwooRender* r){return r&&!r->sealed?r->spectrum.data():nullptr;}
+double* jwoo_render_aperiodic(JwooRender* r){return r&&!r->sealed?r->aperiodic.data():nullptr;}
+float* jwoo_render_cents(JwooRender* r){return r?r->editCents.data():nullptr;}
+float* jwoo_render_wet(JwooRender* r){return r?r->editWet.data():nullptr;}
+int jwoo_render_seal(JwooRender* r){
+  if(!r||r->sealed)return 0;
+  for(const auto x:r->source)if(!finiteBound(x,-1,1))return 0;
+  for(const auto x:r->f0)if(x!=0&&!finiteBound(x,50,1600))return 0;
+  for(const auto x:r->spectrum)if(!finiteBound(x,0,1e8))return 0;
+  for(const auto x:r->aperiodic)if(!finiteBound(x,0,1))return 0;
+  r->sealed=true;return 1;
+}
+int jwoo_render_edit(JwooRender* r,uint32_t revision,uint32_t first,uint32_t count){
+  if(!r||!r->sealed||r->failed||revision<=r->revision||!count||
+     first>=r->controls||count>r->controls-first)return 0;
+  for(uint32_t i=0;i<count;++i)
+    if(!finiteBound(r->editCents[i],-600,600)||!finiteBound(r->editWet[i],0,1))return 0;
+  std::copy_n(r->editCents.begin(),count,r->cents.begin()+first);
+  std::copy_n(r->editWet.begin(),count,r->wet.begin()+first);
+  r->revision=revision;return 1;
+}
+const float* jwoo_render_output(JwooRender* r){return r?r->output.data():nullptr;}
+int jwoo_render_next(JwooRender* r){return r?r->step():-1;}
+uint32_t jwoo_render_position(JwooRender* r){return r?r->cursor:0;}
+uint32_t jwoo_render_fed(JwooRender* r){return r?std::min(r->fed,r->controls):0;}
+}
