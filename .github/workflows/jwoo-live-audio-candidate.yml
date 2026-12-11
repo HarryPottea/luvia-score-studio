@@ -42,3 +42,55 @@ jobs:
           npm run build
       - name: Test scope
         run: echo 'Hosted candidate tests are not physical playback, packaged launch, or Logic acceptance.'
+  apple-silicon-prepared-studio:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build isolated review runtime
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.56.0
+          npm install --prefix desktop --package-lock=false
+          git init "$RUNNER_TEMP/jwoo-world"
+          git -C "$RUNNER_TEMP/jwoo-world" fetch --depth=1 https://github.com/mmorise/World.git c794856b537758a3d300757db2e5e31685a822c2
+          git -C "$RUNNER_TEMP/jwoo-world" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/jwoo-world" rev-parse HEAD)" = c794856b537758a3d300757db2e5e31685a822c2
+          curl --fail --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/emsdk.tar.gz" https://codeload.github.com/emscripten-core/emsdk/tar.gz/refs/tags/4.0.20
+          echo "2a8a70eb1c0a47883272a001feb4c7209db6e9bcc36774dd9770050e7ac64fa0  $RUNNER_TEMP/emsdk.tar.gz" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/emsdk.tar.gz" -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/emsdk-4.0.20"
+          "$sdk/emsdk" install 4.0.20
+          "$sdk/emsdk" activate 4.0.20
+          source "$sdk/emsdk_env.sh"
+          mkdir "$RUNNER_TEMP/jwoo-wasm"
+          bash research/live-audio/build-world-wasm.sh "$RUNNER_TEMP/jwoo-world/src" "$RUNNER_TEMP/jwoo-wasm"
+          bash research/live-audio/build-prepared-review-site.sh "$RUNNER_TEMP/jwoo-wasm" "$RUNNER_TEMP/jwoo-prepared-site"
+      - name: Stage native engine, prepare portable Mac preview and smoke launch
+        shell: bash
+        run: |
+          cmake -S vocal-engine/analysis -B "$RUNNER_TEMP/jwoo-analyzer" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/jwoo-analyzer" --target jwoo_world_analysis --config Release --parallel 2
+          export JWOO_ANALYZER="$RUNNER_TEMP/jwoo-analyzer/jwoo_world_analysis"
+          export JWOO_WORLD_LICENSE="$RUNNER_TEMP/jwoo-analyzer/_deps/world-src/LICENSE.txt"
+          export JWOO_STRETCH_LICENSE="$RUNNER_TEMP/jwoo-analyzer/_deps/signalsmith-stretch-src/LICENSE.txt"
+          export JWOO_LINEAR_LICENSE="$RUNNER_TEMP/jwoo-analyzer/_deps/signalsmith-linear-src/LICENSE.txt"
+          export JWOO_MAC_PREPARED_STAGE=1
+          export JWOO_PREPARED_MAC_OUTPUT="$RUNNER_TEMP/jwoo-prepared-mac"
+          export JWOO_PREPARED_MAC_SITE="$RUNNER_TEMP/jwoo-prepared-site"
+          export JWOO_PREPARED_MAC_PACKER="$RUNNER_TEMP/jwoo-wasm/pack-world-features"
+          bash vocal-engine/macos/build-preview.sh
+          node research/live-audio/verify-pronunciation-timing.mjs "$JWOO_ANALYZER"
+          node research/live-audio/verify-mac-prepared-launch.mjs "$JWOO_PREPARED_MAC_OUTPUT"
+          echo 'Hosted test only. No distribution, hardware timing, voice model, or Logic evidence.'

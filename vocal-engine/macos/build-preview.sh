@@ -79,6 +79,15 @@ echo 'MAC_STAGE_FILES_READY'
 JWOO_ENGINE_DATA="$WORK/smoke" "$STAGE/engine/JwooRender" list > "$WORK/list.json"
 "$STAGE/runtime/node" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(a)||a.length)process.exit(1)' "$WORK/list.json"
 echo 'MAC_NATIVE_DISCOVERY_PASS'
+# Prepared-audio proof uses the actual native build and no downloaded models.
+# The ordinary installer workflow never takes this hosted, early-exit path.
+if [[ "${JWOO_MAC_PREPARED_STAGE:-0}" = 1 ]]; then
+  [[ "${CI:-}" = true && "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$RID" = osx-arm64 ]]
+  [[ "${JWOO_PREPARED_MAC_OUTPUT:-}" = "$RUNNER_TEMP/jwoo-prepared-mac" ]]
+  bash "$ROOT/research/live-audio/stage-mac-prepared-preview.sh" "$STAGE" "$ROOT/desktop/node_modules/electron/dist" \
+    "$JWOO_PREPARED_MAC_SITE" "$JWOO_PREPARED_MAC_PACKER" "$JWOO_PREPARED_MAC_OUTPUT" "$GITHUB_SHA"
+  exit 0
+fi
 # Additional opt-in CI proof; no model remains in packaged engine.
 if [[ "${JWOO_STAGE0_V17_POC:-0}" = 1 ]]; then
   "$STAGE/runtime/node" "$ROOT/vocal-engine/stage0-chiaki-v17-poc.mjs" "$STAGE/engine/JwooRender" --ci-stage0-official-chiaki
