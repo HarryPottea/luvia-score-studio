@@ -322,6 +322,18 @@ try{
  await d.locator('[data-workspace-nav=editor]').click();await cv.focus();
  await page.keyboard.press('Control+z');await waitTiming();
  assert.deepEqual(requestTiming.at(-1).segments,baseTiming);assert.equal(requestTune.length,keepPitchCount);
+ await d.locator('[data-desktop-action=timing]').click();
+ const protectHead=d.locator('[data-timing-field=protect-head]'),protectTail=d.locator('[data-timing-field=protect-tail]');
+ await protectHead.fill('70');await protectTail.fill('95');
+ await d.locator('[data-timing-action=protect-set]').click();await waitTiming();
+ const protectedSegments=requestTiming.at(-1).segments;
+ const anchored=protectedSegments.find(s=>s.protectHead!==undefined);
+ assert.ok(anchored);assert.equal(anchored.protectHead,1120);assert.equal(anchored.protectTail,1520);
+ await d.locator('[data-timing-action=protect-auto]').click();await waitTiming();
+ assert.deepEqual(requestTiming.at(-1).segments,baseTiming);
+ await d.locator('[data-timing-action=undo]').click();await waitTiming();
+ assert.deepEqual(requestTiming.at(-1).segments,protectedSegments);
+ console.log('PASS_DESKTOP_MANUAL_TIMING_ANCHOR_CONTROLS explicitFrames=true automatic=true undo=true syntheticOutput=true');
  console.log('PASS_DESKTOP_ORDERED_SPLIT_MERGE_RESIZE timingOnly=true cancelNoRequest=true toolbarAndRestoredKeyboard=true sourceExact=true syntheticOutput=true');
  // Small-window geometry retains the existing viewport and keyboard
  // reachable controls, without moving overflow to the entire editor.

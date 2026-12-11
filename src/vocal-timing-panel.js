@@ -1,5 +1,5 @@
 // Timing editor, independent timeline and immutable pitch-stage input.
-import {createTimingHistory,validateTiming,splitSegment,mergeSegments,timingBody,groupTimingEdit} from './vocal-timing.js';
+import {createTimingHistory,timingAnchors,splitSegment,mergeSegments,timingBody,groupTimingEdit} from './vocal-timing.js';
 import {readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
 import {validateAnalysis} from './vocal-analysis.js';
@@ -19,17 +19,25 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  const apply=button('현재 시간 편집 처리','apply',()=>void process());
  const original=button('A 원본 구간 듣기','original',()=>void play(false)),tuned=button('B 편집 구간 듣기','tuned',()=>void play(true)),stop=button('정지','stop',()=>{stopAudio();sync();}),save=button('시간 편집 WAV 저장','save',()=>{if(valid()){const out=output;void saveTuned(out.bytes,()=>output===out&&valid(),'timed-vocal');}});
  const fields=el('div');fields.className='vw-tuning-fields';
- function field(label,id,min,max,step){const l=el('label',label),i=el('input');i.type='number';i.min=min;i.max=max;i.step=step;i.dataset.timingField=id;i.setAttribute('aria-label',label);l.append(i);fields.append(l);return i;}
+ function field(label,id,min,max,step,parent=fields){const l=el('label',label),i=el('input');i.type='number';i.min=min;i.max=max;i.step=step;i.dataset.timingField=id;i.setAttribute('aria-label',label);l.append(i);parent.append(l);return i;}
  const at=field('시작 위치 (초)','at',0,600,.01),length=field('길이 (초)','length',.08,600,.01),splitAt=field('분할 위치 (%)','split',1,99,1);splitAt.value='50';
  const loopStart=field('반복 시작 (초)','loop-start',0,600,.01),loopEnd=field('반복 끝 (초)','loop-end',.01,610,.01);
  const loopLabel=el('label','구간 반복 '),loop=el('input');loop.type='checkbox';loop.checked=true;loopLabel.append(loop);fields.append(loopLabel);
  const choice=el('select');choice.setAttribute('aria-label','시간 편집 구간 선택');choice.dataset.timingSelect='';fields.append(choice);
+ const protect=el('fieldset');protect.className='vw-tuning-fields vw-pronunciation-timing';protect.append(el('legend','발음 보호 · 길이 편집'));
+ const head=field('첫소리 보호 (ms)','protect-head',30,30000,.1,protect),tail=field('받침·끝소리 보호 (ms)','protect-tail',30,30000,.1,protect);
+ const protectLabel=el('span','양끝의 원래 길이를 유지하고 가운데만 늘리거나 줄입니다.');
+ const protectSet=el('button','보호 길이 적용'),protectAuto=el('button','자동 보호로 되돌리기');
+ for(const [b,id] of [[protectSet,'protect-set'],[protectAuto,'protect-auto']]){b.type='button';b.dataset.timingAction=id;}
+ protectSet.onclick=()=>change(()=>history.value.map((s,j)=>j!==selected?s:{...s,protectHead:Math.round(head.valueAsNumber*pcm.rate/1000),protectTail:Math.round(tail.valueAsNumber*pcm.rate/1000)}));
+ protectAuto.onclick=()=>change(()=>history.value.map(({protectHead,protectTail,...s},j)=>j!==selected?{...s,...(protectHead===undefined?{}:{protectHead,protectTail})}:s));
+ protect.append(protectSet,protectAuto,protectLabel);
  const canvas=el('canvas');canvas.dataset.timingCanvas='';canvas.setAttribute('role','img');canvas.setAttribute('aria-label','원본과 편집 구간 타임라인');
  const zoom=el('select');zoom.setAttribute('aria-label','시간 편집 보기 범위');for(const [v,l] of [[0,'전체'],[10,'10초'],[4,'4초'],[1,'1초']])zoom.add(new Option(l,String(v)));fields.append(zoom);
  const pan=el('input');pan.type='range';pan.min='0';pan.step='.01';pan.value='0';pan.setAttribute('aria-label','시간 편집 보기 시작');fields.append(pan);
  const status=el('p','실제 보컬을 분석하세요.');status.dataset.timingStatus='';status.setAttribute('role','status');
- const help=el('p','상단: 원본 시간 · 하단: 편집 시간. 구간 중앙을 좌우로 이동, 양쪽 가장자리를 드래그해 길이 변경. 편집 구간은 겹칠 수 없으며 전체 WAV 길이는 유지합니다. 발음 보호는 양끝 최대 40ms의 고정 보호 구간이며 정확한 음소 경계 검출은 아닙니다. 이동 대상의 쉼표 음원은 덮어쓸 수 있습니다.');help.className='vw-analysis-legend';
- box.append(title,toolbar,fields,canvas,status,help);host.append(box);
+ const help=el('p','상단: 원본 시간 · 하단: 편집 시간. 구간 중앙을 좌우로 이동, 양쪽 가장자리를 드래그해 길이 변경. 편집 구간은 겹칠 수 없으며 전체 WAV 길이는 유지합니다. 자동 보호는 양끝 최대 40ms이며 직접 조절할 수 있습니다. 음소 경계를 자동으로 찾지는 않습니다. 이동 대상의 쉼표 음원은 덮어쓸 수 있습니다.');help.className='vw-analysis-legend';
+ box.append(title,toolbar,fields,protect,canvas,status,help);host.append(box);
  let source=null,pcm=null,history=null,base=null,output=null,selected=0,revision=0,pending=false,gesture=null,ctx=null,node=null,prepared=null,playTicket=0,clock=null,raf=0;
  const sameBase=()=>base&&getBase()?.bytes===base.bytes;
  const valid=()=>!!output&&output.revision===revision&&sameBase();
@@ -41,17 +49,17 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  function clear(){invalidate();source=pcm=history=base=null;selected=0;gesture=null;box.hidden=true;box.dataset.timingState='empty';sync();}
  function bind(s){clear();try{source=s;pcm=readPcmWav(s.bytes);history=createTimingHistory(s.plan,pcm.rate,pcm.frames);base=getBase();loopStart.value='0';loopEnd.value=String(Math.min(10,pcm.seconds));zoom.value='0';pan.value='0';box.hidden=!available();box.dataset.timingState='original';status.textContent='시간 편집 준비 · 원본 WAV 유지';updateChoice();updateFields();sync();paint();}catch(e){box.hidden=false;status.textContent=e.message;}}
  function updateChoice(){if(!history)return;const a=history.value;selected=clamp(selected,0,a.length-1);choice.replaceChildren();for(const [i,s] of a.entries())choice.add(new Option((i+1)+' · '+(s.start/pcm.rate).toFixed(2)+'–'+(s.end/pcm.rate).toFixed(2)+'s',String(i)));choice.value=String(selected);}
- function updateFields(){const s=history?.value[selected];if(s){at.value=(s.at/pcm.rate).toFixed(3);length.value=(s.length/pcm.rate).toFixed(3);}}
+ function updateFields(){const s=history?.value[selected];if(s){at.value=(s.at/pcm.rate).toFixed(3);length.value=(s.length/pcm.rate).toFixed(3);const [h,t]=timingAnchors(s,pcm.rate);head.value=(Math.max(h/pcm.rate*1000,30)).toFixed(1);tail.value=(Math.max(t/pcm.rate*1000,30)).toFixed(1);}}
  function sync(){
   if(source&&history){const current=getBase();if(current?.bytes!==base?.bytes){invalidate();base=current;status.textContent=base?'피치 편집 입력이 갱신되었습니다. 시간 편집을 다시 처리하세요.':'피치 편집 결과가 준비되면 시간 편집을 처리할 수 있습니다.';paint();}box.hidden=!available();}
-  const edit=canEdit();for(const b of [split,merge,reset,apply])b.disabled=!edit;
+  const edit=canEdit(),s=history?.value[selected],manual=!!s&&Object.hasOwn(s,'protectHead'),canProtect=edit&&!!s&&Math.min(s.length,s.end-s.start)>=Math.round(pcm.rate*.08)+2*Math.round(pcm.rate*.03);for(const i of [head,tail,protectSet])i.disabled=!canProtect;protectAuto.disabled=!edit||!manual;for(const b of [split,merge,reset,apply])b.disabled=!edit;
   undo.disabled=canUseHistory?!canUseHistory('undo'):!canStep('undo');redo.disabled=canUseHistory?!canUseHistory('redo'):!canStep('redo');for(const i of [at,length,splitAt,choice])i.disabled=!edit;
   original.disabled=!source||pending||locked();tuned.disabled=save.disabled=!valid()||pending||locked();stop.disabled=!node;
  }
  function change(fn){if(!canEdit())return;try{const v=fn();if(history.commit(v)){onCommit();updateChoice();updateFields();void process();}}catch(e){status.textContent=e.message;updateFields();paint();}}
  function canStep(dir){return canEdit()&&(dir==='undo'?history.canUndo:dir==='redo'&&history.canRedo);}
  function step(dir){if(!canStep(dir)||!history[dir]())return false;updateChoice();updateFields();void process();return true;}
- function setSelected(i,notify=true){selected=i;choice.value=String(i);updateFields();if(notify&&pcm)onSelect(history.value[i]?.start/pcm.rate);paint();}
+ function setSelected(i,notify=true){selected=i;choice.value=String(i);updateFields();if(notify&&pcm)onSelect(history.value[i]?.start/pcm.rate);sync();paint();}
  choice.onchange=()=>setSelected(Number(choice.value));
  for(const i of [at,length])i.onchange=()=>change(()=>history.value.map((s,j)=>j===selected?{...s,at:Math.round(Number(at.value)*pcm.rate),length:Math.round(Number(length.value)*pcm.rate)}:s));
  function view(){const span=Math.min(pcm.seconds,Number(zoom.value)||pcm.seconds);return {span,start:clamp(Number(pan.value),0,Math.max(0,pcm.seconds-span))};}
@@ -70,6 +78,10 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
    const a=x(s.start),b=x(s.end),q=gesture?.index===i?gesture.preview:s,d=x(q.at),e=x(q.at+q.length);
    c.fillStyle='#b7cbb3';c.fillRect(a,25,Math.max(1,b-a),27);
    c.fillStyle=i===selected?'#b0d18f':'#c9dbc2';c.fillRect(d,82,Math.max(1,e-d),27);c.strokeStyle=i===selected?'#926833':'#819b7f';c.strokeRect(d,82,Math.max(1,e-d),27);
+   if(Object.hasOwn(s,'protectHead')){
+    c.fillStyle='#94632d';c.fillRect(a,47,Math.max(1,x(s.start+s.protectHead)-a),4);const tailX=x(s.end-s.protectTail);c.fillRect(tailX,47,Math.max(1,b-tailX),4);
+    if(q.length>s.protectHead+s.protectTail){c.fillRect(d,104,Math.max(1,x(q.at+s.protectHead)-d),4);const t=x(q.at+q.length-s.protectTail);c.fillRect(t,104,Math.max(1,e-t),4);}
+   }
    c.fillStyle='#365841';if(e-d>22){c.fillText(String(i+1),d+5,99);c.fillRect(d+1,84,4,23);c.fillRect(e-5,84,4,23);}
   }
   const preview=valid()?readPcmWav(output.bytes):base?readPcmWav(base.bytes):pcm,mid=137;c.strokeStyle='#62896a';

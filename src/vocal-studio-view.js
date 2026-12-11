@@ -1,4 +1,5 @@
 // Shared workspace coordinate and gesture contract. Source and destination time are distinct.
+import {mapTimingFrame} from './vocal-timing.js';
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function gestureKind({x,left,right,dx=0,dy=0,edge=7,threshold=4}){
  if(Math.abs(x-left)<=edge)return 'left';
@@ -8,11 +9,11 @@ export function gestureKind({x,left,right,dx=0,dy=0,edge=7,threshold=4}){
 }
 export function sourceToDestination(seconds,segments,rate){
  const sample=seconds*rate,s=segments.find(s=>sample>=s.start&&sample<s.end);
- return s?(s.at+(sample-s.start)*s.length/(s.end-s.start))/rate:seconds;
+ return s?mapTimingFrame(s,sample)/rate:seconds;
 }
 export function destinationToSource(seconds,segments,rate){
  const sample=seconds*rate,s=segments.find(s=>sample>=s.at&&sample<s.at+s.length);
- return s?(s.start+(sample-s.at)*(s.end-s.start)/s.length)/rate:null;
+ return s?mapTimingFrame(s,sample,true)/rate:null;
 }
 export function playbackPosition({now,startClock,from,to,loop}){
  if(![now,startClock,from,to].every(Number.isFinite)||to<=from)return null;
@@ -78,12 +79,12 @@ export function editorDestinationTimeline(segments,rate){
  for(const s of segments){
   const {start,end,at,length}=s;
   if(![start,end,at,length].every(Number.isFinite)||start<0||at<0||end<=start||length<=0)return null;
-  ordered.push({a:start/rate,b:end/rate,l:at/rate,r:(at+length)/rate});
+  ordered.push({a:start/rate,b:end/rate,l:at/rate,r:(at+length)/rate,seg:{...s}});
  }
  ordered.sort((a,b)=>a.l-b.l);
  if(ordered.some((s,i)=>i&&s.l<ordered[i-1].r-1e-10))return null;
- const toDisplay=(s,t)=>s.l+(t-s.a)/(s.b-s.a)*(s.r-s.l);
- const toSource=(s,t)=>s.a+(t-s.l)/(s.r-s.l)*(s.b-s.a);
+ const toDisplay=(s,t)=>mapTimingFrame(s.seg,t*rate)/rate;
+ const toSource=(s,t)=>mapTimingFrame(s.seg,t*rate,true)/rate;
  return {
   sourceAt(display){const s=ordered.find(x=>display>=x.l&&display<x.r);return s?toSource(s,display):null;},
   slices(displayStart,displayEnd,sourceStart=-Infinity,sourceEnd=Infinity){
@@ -121,7 +122,7 @@ export function mapEditorRegions(notes,segments,rate,center){
   const midi=center(n);if(midi===null)continue;
   for(let i=first;i<segments.length&&segments[i].start<b;i++){
    const s=segments[i],lo=Math.max(s.start,a),hi=Math.min(s.end,b);if(hi<=lo)continue;
-   const map=point=>(s.at+(point-s.start)*s.length/(s.end-s.start))/rate;
+   const map=point=>mapTimingFrame(s,point)/rate;
    out.push({index:n.index,start:map(lo),end:map(hi),midi});
   }
  }

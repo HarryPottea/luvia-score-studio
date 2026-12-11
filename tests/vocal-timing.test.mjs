@@ -23,3 +23,28 @@ test('timing history atomic undo redo, branch invalidation, reset and copy isola
 test('length-prefixed timing request leaves source bytes unchanged',async()=>{
  const bytes=new Uint8Array([1,2,3]),raw=new Uint8Array(await timingBody(bytes,'a'.repeat(64),plan,base).arrayBuffer()),n=new DataView(raw.buffer).getUint32(0,true),meta=JSON.parse(new TextDecoder().decode(raw.slice(4,4+n)));assert.deepEqual(meta.plan,plan);assert.deepEqual(meta.segments,base);assert.deepEqual(raw.slice(4+n),bytes);
 });
+test('manual onset and coda remain one-to-one; the edited middle maps both ways',async()=>{
+ const {timingAnchors,mapTimingFrame}=await import('../src/vocal-timing.js'),{editorDestinationTimeline,sourceToDestination,destinationToSource,mapEditorRegions}=await import('../src/vocal-studio-view.js'),{studioNoteHit,noteAuditionWindow}=await import('../src/vocal-desktop-transport.js');
+ const s={...base[0],at:4800,length:19200,protectHead:1600,protectTail:3200},segments=[s,...base.slice(1)];
+ assert.deepEqual(validateTiming(segments,plan,rate,frames),segments);
+ assert.deepEqual(timingAnchors(s,rate),[1600,3200]);assert.deepEqual(expandTiming(segments,base),segments);
+ for(const [input,output] of [[8000,4800],[8800,5600],[9600,6400],[15200,13600],[20800,20800],[22400,22400],[24000,24000]]){
+  assert.equal(mapTimingFrame(s,input),output);assert.equal(mapTimingFrame(s,output,true),input);
+ }
+ const timeline=editorDestinationTimeline(segments,rate),note={index:0,scoreStart:15200/rate,scoreEnd:22400/rate,centerCents:6000};
+ const approx=(x,y)=>assert.ok(Math.abs(x-y)<1e-10,[x,y].join(' != '));
+ approx(timeline.sourceAt(13600/rate),15200/rate);approx(sourceToDestination(15200/rate,segments,rate),13600/rate);approx(destinationToSource(13600/rate,segments,rate),15200/rate);
+ const [slice]=timeline.slices(13600/rate,22400/rate);approx(slice.from,note.scoreStart);approx(slice.to,note.scoreEnd);approx(slice.x(20800/rate),20800/rate);
+ const [block]=mapEditorRegions([note],segments,rate,()=>60);approx(block.start,13600/rate);approx(block.end,22400/rate);
+ assert.equal(studioNoteHit(13601/rate,[note],segments,rate,true).note,note);
+ const region=noteAuditionWindow(note,segments,rate,5);approx(region.start,block.start);approx(region.end,block.end);
+});
+test('manual anchors survive project history and reject invalid or ambiguous boundaries',()=>{
+ const h=createTimingHistory(plan,rate,frames),s={...base[0],protectHead:800,protectTail:2000},segments=[s,...base.slice(1)];
+ assert.ok(h.commit(segments));assert.ok(h.undo());const restored=createTimingHistory(plan,rate,frames);restored.restore(JSON.parse(JSON.stringify(h.snapshot())));assert.ok(restored.redo());assert.deepEqual(restored.value,segments);
+ assert.throws(()=>splitSegment(segments,0,16000,rate),/자동/);
+ assert.throws(()=>mergeSegments(segments,0),/자동/);
+ const {protectTail,...missing}=s;
+ for(const bad of [missing,{...s,protectHead:0},{...s,protectTail:15000},{...s,length:8000},{...s,protectHead:1.5}])assert.throws(()=>validateTiming([bad,...base.slice(1)],plan,rate,frames));
+ const [joined,...rest]=mergeSegments(base,0);assert.throws(()=>validateTiming([{...joined,protectHead:800,protectTail:2000},...rest],plan,rate,frames),/한 원본 음표/);
+});

@@ -1,4 +1,5 @@
 // Shared transport coordinates; preview range does not truncate full song playback.
+import {mapTimingFrame} from './vocal-timing.js';
 export function studioPlaybackWindow({duration,cursor,loop=false,start=0,end=duration,audition=false}){
  if(!Number.isFinite(duration)||duration<.05||!Number.isFinite(cursor))throw new Error('재생 시간 범위 오류');
  if(audition){
@@ -23,7 +24,7 @@ export function noteAuditionWindow(note,segments,rate,duration){
  const lo=note.scoreStart*rate,hi=note.scoreEnd*rate;if(!Number.isFinite(lo)||!Number.isFinite(hi)||hi<=lo)return null;
  const ranges=[];let covered=0;
  for(const s of segments){const a=Math.max(lo,s.start),b=Math.min(hi,s.end);if(b<=a||s.end<=s.start||s.length<=0)continue;
-  const x=s.at+(a-s.start)*s.length/(s.end-s.start),y=s.at+(b-s.start)*s.length/(s.end-s.start);ranges.push([x,y]);covered+=b-a;
+  const x=mapTimingFrame(s,a),y=mapTimingFrame(s,b);ranges.push([x,y]);covered+=b-a;
  }
  if(!ranges.length||Math.abs(covered-(hi-lo))>2)return null;
  ranges.sort((a,b)=>a[0]-b[0]);let end=ranges[0][1];for(const r of ranges.slice(1)){if(Math.abs(r[0]-end)>2)return null;end=r[1];}
@@ -49,7 +50,7 @@ export function studioNoteHit(seconds,notes,segments,rate,destination=false){
  const sample=seconds*rate,index=segments.findIndex(s=>destination?sample>=s.at&&sample<s.at+s.length:sample>=s.start&&sample<s.end);
  if(index<0)return null;
  const s=segments[index];if(s.end<=s.start||s.length<=0)return null;
- const source=destination?(s.start+(sample-s.at)*(s.end-s.start)/s.length)/rate:seconds;
+ const source=destination?mapTimingFrame(s,sample,true)/rate:seconds;
  const note=notes.find(n=>source>=n.scoreStart&&source<n.scoreEnd&&n.centerCents!==null);
  if(!note)return null;
  return {note,index,start:(destination?s.at:s.start)/rate,end:(destination?s.at+s.length:s.end)/rate};
