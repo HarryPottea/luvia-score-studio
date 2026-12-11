@@ -5,6 +5,7 @@ import {createAnalysisService,readAnalysisBody} from './analysis-service.mjs';
 import {readTuneBody,tuneWav} from './tuning-service.mjs';
 import {createTimingService} from './timing-service.mjs';
 import {createLivePreviewService,LIVE_WAV_LIMIT} from './live-preview-service.mjs';
+import {createWorldPreparedService,WORLD_PREPARED_WAV_LIMIT} from './world-prepared-service.mjs';
 import {validateRenderedWav} from './wav-gate.mjs';
 import {createInstallManager,InstallError} from './install-manager.mjs';
 import {createSessionStore} from './session-store.mjs';
@@ -28,6 +29,10 @@ const liveRoutes=new Set(['/preview/open','/preview/step','/preview/close']);
 const livePreview=desktopToken&&reviewOrigin&&process.env.JWOO_LIVE_PREVIEW_NATIVE
  ?createLivePreviewService(path.resolve(process.env.JWOO_LIVE_PREVIEW_NATIVE)):null;
 if(livePreview)for(const route of liveRoutes)desktopRoutes.set(route,'POST');
+const preparedRoute='/preview/prepare';
+const preparedPreview=desktopToken&&reviewOrigin&&process.env.JWOO_LIVE_PREVIEW_PACKER
+ ?createWorldPreparedService(path.resolve(process.env.JWOO_LIVE_PREVIEW_PACKER)):null;
+if(preparedPreview)desktopRoutes.set(preparedRoute,'POST');
 const run=promisify(execFile);
 const backend=new URL(process.env.OPENUTAU_URL||'http://127.0.0.1:19471');
 if(key.length<24||(!renderer&&!backendKey)||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)||backend.protocol!=='http:'||backend.hostname!=='127.0.0.1'||backend.port==='19470'||backend.pathname!=='/'||backend.username||backend.password||backend.search||backend.hash)throw Error('Configure JWOO_VOCAL_KEY (24+ chars), JWOO_ORIGIN, OPENUTAU_API_KEY and a separate loopback OPENUTAU_URL.');
@@ -46,10 +51,10 @@ const bearer=value=>typeof value==='string'&&value.startsWith('Bearer ')?value.s
 const auth=(req)=>{const value=req.headers.authorization,a=Buffer.from(value||''),b=Buffer.from('Bearer '+key);if(a.length===b.length&&timingSafeEqual(a,b))return true;
  if(desktopToken){const d=Buffer.from('Bearer '+desktopToken);if(a.length===d.length&&timingSafeEqual(a,d))return !!reviewOrigin&&req.headers.origin===reviewOrigin&&desktopRoutes.get(req.url)===req.method;}
  return !!session?.matches(bearer(value));};
-function liveAuth(req){
+function liveAuth(req,service=livePreview){
  const value=Buffer.from(bearer(req.headers.authorization));
  const token=Buffer.from(desktopToken);
- return !!livePreview&&req.headers.origin===reviewOrigin&&req.method==='POST'&&
+ return !!service&&req.headers.origin===reviewOrigin&&req.method==='POST'&&
   value.length===token.length&&timingSafeEqual(value,token);
 }
 async function liveBody(req,limit){
@@ -102,13 +107,13 @@ const server=http.createServer(async(req,res)=>{
  if(closing){json(503,{error:'Engine stopping'});return;}
  res.setHeader('Access-Control-Allow-Origin',req.headers.origin);res.setHeader('Vary','Origin');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){
-  const previewPreflight=livePreview&&req.headers.origin===reviewOrigin&&liveRoutes.has(req.url);
+  const previewPreflight=req.headers.origin===reviewOrigin&&((livePreview&&liveRoutes.has(req.url))||(preparedPreview&&req.url===preparedRoute));
   res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers',livePreview&&req.headers.origin===reviewOrigin?'Authorization, Content-Type, X-JWOO-Source-SHA':'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Headers',(livePreview||preparedPreview)&&req.headers.origin===reviewOrigin?'Authorization, Content-Type, X-JWOO-Source-SHA':'Authorization, Content-Type');
   if(previewPreflight)res.setHeader('Access-Control-Max-Age','120');
   res.setHeader('Access-Control-Allow-Private-Network','true');res.writeHead(204);res.end();return;
  }
- if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId,releaseVersion:'5.4',reviewSite:!!reviewOrigin,audioAnalysis:!!analysisService,audioTuning:!!analysisService,audioTiming:!!timingService,...(livePreview&&req.headers.origin===reviewOrigin?{livePitchPreview:true}:{})});return;}
+ if(req.method==='GET'&&req.url==='/health'){json(200,{engine:'jwoo-vocal',version:2,pairing,managedInstall:!!installer,revocableSession:!!session,instanceId,releaseVersion:'5.4',reviewSite:!!reviewOrigin,audioAnalysis:!!analysisService,audioTuning:!!analysisService,audioTiming:!!timingService,...(livePreview&&req.headers.origin===reviewOrigin?{livePitchPreview:true}:{}),...(preparedPreview&&req.headers.origin===reviewOrigin?{livePreparedPreview:true}:{})});return;}
  if(req.method==='POST'&&req.url==='/pair'&&pairing){
   if(pairBusy||Date.now()-lastPair<15000){json(429,{error:'Pairing busy'});return;}
   pairBusy=true;lastPair=Date.now();
@@ -120,7 +125,7 @@ const server=http.createServer(async(req,res)=>{
  if(session&&req.method==='POST'&&req.url==='/disconnect'){
   if(bridgeBusy()){json(409,{error:'ENGINE_BUSY'});return;}
   if(!(await session.revoke(bearer(req.headers.authorization)))){json(401,{error:'Unauthorized'});return;}
-  analysisService?.clear();timingService?.clear();json(200,{revoked:true});return;
+  analysisService?.clear();timingService?.clear();preparedPreview?.clear();json(200,{revoked:true});return;
  }
  if(installer){
   if(req.method==='GET'&&req.url==='/catalog'){json(200,{models:await installer.list()});return;}
@@ -137,6 +142,23 @@ const server=http.createServer(async(req,res)=>{
    const job=req.url==='/install'?installer.start(x):req.url==='/install/remove'?installer.remove(x):req.url==='/install/cancel'?installer.cancel(x.jobId):installer.retry(x.jobId);
    json(202,{job});return;
   }
+ }
+ if(preparedPreview&&req.url===preparedRoute){
+  if(!liveAuth(req,preparedPreview)){json(403,{error:'PREVIEW_DESKTOP_ONLY'});return;}
+  if(!/^audio\/wav(?:;|$)/i.test(req.headers['content-type']||'')){json(415,{error:'PREVIEW_CONTENT_TYPE'});return;}
+  if(rendering||analyzing||installer?.busy()){json(409,{error:'ENGINE_BUSY'});return;}
+  const aborter=new AbortController(),onClose=()=>aborter.abort();
+  res.once('close',onClose);analyzing=true;
+  try{
+   const raw=await liveBody(req,WORLD_PREPARED_WAV_LIMIT);
+   if(closing||!liveAuth(req,preparedPreview)){if(!res.destroyed)json(403,{error:'PREVIEW_DESKTOP_ONLY'});return;}
+   const out=await preparedPreview.prepare(raw,req.headers['x-jwoo-source-sha'],{signal:aborter.signal});
+   if(res.destroyed)return;
+   res.setHeader('Access-Control-Expose-Headers','X-JWOO-Source-SHA, X-JWOO-Prepared-Hit');
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':out.packed.length,
+    'X-JWOO-Source-SHA':out.sha,'X-JWOO-Prepared-Hit':out.hit?'1':'0'});res.end(out.packed);return;
+  }catch(e){if(!res.destroyed)json(e?.status||422,{error:e?.status?e.message:'PREPARED_WORLD_FAILED'});return;}
+  finally{res.off('close',onClose);analyzing=false;}
  }
  if(livePreview&&liveRoutes.has(req.url)){
   if(!liveAuth(req)){json(403,{error:'PREVIEW_DESKTOP_ONLY'});return;}
@@ -215,4 +237,4 @@ server.requestTimeout=30000;server.headersTimeout=10000;
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
 console.log('J-WOO vocal bridge on loopback port '+port);
 export function bridgeBusy(){return rendering||analyzing||pairBusy||!!installer?.busy();}
-export async function stopBridge(){if(closing||bridgeBusy())return false;closing=true;await livePreview?.close();await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));return true;}
+export async function stopBridge(){if(closing||bridgeBusy())return false;closing=true;preparedPreview?.close();await livePreview?.close();await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));return true;}

@@ -8,12 +8,12 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {encodePcm16,readPcmWav} from '../../src/vocal-workflow.js';
-const worker=path.resolve(process.argv[2]),dir=await mkdtemp(path.join(tmpdir(),'jwoo-preview-bridge-test-'));
+const worker=path.resolve(process.argv[2]),packer=process.argv[3]?path.resolve(process.argv[3]):null,dir=await mkdtemp(path.join(tmpdir(),'jwoo-preview-bridge-test-'));
 const desktop=randomBytes(32).toString('hex'),web=randomBytes(32).toString('hex');
 const site='http://127.0.0.1:19474',webSite='https://j-woo.production-cew.com',engine='http://127.0.0.1:19473';
 const env={...process.env,CI:'true',JWOO_PORT:'19473',JWOO_ORIGIN:webSite,JWOO_REVIEW_ORIGIN:site,JWOO_STUDIO_LAUNCH_TOKEN:desktop,JWOO_VOCAL_KEY:web,
  JWOO_RENDERER:process.execPath,JWOO_MANAGED_INSTALL:'1',JWOO_ENGINE_DATA:path.join(dir,'ManagedData'),JWOO_MODELS:path.join(dir,'models.managed.json'),
- JWOO_SESSION_FILE:path.join(dir,'browser-session.json'),JWOO_LIVE_PREVIEW_NATIVE:worker};
+ JWOO_SESSION_FILE:path.join(dir,'browser-session.json'),JWOO_LIVE_PREVIEW_NATIVE:worker,...(packer?{JWOO_LIVE_PREVIEW_PACKER:packer}:{})};
 let child,exited;
 const hex=b=>createHash('sha256').update(b).digest('hex');
 const rate=48000;
@@ -24,8 +24,10 @@ try{
  let stderr='';child.stderr.on('data',b=>stderr+=b);child.stdout.resume();
  let health;
  for(let i=0;i<100;i++){try{health=await request('/health',{method:'GET'});if(health.ok)break;}catch{}await wait(50);}
- assert.ok(health?.ok,stderr);assert.equal((await health.json()).livePitchPreview,true);
- assert.equal((await (await request('/health',{method:'GET',origin:webSite,key:web})).json()).livePitchPreview,undefined);
+ assert.ok(health?.ok,stderr);const local=await health.json();assert.equal(local.livePitchPreview,true);
+ assert.equal(local.livePreparedPreview,packer?true:undefined);
+ const ordinary=await (await request('/health',{method:'GET',origin:webSite,key:web})).json();
+ assert.equal(ordinary.livePitchPreview,undefined);assert.equal(ordinary.livePreparedPreview,undefined);
  const preflight=(target,origin)=>fetch(engine+target,{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type'}});
  const allowed=await preflight('/preview/step',site);
  assert.equal(allowed.status,204);assert.equal(allowed.headers.get('access-control-max-age'),'120');
@@ -33,6 +35,19 @@ try{
  assert.equal((await preflight('/analyze',site)).headers.get('access-control-max-age'),null);
  assert.equal((await preflight('/preview/step','https://unrelated.invalid')).status,403);
  const wav=Buffer.from(encodePcm16({rate,channels:1,frames:rate*3,sample:i=>.15*Math.sin(2*Math.PI*220*i/rate)})),source=readPcmWav(wav),sha=hex(wav);
+ if(packer){
+  const prepare=(origin,key,sourceSha=sha)=>request('/preview/prepare',{body:wav,type:'audio/wav',origin,key,sha:sourceSha});
+  assert.equal((await prepare(webSite,web)).status,403);
+  assert.equal((await prepare(site,web)).status,403);
+  assert.equal((await prepare('https://unrelated.invalid',desktop)).status,403);
+  assert.equal((await prepare(site,desktop,'0'.repeat(64))).status,400);
+  const f=await prepare(site,desktop);assert.equal(f.status,200);
+  assert.equal(f.headers.get('x-jwoo-source-sha'),sha);assert.equal(f.headers.get('x-jwoo-prepared-hit'),'0');
+  const prepared=Buffer.from(await f.arrayBuffer());assert.equal(prepared.readUInt32LE(0),0x3154574a);
+  assert.equal(prepared.readUInt32LE(12),source.frames);
+  const h=await prepare(site,desktop);assert.equal(h.headers.get('x-jwoo-prepared-hit'),'1');
+  assert.deepEqual(Buffer.from(await h.arrayBuffer()),prepared);
+ }
  const open=(origin,key,sourceSha=sha)=>request('/preview/open',{body:wav,type:'audio/wav',origin,key,sha:sourceSha});
  assert.equal((await open(webSite,web)).status,403);
  assert.equal((await open('https://unrelated.invalid',desktop)).status,403);
@@ -57,7 +72,7 @@ try{
  assert.equal((await step({edit:ctl})).status,400);
  assert.equal((await request('/preview/close',{body:JSON.stringify({epoch})})).status,200);
  assert.equal((await step()).status,404);assert.equal(hex(wav),sha);
- console.log(JSON.stringify({dryExact:true,maskedRangeExact:true,editedHz:hz,wrongOriginDenied:true,ordinaryWebCredentialDenied:true,staleEditDenied:true,closedEpochDenied:true,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({dryExact:true,maskedRangeExact:true,editedHz:hz,wrongOriginDenied:true,ordinaryWebCredentialDenied:true,staleEditDenied:true,preparedSecurityVerified:!!packer,closedEpochDenied:true,physicalLatencyMeasured:false}));
  child.stdin.end('STOP\n');assert.equal((await exited)[0],0,stderr);
 }finally{
  if(child?.exitCode===null){child.kill();await exited;}
