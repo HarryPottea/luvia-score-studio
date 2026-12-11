@@ -20,7 +20,9 @@ try{
  assert.equal(appState.packaged,false);
  assert.ok(appState.profile.endsWith('/J-WOO Studio Prepared Preview Dev'));
  const unauthorized=await fetch('http://127.0.0.1:19470/preview/prepare',{method:'POST',headers:{Origin:'http://127.0.0.1:19474'}});
- assert.equal(unauthorized.status,403);
+ // The review origin is allowed; the unauthenticated request must stop at the auth gate.
+ assert.equal(unauthorized.status,401);
+ assert.deepEqual(await unauthorized.json(),{error:'Unauthorized'});
  await page.locator('#file-input').setInputFiles(join(root,'J-WOO-Prepared-Test-Signal.musicxml'));
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
  await page.locator('.jwoo-vocal-launch').click();
