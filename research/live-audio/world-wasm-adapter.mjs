@@ -1,0 +1,52 @@
+// Fixture-only adapter for the real editor gestures. No shipping imports.
+import {readPcmWav} from '../../src/vocal-workflow.js';
+import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../../src/vocal-live-pitch.js';
+import {parsePreparedWorld} from './world-wasm-core.mjs';
+export function makeWorldFixture(module,prepared){
+ return ({source,analysis,context,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
+  const wav=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
+  if(wav.rate!==48000||wav.channels!==1||wav.bits!==16||wav.format!==1||wav.frames!==analysis.samples||
+     wav.frames!==actual.samples||context.sampleRate!==48000||!actual.source.every((v,i)=>v===wav.sample(i)))
+   throw Error('WORLD fixture and editor source mismatch');
+  const model=createLivePitchControls({analysis,plan:source.plan,sourceSha256:analysis.sourceSha256});
+  let node,closed=false,started=false,revision=0,pending=null;
+  function send(){
+   if(!node||!pending)return;
+   const {cents,wet}=pending;
+   node.port.postMessage({type:'edit',revision,cents,wet},[cents.buffer,wet.buffer]);pending=null;
+  }
+  async function close(){
+   if(closed)return;closed=true;pending=null;
+   if(node){node.port.postMessage({type:'close'});node.port.onmessage=null;node.disconnect();node.port.close();node=null;}
+  }
+  function fail(reason){if(!closed){void close();onError(reason instanceof Error?reason:Error(reason));}}
+  return {
+   update(edits){
+    if(closed||!model.update(revision+1,edits))return false;
+    revision++;
+    const count=analysis.frames.length,cents=new Float32Array(count),wet=new Float32Array(count);
+    for(let i=0;i<count;i+=MAX_LIVE_PITCH_FRAMES){
+     const buf=model.window(i,Math.min(MAX_LIVE_PITCH_FRAMES,count-i));
+     cents.set(buf.cents,i);wet.set(buf.wet,i);
+    }
+    pending={cents,wet};send();return true;
+   },
+   async start(){
+    if(started||closed)throw Error('WORLD fixture starts once');started=true;
+    try{
+     const url=new URL('./world-wasm-worklet.mjs',import.meta.url);
+     await Promise.all([context.audioWorklet.addModule(url.href),context.resume()]);
+     if(closed)return false;
+     node=new AudioWorkletNode(context,'jwoo-world-research',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{module,prepared}});
+     node.onprocessorerror=()=>fail('WORLD fixture audio processor failed');
+     node.port.onmessage=({data:m})=>{
+      if(m?.type==='clock'&&Number.isInteger(m.samples))onClock(m.samples/48000);
+      if(m?.type==='done'){if(m.samples===wav.frames)onDone();else fail('WORLD fixture ended early');}
+      if(m?.type==='fail'||m?.type==='reject')fail('WORLD fixture render or edit rejected at '+(m.samples??m.revision));
+     };
+     node.connect(context.destination);send();node.port.postMessage({type:'start'});return true;
+    }catch(e){fail(e);return false;}
+   },close
+  };
+ };
+}

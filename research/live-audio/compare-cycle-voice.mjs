@@ -1,10 +1,14 @@
 // Research only: compare short authorized mono vowel/singing clips against
 // the existing offline WORLD export. Never copy the fixture into the repo.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {promisify} from 'node:util';
+import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {CyclePreview,prepareCycles,RATE,HOP} from './cycle-preview-core.mjs';
+import {createWorldWasmRenderer} from './world-wasm-core.mjs';
 import {createAnalysisService} from '../../vocal-engine/analysis-service.mjs';
 import {tuneWav} from '../../vocal-engine/tuning-service.mjs';
 import {encodePcm16,readPcmWav} from '../../src/vocal-workflow.js';
@@ -66,6 +70,20 @@ function metrics(out,analysis,ratios,wet){
    maxAddedBoundaryJump:round(Math.max(0,...boundaryJumps)),p95AbsVoicedCentroidDeltaHz:round(p95(spectralDeltas)),
    p95AbsRmsDeltaDb:round(p95(levelDeltas))};
 }
+let wasmAssets;
+if(process.env.JWOO_WASM_FIXTURE_DIR){
+ const root=resolve(process.env.JWOO_WASM_FIXTURE_DIR),temp=await mkdtemp(join(tmpdir(),'jwoo-wasm-compare-'));
+ try{
+  const raw=Buffer.alloc(source.length*4);
+  for(let i=0;i<source.length;i++)raw.writeFloatLE(source[i],i*4);
+  const input=join(temp,'source.f32'),output=join(temp,'prepared.bin');
+  await writeFile(input,raw);
+  await promisify(execFile)(join(root,'pack-world-features'),[input,output],{timeout:120000});
+  const data=await readFile(output);
+  wasmAssets={m:await WebAssembly.compile(await readFile(join(root,'jwoo-world-research.wasm'))),
+   prepared:data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)};
+ }finally{await rm(temp,{recursive:true,force:true});}
+}
 const results=[];
 for(const center of [-300,-100,100,300]){
  const edits=[{index:0,edit:{center}}],model=createLivePitchControls({analysis:input,plan,sourceSha256});
@@ -85,7 +103,27 @@ for(const center of [-300,-100,100,300]){
  const offline=metrics(Float32Array.from({length:source.length},(_,i)=>offlinePcm.sample(i)),await analyze(offlineWav),ratios,wet);
  assert.ok(cycle.pitchFrames>5&&offline.pitchFrames>5,'source needs stable voiced material');
  assert.equal(cycle.bypassChanges,0,'cycle changed a dry frame');
- results.push({center,cycle:{...cycle,uncoveredWetSamples:player.missing},offline});
+ let worldWasm;
+ if(wasmAssets){
+  const preview=createWorldWasmRenderer(wasmAssets.m,wasmAssets.prepared);
+  try{
+   const cents=Float32Array.from(ratios,v=>1200*Math.log2(v));
+   assert.equal(preview.edit(1,0,cents,wet),true);
+   const block=new Float32Array(128),pcm=new Float32Array(source.length);
+   const time=[];
+   let i=0;
+   for(;;){
+    const start=performance.now(),n=preview.render(block);
+    time.push(performance.now()-start);assert.ok(n>=0);
+    if(!n)break;
+    pcm.set(block.subarray(0,n),i);i+=n;
+   }
+   assert.equal(i,source.length);
+   worldWasm={...metrics(pcm,await analyze(encode(pcm)),ratios,wet),cpuBlockP95Ms:round(p95(time))};
+   assert.equal(worldWasm.bypassChanges,0);
+  }finally{preview.close();}
+ }
+ results.push({center,cycle:{...cycle,uncoveredWetSamples:player.missing},offline,...(worldWasm?{worldWasm}:{})});
 }
 assert.equal(sha(await readFile(inputName)),sourceSha256,'fixture was modified');
 console.log(JSON.stringify({sourceSha256,duration:sourceWav.seconds,physicalOutputMeasured:false,listeningTest:false,results},null,2));

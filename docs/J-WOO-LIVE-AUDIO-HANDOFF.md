@@ -128,3 +128,20 @@ g++ -std=c++17 -O3 -I"$fixed" -I"$world" \
 ```
 
 The native run completed 240,017 consecutive samples. The positive and negative 200-cent commands yielded approximately +201 and −200.2 cents. Unedited, masked and post-undo regions returned the original float bytes; invalid dimensions, stale revisions, out-of-range edits and nonfinite input controls were rejected. This demonstrates an in-process interface, not that an actual mouse gesture, Electron Worklet, D/A output, or Korean singing has passed. This cloud environment does not currently expose an installed Emscripten or Clang WASM toolchain. Next compile and verify WASM via an approved toolchain, connect a research-only Worklet to the real editor gestures, and explicitly screen continuity, mouseup, and saved-output ownership. Keep every release gate open.
+
+## Immediate run: WORLD WebAssembly on the actual editor gesture fixture (19:44 KST)
+
+Installed the official Emscripten 4.0.20 SDK in the private research workspace (no repository binary or developer device changes). The standalone fixed-memory Wasm module has no host imports. Built a research-only native feature packer and a browser AudioWorklet adapter. Analysis and acoustic features are prepared once for the exact immutable source; the test checks source PCM identity before opening the graph. The audio graph renders cached WORLD frames directly with no recurring native preview endpoint or per-block PCM delivery. Only bounded edit controls cross into the renderer after preparation. The regular app and packaged bootstrap do not import this adapter.
+
+Commands:
+```sh
+# Activate the official Emscripten 4.0.20 SDK in the current shell first.
+mkdir -p /tmp/jwoo-world-wasm-build
+bash research/live-audio/build-world-wasm.sh /path/to/pinned/World/src /tmp/jwoo-world-wasm-build
+JWOO_WASM_FIXTURE_DIR=/tmp/jwoo-world-wasm-build node research/live-audio/verify-desktop-editor-drift.mjs /path/to/jwoo_world_pull_worker /path/to/jwoo_world_analysis
+```
+Use `CHROMIUM` or `PLAYWRIGHT_BROWSERS_PATH` when the research Chromium is not on the default path. Repeat with `JWOO_MAIN_STALL=1`. The served loopback module/fixture data are test-only and the worklet has no host imports. The normal desktop workspace browser test still verifies the unchanged default.
+
+Four Chromium runs of the five-second synthetic glide used the actual editor panel, a real pointer drag and release, and the actual undo button. All completed on one graph without a quiet block in the measured edited interval, early termination, capture gap, or native preview requests. First changed sample was roughly 18.4–22.2 ms on the software graph, including two runs with a 55 ms main-thread load trial; this load is introduced before the tested gesture, not simultaneous proof of a heavy gesture. Mouse release preserved the measured drift-corrected plateau without restarting; undo restored neutral while an older offline render was deliberately withheld, and only the neutral WAV became exportable. These are four synthetic Linux graph observations, not measured physical p95 or release acceptance.
+
+The optional `JWOO_WASM_FIXTURE_DIR` comparison on the existing 0.79 s upstream vowel sample showed zero changed dry samples. At −300 cents the broad spectral centroid deviation was ~666 Hz for the prepared WORLD graph and ~676 Hz for the existing offline WORLD reference, versus ~1,637 Hz for the waveform-cycle comparator. Across ±100/300 cents the WORLD Wasm pitch-tracking p95 was ~32–36 cents; the offline reference was ~31–38. These scope-limited objective proxies do not prove equivalent timbre by listening, acoustic consonant retention on Korean singing, or sample-for-sample equivalence to the offline tuner's different synthesis path. No audio fixture is shipped. Korean singing test material, physical outputs, release integration, long-arbitrary playback/seek, and offline Logic import remain unverified. No full stage is accepted.
