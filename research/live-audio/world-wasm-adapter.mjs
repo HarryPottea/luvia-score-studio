@@ -59,7 +59,9 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
       if(m?.type==='ready'&&!ready){ready=true;send();node.port.postMessage({type:'start',frame:target,tag:positionTag});}
       if(m?.tag===positionTag&&m.type==='first'){active=true;onClock(m.samples/48000);settle(true);}
       if(m?.tag===positionTag&&m.type==='clock'&&active&&Number.isInteger(m.samples))onClock(m.samples/48000);
-      if(m?.tag===positionTag&&m.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
+      // Done is terminal even if a user seek was queued after the final
+      // quantum. The UI already holds the requested cursor for the next Play.
+      if(m?.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
       if(m?.type==='fail'||m?.type==='reject')fail('WORLD fixture render or edit rejected at '+(m.samples??m.revision));
      };
      node.connect(context.destination);
