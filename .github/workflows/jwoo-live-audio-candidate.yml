@@ -1,0 +1,44 @@
+name: J-WOO live audio candidate tests
+on:
+  push:
+    branches: [feature/jwoo-live-audio-20261211]
+permissions:
+  contents: read
+concurrency:
+  group: jwoo-live-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-prepared:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Pin candidate and upstream source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git init "$RUNNER_TEMP/jwoo-world"
+          git -C "$RUNNER_TEMP/jwoo-world" fetch --depth=1 https://github.com/mmorise/World.git c794856b537758a3d300757db2e5e31685a822c2
+          git -C "$RUNNER_TEMP/jwoo-world" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/jwoo-world" rev-parse HEAD)" = c794856b537758a3d300757db2e5e31685a822c2
+      - name: Compile and render real PCM on hosted runner
+        shell: bash
+        run: |
+          cmake -S research/live-audio -B "$RUNNER_TEMP/jwoo-native" -DWORLD_SRC="$RUNNER_TEMP/jwoo-world/src" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/jwoo-native" --config Release --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/jwoo-native" -C Release --output-on-failure -V
+      - name: App regression and default build
+        shell: bash
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Test scope
+        run: echo 'Hosted candidate tests are not physical playback, packaged launch, or Logic acceptance.'
