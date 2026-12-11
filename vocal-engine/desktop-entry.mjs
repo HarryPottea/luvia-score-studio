@@ -17,6 +17,8 @@ let bridge,review,diagnosticRoot=null,phase='startup';
 try{
  if(!['win32','darwin'].includes(process.platform)||windows&&arch()!=='x64'||!windows&&!['x64','arm64'].includes(arch()))throw Error('Unsupported platform');
  if(process.argv.length>2&&!ci)throw Error('Invalid launch arguments');
+ const studioToken=process.env.JWOO_STUDIO_LAUNCH_TOKEN||'';
+ const preparedDev=!!studioToken&&!ci&&process.env.JWOO_DESKTOP_DEV_PREPARED==='1';
  let root;
  if(ci){
   const supplied=process.env.JWOO_STAGE3_TEST_ROOT,runner=process.env.RUNNER_TEMP;
@@ -26,11 +28,10 @@ try{
   root=path.join(p,'profile');diagnosticRoot=p;
  }else{
   if(windows&&!process.env.LOCALAPPDATA)throw Error('Profile unavailable');
-  root=windows?path.join(process.env.LOCALAPPDATA,'J-WOO Vocal Engine 5.1'):path.join(homedir(),'Library','Application Support','J-WOO Vocal Engine 5.1');
+  const name=preparedDev?'J-WOO Vocal Engine Prepared Preview Dev':'J-WOO Vocal Engine 5.1';
+  root=windows?path.join(process.env.LOCALAPPDATA,name):path.join(homedir(),'Library','Application Support',name);
  }
  phase='profile';await dir(root);const key=await keyAt(path.join(root,'bridge.key')),port=ci?19473:19470;
- const studioToken=process.env.JWOO_STUDIO_LAUNCH_TOKEN||'';
- const preparedDev=!!studioToken&&!ci&&process.env.JWOO_DESKTOP_DEV_PREPARED==='1';
  if(studioToken&&(ci||! /^[a-f0-9]{64}$/.test(studioToken)||studioToken===key))throw Error('Invalid Studio launch token');
  for(const k of Object.keys(process.env))if(k.startsWith('JWOO_')||k.startsWith('OPENUTAU_'))delete process.env[k];
  Object.assign(process.env,{JWOO_PORT:String(port),JWOO_VOCAL_KEY:key,JWOO_ORIGIN:origin,JWOO_MODELS:path.join(root,'models.managed.json'),JWOO_RENDERER:path.join(payload,'engine',windows?'JwooRender.exe':'JwooRender'),JWOO_ENGINE_DATA:path.join(root,'ManagedData'),JWOO_PAIRING:ci?'0':'1',JWOO_MANAGED_INSTALL:'1',JWOO_SESSION_FILE:path.join(root,'browser-session.json')});

@@ -3,12 +3,17 @@ const {app,BrowserWindow,session,dialog,Menu}=require('electron');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {lstat,realpath}=require('node:fs/promises');
+const {mkdirSync}=require('node:fs');
 const {randomBytes}=require('node:crypto');
 const {SITE,isStudioNavigation,requestPolicy,authorizeHeaders}=require('./policy.cjs');
 const win=process.platform==='win32',mac=process.platform==='darwin';
 const preparedDev=!app.isPackaged&&process.env.JWOO_DESKTOP_DEV_PREPARED==='1';
 let child=null,window=null,key='',ready=false,quitting=false,finished=false,deadline=null,buffer='',closingPrompt=false;
 app.setName('J-WOO Studio');
+if(preparedDev){
+ const isolatedProfile=path.join(app.getPath('appData'),'J-WOO Studio Prepared Preview Dev');
+ mkdirSync(isolatedProfile,{recursive:true,mode:0o700});app.setPath('userData',isolatedProfile);
+}
 app.enableSandbox();
 if(!app.requestSingleInstanceLock()){app.quit();}
 else{

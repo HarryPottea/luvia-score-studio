@@ -11,6 +11,7 @@ import {createUpdater,TARGET} from './engine-updater.mjs';
 import {UPDATE_PUBLIC_KEY,UPDATE_ORIGIN} from './update-policy.mjs';
 const base=path.dirname(path.dirname(fileURLToPath(import.meta.url))),win=process.platform==='win32';
 const ci=process.argv[2]==='--ci-package-probe';
+const preparedDev=!ci&&process.env.JWOO_DESKTOP_DEV_PREPARED==='1'&&/^[a-f0-9]{64}$/.test(process.env.JWOO_STUDIO_LAUNCH_TOKEN||'');
 const profile=win?path.join(process.env.LOCALAPPDATA||'', 'J-WOO Vocal Engine 5.1'):path.join(homedir(),'Library','Application Support','J-WOO Vocal Engine 5.1');
 const node=p=>path.join(p,'runtime',win?'node.exe':'node'),renderer=p=>path.join(p,'engine',win?'JwooRender.exe':'JwooRender');
 const cleanEnv=()=>{const e={...process.env};delete e.NODE_OPTIONS;delete e.NODE_PATH;return e;};
@@ -34,7 +35,7 @@ if(ci&&process.env.CI==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted'
  ciProfile=path.join(root,'profile');const key=await readFile(path.join(root,'test-update-public.pem'),'utf8');
  manager=await createUpdater(path.join(ciProfile,'EngineUpdates'),key);selected=await manager.active();if(!selected)throw Error('Missing signed CI candidate');
 }
-if(!ci&&UPDATE_PUBLIC_KEY){
+if(!ci&&!preparedDev&&UPDATE_PUBLIC_KEY){
  try{
   await mkdir(profile,{recursive:true,mode:0o700});manager=await createUpdater(path.join(profile,'EngineUpdates'),UPDATE_PUBLIC_KEY);
   try{selected=await manager.active();}catch{selected=await manager.rollback().catch(()=>null);}
