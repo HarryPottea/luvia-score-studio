@@ -25,11 +25,11 @@ def member(name):
         raise ValueError(f'unexpected archive path: {name}')
     return p
 
-def transfer(z, row, target, expected=None):
+def transfer(z, row, target, expected=None, max_bytes=192 * 1024 * 1024):
     if row.is_dir():
         return
     mode = row.external_attr >> 16
-    if stat.S_ISLNK(mode) or row.file_size > 192 * 1024 * 1024:
+    if stat.S_ISLNK(mode) or row.file_size > max_bytes:
         raise ValueError('invalid input archive entry')
     if expected and row.file_size != expected['bytes']:
         raise ValueError('incorrect seed length')
@@ -60,7 +60,7 @@ def main():
     try:
         with zipfile.ZipFile(a.electron) as z:
             for row in z.infolist():
-                transfer(z, row, electron / member(row.filename))
+                transfer(z, row, electron / member(row.filename), max_bytes=256 * 1024 * 1024 if row.filename == "electron.exe" else 192 * 1024 * 1024)
         with zipfile.ZipFile(a.seed) as z:
             manifest_name = next(row.filename for row in z.infolist() if row.filename.endswith('/J-WOO-PACKAGE-MANIFEST.json'))
             base = str(member(manifest_name).parent)
