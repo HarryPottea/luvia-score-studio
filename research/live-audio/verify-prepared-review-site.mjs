@@ -10,6 +10,7 @@ import {createAnalysisService} from '../../vocal-engine/analysis-service.mjs';
 import {createWorldPreparedService} from '../../vocal-engine/world-prepared-service.mjs';
 import {preparedTestVoice,preparedTestWav} from '../../vocal-engine/prepared-test-voice.mjs';
 import {encodePcm16,readPcmWav} from '../../src/vocal-workflow.js';
+import {monitorPreviewWindow} from '../../src/vocal-monitor-source.js';
 import {secondsAt} from '../../src/vocal-core.js';
 
 const [siteDir,analyzer,packer]=process.argv.slice(2);
@@ -20,9 +21,9 @@ const api='http://127.0.0.1:19470',requests=[],errors=[];
 const cors={'access-control-allow-origin':REVIEW_ORIGIN,'access-control-allow-headers':'authorization,content-type,x-jwoo-source-sha',
  'access-control-allow-methods':'GET,POST,OPTIONS','access-control-expose-headers':'x-jwoo-source-sha'};
 const voice=preparedTestVoice;
-const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000),longFixture=process.env.JWOO_FIXTURE_LONG==='1',guarded=process.env.JWOO_FIXTURE_RANGE==='1';
+const sourceRate=Number(process.env.JWOO_FIXTURE_SOURCE_RATE||48000),longFixture=process.env.JWOO_FIXTURE_LONG==='1',guarded=process.env.JWOO_FIXTURE_RANGE==='1',sectioned=process.env.JWOO_FIXTURE_SECTION==='1';
 assert.ok([44100,48000].includes(sourceRate));
-let browser,wav;
+let browser,wav,windowCursor=27,prepareBytes=[];
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage({viewport:{width:1366,height:768}});
@@ -37,7 +38,7 @@ try{
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='start'||m.type==='seek')jumps.push({kind:m.type,frame:m.frame,at:context.currentTime});
-     if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs)),last:m.wet.findLastIndex(v=>v>0)});
+     if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs)),first:m.wet.findIndex(v=>v>0),last:m.wet.findLastIndex(v=>v>0)});
      const bytes=m.type==='prepare'?m.prepared.byteLength:0,result=send(m,transfer);
      if(bytes)handoff.push({bytes,detached:m.prepared.byteLength===0});return result;
     };
@@ -57,10 +58,10 @@ try{
   if(url==='/voices')return route.fulfill({headers:cors,json:{voices:[voice]}});
   if(url==='/render'){
    const plan=req.postDataJSON().plan,rate=sourceRate,n=Math.round(rate*secondsAt(plan,plan.duration));
-   assert.ok(n>=24000&&n<=rate*(longFixture?30:12),n);
+   assert.ok(n>=24000&&n<=rate*(sectioned?60:longFixture?30:12),n);
    assert.equal(req.postDataJSON().modelId,voice.id);
-   const signal=longFixture?encodePcm16({rate:48000,channels:1,frames:Math.round(n*48000/rate),sample:i=>{
-    const t=i/48000,hz=i<n*24000/rate?220:261.626;
+   const signal=longFixture||sectioned?encodePcm16({rate:48000,channels:1,frames:Math.round(n*48000/rate),sample:i=>{
+    const t=i/48000,hz=sectioned?(Math.floor(t/12)%2?261.626:220):i<n*24000/rate?220:261.626;
     return .14*Math.sin(2*Math.PI*hz*t+.15*Math.sin(t*20));
    }}):preparedTestWav(plan),src=readPcmWav(signal);
    wav=rate===src.rate?Buffer.from(signal):Buffer.from(encodePcm16({rate,channels:1,frames:n,sample:i=>{
@@ -74,14 +75,26 @@ try{
   }
   if(url==='/preview/prepare'){
    const bytes=req.postDataBuffer(),sha=createHash('sha256').update(bytes).digest('hex');
-   assert.deepEqual(bytes,wav);assert.equal(req.headers()['x-jwoo-source-sha'],sha);
+   if(sectioned){
+    const original=readPcmWav(wav),window=monitorPreviewWindow(original,windowCursor),clip=readPcmWav(bytes);
+    assert.ok(window.partial&&clip.frames===window.last-window.first&&clip.frames<original.frames);
+    for(let i=0;i<clip.frames;i++)assert.equal(clip.sample(i),original.sample(i+window.first));
+    prepareBytes.push(bytes.length);
+   }else assert.deepEqual(bytes,wav);
+   assert.equal(req.headers()['x-jwoo-source-sha'],sha);
    const f=await prepared.prepare(bytes,sha);
    return route.fulfill({headers:{...cors,'X-JWOO-Source-SHA':sha},contentType:'application/octet-stream',body:f.packed});
   }
   return route.fulfill({status:404,headers:cors});
  });
  const originalXml=await readFile(new URL('./J-WOO-Prepared-Test-Signal.musicxml',import.meta.url),'utf8');
- const xml=Buffer.from(longFixture?originalXml.replace('>100<','>20<').replace('tempo="100"','tempo="20"'):originalXml);
+ let xmlText=originalXml;
+ if(longFixture||sectioned)xmlText=xmlText.replace('>100<','>20<').replace('tempo="100"','tempo="20"');
+ if(sectioned){
+  const extra=xmlText.match(/<measure number="2">[\s\S]*?<\/measure>/)[0];
+  xmlText=xmlText.replace('</part>',extra.replace('number="2"','number="3"').replace('<step>C</step><octave>4</octave>','<step>A</step><octave>3</octave>')+extra.replace('number="2"','number="4"')+'</part>');
+ }
+ const xml=Buffer.from(xmlText);
  await page.goto(REVIEW_ORIGIN+'/?studio=desktop',{waitUntil:'domcontentloaded'});
  await page.locator('#file-input').setInputFiles({name:'fixture.musicxml',mimeType:'application/vnd.recordare.musicxml+xml',buffer:xml});
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent.includes('악보가 준비되었습니다.'));
@@ -90,8 +103,48 @@ try{
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
  await d.locator('[data-render]').click();
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:20000});
- // Follow the ordinary user path: Space, then the integrated (smart) tool.
  const canvas=d.locator('[data-analysis-canvas]');
+ if(sectioned){
+  const box=d.locator('[data-analysis-panel]'),live=d.locator('[data-studio-action=play-live]'),seek=d.locator('[data-studio-seek]');
+  const goto=async t=>seek.evaluate((e,t)=>{e.value=String(t);e.dispatchEvent(new Event('input',{bubbles:true}));},t);
+  const playing=async()=>page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:15000});
+  const moved=async t=>page.waitForFunction(t=>{const p=Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition);return p>t+.09&&p<t+1;},t,{timeout:5000});
+  await goto(windowCursor);
+  await d.locator('[data-studio-action=play-latest]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-timing-panel]')?.dataset.timingPlaying==='edited');
+  assert.equal(prepareBytes.length,0);
+  await d.locator('[data-studio-action=stop]').click();
+  await goto(windowCursor);await live.click();await playing();await moved(windowCursor);
+  await d.locator('[data-tuning-action=smart]').click();
+  const area=await canvas.boundingBox(),height=await canvas.evaluate(c=>Number(c.dataset.pitchBottom));
+  const x=area.x+48+27/48*(area.width-56),mid=area.y+(22+height)/2;
+  for(const offset of [0,10,-10,20,-20,30,-30,40,-40]){
+   await page.mouse.move(x,mid+offset);await page.mouse.down();
+   if(await canvas.getAttribute('data-smart-gesture')==='captured')break;
+   await page.mouse.up();
+  }
+  assert.equal(await canvas.getAttribute('data-smart-gesture'),'captured');
+  await page.mouse.move(x,mid-68);await page.waitForFunction(()=>window.pcmTaps[0]?.revision.some(v=>v.peak>=100));
+  const checked=await page.evaluate(async()=>{
+   const {revision,record,handoff}=window.pcmTaps[0],r=revision.find(v=>v.peak>=100);
+   await new Promise(resolve=>setTimeout(resolve,280));
+   const hz=(lo,hi)=>{const a=record.filter(v=>v.at>=r.at+lo&&v.at<r.at+hi).flatMap(v=>v.pcm),ix=[];for(let i=1;i<a.length;i++)if(a[i-1]<=0&&a[i]>0)ix.push(i);return ix.length>4?(ix.length-1)*48000/(ix.at(-1)-ix[0]):0;};
+   return {r,dry:hz(-.12,-.02),changed:hz(.13,.24),handoff:handoff[0]};
+  });
+  assert.ok(checked.r.first===0&&checked.r.last>=900&&checked.r.last<=960,JSON.stringify(checked));
+  assert.ok(checked.dry>215&&checked.dry<225&&checked.changed>checked.dry*1.07,JSON.stringify(checked));
+  assert.ok(checked.handoff.detached&&checked.handoff.bytes<23000000,JSON.stringify(checked));
+  assert.equal(requests.filter(p=>p==='/tune').length,0);
+  await page.mouse.up();
+  assert.equal(await canvas.getAttribute('data-smart-gesture'),'pitch-commit');
+  await goto(34);await moved(34);assert.equal(prepareBytes.length,1);
+  await goto(42);await page.waitForFunction(()=>!document.querySelector('[data-tuning-panel]')?.dataset.livePreview);
+  assert.equal(Number(await box.getAttribute('data-studio-position')),42);
+  windowCursor=42;await live.click();await playing();await moved(windowCursor);
+  assert.equal(prepareBytes.length,2);assert.equal(await page.evaluate(()=>window.pcmTaps.length),2);assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({duration:48,explicitOnly:true,windowBound:12,sourceRate,prepareBytes,offsetAndSeek:true,liveEdit:checked,physical:false}));
+ }else{
+  // Follow the ordinary user path: Space, then the integrated (smart) tool.
  await canvas.focus();await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:10000});
  await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>.35,{},{timeout:5000});
@@ -169,4 +222,5 @@ try{
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,guarded,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,bufferTransferred:handoff[0].bytes,seekInSameGraph:{...jumped,backward},...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ }
 }finally{await browser?.close();prepared.close();await site.close();}

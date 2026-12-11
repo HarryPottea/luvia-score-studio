@@ -4,12 +4,14 @@ import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../../src/vocal-liv
 import {parsePreparedWorld} from './world-wasm-core.mjs';
 import {prepareMonitorPcm} from '../../src/vocal-monitor-source.js';
 export function makeWorldFixture(module,prepared,workletUrl=null){
- return ({source,analysis,context,startAt=0,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
-  const wav=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
-  if(wav.frames!==analysis.samples||wav.rate!==analysis.rate||context.sampleRate!==48000)
+ return ({source,analysis,context,startAt=0,controlOffset=0,monitorBytes=source.bytes,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
+  const wav=readPcmWav(monitorBytes),original=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
+  const count=Math.ceil(wav.frames/(wav.rate/100));
+  if(original.frames!==analysis.samples||original.rate!==analysis.rate||wav.rate!==original.rate||context.sampleRate!==48000||
+     !Number.isInteger(controlOffset)||controlOffset<0||controlOffset+count>analysis.frames.length)
    throw Error('WORLD preview and editor source mismatch');
   const monitor=prepareMonitorPcm(wav),epsilon=wav.rate===48000?0:2**-22;
-  if(monitor.length!==actual.samples||analysis.frames.length>actual.controls||
+  if(monitor.length!==actual.samples||count>actual.controls||
      !actual.source.every((v,i)=>Number.isFinite(v)&&Math.abs(v-monitor[i])<=epsilon))
    throw Error('WORLD preview returned different monitor PCM');
   const model=createLivePitchControls({analysis,plan:source.plan,sourceSha256:analysis.sourceSha256});
@@ -32,9 +34,9 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
    update(edits){
     if(closed||!model.update(revision+1,edits))return false;
     revision++;
-    const count=analysis.frames.length,cents=new Float32Array(count),wet=new Float32Array(count);
+    const cents=new Float32Array(count),wet=new Float32Array(count);
     for(let i=0;i<count;i+=MAX_LIVE_PITCH_FRAMES){
-     const buf=model.window(i,Math.min(MAX_LIVE_PITCH_FRAMES,count-i));
+     const buf=model.window(controlOffset+i,Math.min(MAX_LIVE_PITCH_FRAMES,count-i));
      cents.set(buf.cents,i);wet.set(buf.wet,i);
     }
     pending={cents,wet};send();return true;

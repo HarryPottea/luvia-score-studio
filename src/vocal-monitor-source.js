@@ -4,11 +4,25 @@
 export const MONITOR_RATE=48000;
 const radius=16,phases=256;
 const sinc=x=>Math.abs(x)<1e-14?1:Math.sin(Math.PI*x)/(Math.PI*x);
-export function monitorFrameCount(wav){
+function checkMonitorSource(wav){
  if(!wav||wav.format!==1||wav.channels!==1||wav.bits!==16||!Number.isInteger(wav.rate)||
     wav.rate<16000||wav.rate>96000||wav.rate%100||!Number.isInteger(wav.frames)||
-    wav.frames<wav.rate/2||wav.frames>wav.rate*30)throw Error('Unsupported live preview source');
+    wav.frames<wav.rate/2||wav.frames>wav.rate*610)throw Error('Unsupported live preview source');
+}
+export function monitorFrameCount(wav){
+ checkMonitorSource(wav);
+ if(wav.frames>wav.rate*30)throw Error('Unsupported live preview source');
  return Math.ceil(wav.frames*MONITOR_RATE/wav.rate);
+}
+// For a long song only the explicitly invoked local monitor prepares a
+// short window. Keep the start on the global 10ms analysis grid.
+export function monitorPreviewWindow(wav,cursor=0){
+ checkMonitorSource(wav);
+ if(!Number.isFinite(cursor))throw Error('Invalid live preview cursor');
+ if(wav.frames<=30*wav.rate)return {first:0,last:wav.frames,partial:false};
+ const hop=wav.rate/100,length=12*wav.rate,requested=Math.max(0,Math.min(wav.frames-1,Math.floor(cursor*wav.rate)));
+ const first=Math.min(Math.ceil((wav.frames-length)/hop)*hop,Math.floor(Math.max(0,requested-wav.rate/2)/hop)*hop);
+ return {first,last:Math.min(wav.frames,first+length),partial:true};
 }
 export function prepareMonitorPcm(wav){
  const count=monitorFrameCount(wav);

@@ -4,7 +4,7 @@ import {readPcmWav} from './vocal-workflow.js';
 import {createPcmPreview} from './vocal-pcm-preview.js';
 import {createThreadedPcmPreview} from './vocal-pcm-threaded-preview.js';
 import {sha256} from './vocal-project.js';
-import {monitorFrameCount} from './vocal-monitor-source.js';
+import {monitorPreviewWindow} from './vocal-monitor-source.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -71,14 +71,14 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   if(!live.preview.update(edits))return false;
   live.edits=edits;return true;
  }
- function canStartLive(){
+ function canStartLive(allowWindow=false){
   if(!canEdit()||!liveCompatible(history.value))return false;
-  if(liveOptions().makePreview){try{monitorFrameCount(readPcmWav(source.bytes));}catch{return false;}}
+  if(liveOptions().makePreview){try{if(monitorPreviewWindow(readPcmWav(source.bytes)).partial&&!allowWindow)return false;}catch{return false;}}
   return true;
  }
- function startLive(startAt=0){
+ function startLive(startAt=0,allowWindow=false){
   const options=liveOptions();
-  if(!canStartLive()||!professionalDesktop()||!options.enabled||displayTimeline()||liveClosing)return false;
+  if(!canStartLive(allowWindow)||!professionalDesktop()||!options.enabled||displayTimeline()||liveClosing)return false;
   if(live){closeLive();return false;}
   revoke();let context,preview;
   try{
@@ -91,7 +91,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
     onError:e=>{if(live?.preview===preview){closeLive();panel.dataset.livePreviewFailure=e.code||'error';if(Number.isInteger(e.frame))panel.dataset.livePreviewFailureFrame=String(e.frame);liveStatus.textContent=e.message;liveStatus.hidden=false;sync();}}});
    live={preview,context,clock,edits:null};sendLive(history.value);
    delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;panel.dataset.livePreview='starting';liveStatus.textContent='실시간 재생 준비 중…';liveStatus.hidden=false;
-   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=options.makePreview?'실시간 보정 재생 중 · 모노 · 반복은 저장된 음원으로 재생':'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
+   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=preview.range?'실시간 구간: '+preview.range.start.toFixed(2)+'–'+preview.range.end.toFixed(2)+'초 · 범위 밖은 이동 후 다시 시작':options.makePreview?'실시간 보정 재생 중 · 모노 · 반복은 저장된 음원으로 재생':'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
    sync();return true;
   }catch(e){if(live?.preview===preview&&live)closeLive();else if(context)void context.close();liveStatus.textContent=e.message;liveStatus.hidden=false;return false;}
  }

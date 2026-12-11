@@ -28,3 +28,20 @@ test('96k monitor attenuates a tone above the destination Nyquist frequency',()=
  const rate=96000,out=prepareMonitorPcm(wave(rate,i=>.3*Math.sin(2*Math.PI*35000*i/rate)));
  assert.ok(rms(out)<.004,rms(out));
 });
+test('long preview stays within a short grid-aligned source region and can reach the last sample',async()=>{
+ const {monitorPreviewWindow}=await import('../src/vocal-monitor-source.js');
+ for(const rate of [16000,44100,48000,96000]){
+  const wav={rate,channels:1,format:1,bits:16,frames:rate*60+1};
+  for(const seconds of [0,1.551,27.501,60+1/rate,610]){
+   const {first,last,partial}=monitorPreviewWindow(wav,seconds);
+   assert.ok(partial&&first>=0&&last<=wav.frames&&last-first<=12*rate);
+   assert.equal(first%(rate/100),0);
+   const frame=Math.min(wav.frames-1,Math.floor(seconds*rate));
+   assert.ok(frame>=first&&frame<last,[frame,first,last]);
+   if(frame===wav.frames-1)assert.equal(last,wav.frames);
+  }
+  assert.deepEqual(monitorPreviewWindow({...wav,frames:30*rate},14),{first:0,last:30*rate,partial:false});
+  assert.throws(()=>monitorPreviewWindow(wav,NaN),/cursor/);
+  assert.throws(()=>monitorPreviewWindow({...wav,frames:rate*611}),/Unsupported/);
+ }
+});
