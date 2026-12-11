@@ -18,6 +18,7 @@ float* jwoo_render_cents(JwooRender*);     // revision staging slice, floor(samp
 float* jwoo_render_wet(JwooRender*);
 int jwoo_render_edit(JwooRender*, uint32_t revision, uint32_t first, uint32_t count);
 const float* jwoo_render_output(JwooRender*); // 128 entries; tail zero-filled
+int jwoo_render_seek(JwooRender*, uint32_t aligned_sample); // retains committed edit revision
 int jwoo_render_next(JwooRender*); // 1..128 samples, 0 EOF, -1 failed
 uint32_t jwoo_render_position(JwooRender*);
 uint32_t jwoo_render_fed(JwooRender*);

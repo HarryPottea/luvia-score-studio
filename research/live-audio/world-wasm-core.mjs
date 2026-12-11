@@ -50,6 +50,7 @@ export function createWorldWasmRenderer(module,buffer){
     cents.set(targets);wet.set(mask);
     return e.jwoo_render_edit(id,revision,first,targets.length)===1;
    },
+   seek(frame){return !closed&&Number.isInteger(frame)&&frame>=0&&frame<src.samples&&frame%quantum===0&&e.jwoo_render_seek(id,frame)===1;},
    render(out){
     if(closed||e.memory.buffer!==m||!(out instanceof Float32Array)||out.length!==quantum)return -1;
     const n=e.jwoo_render_next(id); if(n>0)out.set(output);else out.fill(0);return n;

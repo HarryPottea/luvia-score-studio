@@ -33,16 +33,17 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const revision=[],record=[],handoff=[],tap=context.createScriptProcessor(1024,1,1);
+    const revision=[],record=[],handoff=[],jumps=[],tap=context.createScriptProcessor(1024,1,1);
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
+     if(m.type==='start'||m.type==='seek')jumps.push({kind:m.type,frame:m.frame,at:context.currentTime});
      if(m.type==='edit')revision.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});
      const bytes=m.type==='prepare'?m.prepared.byteLength:0,result=send(m,transfer);
      if(bytes)handoff.push({bytes,detached:m.prepared.byteLength===0});return result;
     };
     tap.onaudioprocess=e=>{record.push({at:e.playbackTime,pcm:Array.from(e.inputBuffer.getChannelData(0))});};
     this.connect(tap);tap.connect(context.destination);
-    window.pcmTaps.push({revision,record,handoff});
+    window.pcmTaps.push({revision,record,handoff,jumps});
    }
   };
  });
@@ -126,8 +127,29 @@ try{
  });
  assert.ok(pcmResult.dry&&pcmResult.changed&&pcmResult.changed>pcmResult.dry*1.07,JSON.stringify(pcmResult));
  assert.equal(requests.filter(p=>p==='/tune').length,1);
+ // Seek across the first and second notes while the graph is still open.
+ // Playhead and measured PCM must jump to the other note without reopening.
+ await d.locator('[data-tuning-action=undo]').click();
+ await page.waitForFunction(()=>window.pcmTaps[0].revision.at(-1)?.peak===0);
+ const to=longFixture?14:3.05;
+ const seek=d.locator('[data-studio-seek]');
+ await seek.evaluate((e,t)=>{e.value=String(t);e.dispatchEvent(new Event('input',{bubbles:true}));},to);
+ await page.waitForFunction(t=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>t+.12,to,{timeout:5000});
+ const jumped=await page.evaluate(()=>{
+  const {record,jumps}=window.pcmTaps[0];const j=jumps.find(x=>x.kind==='seek');
+  const data=record.filter(v=>v.at>=j.at+.07&&v.at<j.at+.16).flatMap(v=>v.pcm),ix=[];
+  for(let i=1;i<data.length;i++)if(data[i-1]<=0&&data[i]>0)ix.push(i);
+  return {start:j.frame/48000,hz:ix.length>4?(ix.length-1)*48000/(ix.at(-1)-ix[0]):null};
+ });
+ assert.ok(Math.abs(jumped.start-to)<.003,jumped.start);
+ assert.ok(jumped.hz>244&&jumped.hz<275,JSON.stringify(jumped));
+ await page.mouse.click(area.x+area.width*.31,area.y+8);
+ await page.waitForFunction(()=>window.pcmTaps[0].jumps.filter(x=>x.kind==='seek').length===2);
+ const backward=await page.evaluate(()=>window.pcmTaps[0].jumps.at(-1).frame/48000);
+ assert.ok(backward>.3&&backward<(longFixture?12:2.4),backward);
+ assert.equal(await page.evaluate(()=>window.pcmTaps.length),1);
  assert.equal(requests.filter(r=>r==='/preview/prepare').length,1);
  assert.ok(!requests.some(r=>['/preview/open','/preview/step','/preview/close'].includes(r)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,bufferTransferred:handoff[0].bytes,...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
+ console.log(JSON.stringify({builtLocalReview:true,sourceRate,longFixture,runningPreparedRenderer:true,prepareCount:1,smartDragBeforeRelease:true,bufferTransferred:handoff[0].bytes,seekInSameGraph:{...jumped,backward},...pcmResult,nativeBrowserWindow:false,physicalLatencyMeasured:false}));
 }finally{await browser?.close();prepared.close();await site.close();}

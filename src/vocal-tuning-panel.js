@@ -4,6 +4,7 @@ import {readPcmWav} from './vocal-workflow.js';
 import {createPcmPreview} from './vocal-pcm-preview.js';
 import {createThreadedPcmPreview} from './vocal-pcm-threaded-preview.js';
 import {sha256} from './vocal-project.js';
+import {monitorFrameCount} from './vocal-monitor-source.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -56,22 +57,27 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   if(!live.preview.update(edits))return false;
   live.edits=edits;return true;
  }
- function startLive(){
+ function canStartLive(){
+  if(!canEdit()||!liveCompatible(history.value))return false;
+  if(liveOptions().makePreview){try{monitorFrameCount(readPcmWav(source.bytes));}catch{return false;}}
+  return true;
+ }
+ function startLive(startAt=0){
   const options=liveOptions();
-  if(!canEdit()||!professionalDesktop()||!options.enabled||displayTimeline()||liveClosing||!liveCompatible(history.value))return false;
+  if(!canStartLive()||!professionalDesktop()||!options.enabled||displayTimeline()||liveClosing)return false;
   if(live){closeLive();return false;}
   revoke();let context,preview;
   try{
    context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
    const clock=options.onClock||onClock;
    const makePreview=options.makePreview??(options.renderer?.engineOrigin?createThreadedPcmPreview:createPcmPreview);
-   preview=makePreview({request,source,analysis,context,...options.renderer,
+   preview=makePreview({request,source,analysis,context,startAt,...options.renderer,
     onClock:t=>{if(live?.preview===preview)clock(t);},
     onDone:()=>{if(live?.preview===preview){closeLive();sync();}},
     onError:e=>{if(live?.preview===preview){closeLive();panel.dataset.livePreviewFailure=e.code||'error';if(Number.isInteger(e.frame))panel.dataset.livePreviewFailureFrame=String(e.frame);liveStatus.textContent=e.message;liveStatus.hidden=false;sync();}}});
    live={preview,context,clock,edits:null};sendLive(history.value);
    delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;panel.dataset.livePreview='starting';liveStatus.textContent='실시간 재생 준비 중…';liveStatus.hidden=false;
-   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=options.makePreview?'실시간 보정 재생 중 · 저장용 WAV 처리와 별개 · 모노':'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
+   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=options.makePreview?'실시간 보정 재생 중 · 모노 · 반복은 저장된 음원으로 재생':'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
    sync();return true;
   }catch(e){if(live?.preview===preview&&live)closeLive();else if(context)void context.close();liveStatus.textContent=e.message;liveStatus.hidden=false;return false;}
  }
@@ -245,5 +251,5 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  }
  for(const event of ['timeupdate','seeking','play'])player.addEventListener(event,()=>{if(!player.paused||event==='seeking')onClock(player.currentTime);});
  player.addEventListener('pause',()=>onClock(null));player.addEventListener('ended',()=>onClock(null));
- sync();return {bind,clear,startLive,stopLive:closeLive,livePlaying:()=>!!live,sync,draw,select,selectMany,selectedIndices:()=>[...selection],snapshot:()=>history?{history:history.snapshot(),output:validOutput()?{bytes:output.bytes,observed:measured}:null}:null,restore(x){if(!history)throw Error('피치 분석 필요');history.restore(x.history);target=buildControls(analysis,source.plan,history.value).controls;if(x.output){output={revision:++revision,bytes:x.output.bytes,sha:x.output.observed.sourceSha256};measured=x.output.observed;panel.dataset.tuningSha=output.sha;panel.dataset.tuningState='ready';status.textContent='저장된 피치 편집 복원';listen(true);}sync();repaint();},mode:()=>mode,setMode,canEdit,canStep,canStartLive:()=>canEdit()&&liveCompatible(history.value),previewShift:(delta)=>{if(!live||!canEdit())return null;const edits=shifted(delta);return sendLive(edits)?edits:null;},cancelShift:()=>{if(live&&history)sendLive(history.value);},shift:(delta,previewed=null)=>{if(canEdit())commit(previewed||shifted(delta),previewed);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,centers:()=>new Map((history?.value||[]).map(v=>[v.index,v.edit.center])),viewRevision:()=>revision,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{closeLive();player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;expressionPreview=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending||offlineBusy,base:()=>!source||pending||offlineBusy?null:history?.value.length?(validOutput()?output:null):source};
+ sync();return {bind,clear,startLive,seekLive:time=>live?.preview.seek?.(time)===true,stopLive:closeLive,livePlaying:()=>!!live,sync,draw,select,selectMany,selectedIndices:()=>[...selection],snapshot:()=>history?{history:history.snapshot(),output:validOutput()?{bytes:output.bytes,observed:measured}:null}:null,restore(x){if(!history)throw Error('피치 분석 필요');history.restore(x.history);target=buildControls(analysis,source.plan,history.value).controls;if(x.output){output={revision:++revision,bytes:x.output.bytes,sha:x.output.observed.sourceSha256};measured=x.output.observed;panel.dataset.tuningSha=output.sha;panel.dataset.tuningState='ready';status.textContent='저장된 피치 편집 복원';listen(true);}sync();repaint();},mode:()=>mode,setMode,canEdit,canStep,canStartLive,previewShift:(delta)=>{if(!live||!canEdit())return null;const edits=shifted(delta);return sendLive(edits)?edits:null;},cancelShift:()=>{if(live&&history)sendLive(history.value);},shift:(delta,previewed=null)=>{if(canEdit())commit(previewed||shifted(delta),previewed);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,centers:()=>new Map((history?.value||[]).map(v=>[v.index,v.edit.center])),viewRevision:()=>revision,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{closeLive();player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;expressionPreview=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending||offlineBusy,base:()=>!source||pending||offlineBusy?null:history?.value.length?(validOutput()?output:null):source};
 }

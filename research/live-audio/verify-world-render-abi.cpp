@@ -75,6 +75,19 @@ int main(){
   const auto up=1200*std::log2(measuredPitch(output,65*rate/50,90*rate/50)/220);
   const auto down=1200*std::log2(measuredPitch(output,111*rate/50,137*rate/50)/220);
   assert(std::abs(up-200)<15&&std::abs(down+200)<15);
+  assert(jwoo_render_seek(s,n)==0&&jwoo_render_seek(s,rate+1)==0);
+  assert(jwoo_render_seek(s,rate*2)==1&&jwoo_render_position(s)==rate*2);
+  assert(jwoo_render_next(s)==128);
+  assert(std::equal(source.begin()+rate*2,source.begin()+rate*2+128,jwoo_render_output(s)));
+  apply(4,300,true);
+  assert(jwoo_render_seek(s,4*rate)==1&&jwoo_render_position(s)==4*rate);
+  std::vector<float> seekWet;
+  while(seekWet.size()<12000){
+    assert(jwoo_render_next(s)==128);
+    const auto* pcm=jwoo_render_output(s);seekWet.insert(seekWet.end(),pcm,pcm+128);
+  }
+  assert(std::abs(1200*std::log2(measuredPitch(seekWet,2000,11000)/220)-300)<15);
+  assert(jwoo_render_seek(s,0)==1&&jwoo_render_position(s)==0);
   std::cout<<"{\"samples\":"<<n<<",\"upCents\":"<<up<<",\"downCents\":"<<down
     <<",\"dryAndUndoByteExact\":true,\"physicalLatencyMeasured\":false}\n";
 }

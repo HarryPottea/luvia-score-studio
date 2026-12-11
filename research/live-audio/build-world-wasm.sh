@@ -13,7 +13,7 @@ cxx=${CXX:-g++}
 "$cxx" -std=c++17 -O3 -I"$world" "$dir/pack-world-features.cpp" \
   "$world"/{cheaptrick,common,d4c,dio,fft,matlabfunctions,stonemask,synthesisrealtime}.cpp \
   -o "$out/pack-world-features"
-exports='["_jwoo_render_create","_jwoo_render_destroy","_jwoo_render_source","_jwoo_render_f0","_jwoo_render_spectrum_f32","_jwoo_render_aperiodic_f32","_jwoo_render_seal","_jwoo_render_cents","_jwoo_render_wet","_jwoo_render_edit","_jwoo_render_output","_jwoo_render_next","_jwoo_render_position"]'
+exports='["_jwoo_render_create","_jwoo_render_destroy","_jwoo_render_source","_jwoo_render_f0","_jwoo_render_spectrum_f32","_jwoo_render_aperiodic_f32","_jwoo_render_seal","_jwoo_render_cents","_jwoo_render_wet","_jwoo_render_edit","_jwoo_render_output","_jwoo_render_seek","_jwoo_render_next","_jwoo_render_position"]'
 em++ -std=c++17 -O3 -fwasm-exceptions -I"$generated" -I"$world" "$dir/world-render-abi.cpp" \
   "$world"/{common,fft,matlabfunctions}.cpp "$generated/synthesisrealtime.cpp" \
   --no-entry -sSTANDALONE_WASM=1 -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=0 \

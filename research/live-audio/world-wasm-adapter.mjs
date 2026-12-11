@@ -4,7 +4,7 @@ import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../../src/vocal-liv
 import {parsePreparedWorld} from './world-wasm-core.mjs';
 import {prepareMonitorPcm} from '../../src/vocal-monitor-source.js';
 export function makeWorldFixture(module,prepared,workletUrl=null){
- return ({source,analysis,context,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
+ return ({source,analysis,context,startAt=0,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
   const wav=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
   if(wav.frames!==analysis.samples||wav.rate!==analysis.rate||context.sampleRate!==48000)
    throw Error('WORLD preview and editor source mismatch');
@@ -14,6 +14,8 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
    throw Error('WORLD preview returned different monitor PCM');
   const model=createLivePitchControls({analysis,plan:source.plan,sourceSha256:analysis.sourceSha256});
   let node,closed=false,started=false,ready=false,revision=0,pending=null;
+  const aligned=t=>Math.min(Math.floor((actual.samples-1)/128)*128,Math.floor(Math.max(0,t)*48000/128)*128);
+  let target=aligned(startAt),positionTag=0,active=false;
   let resolveFirst=null,readyTimer=null;
   function settle(value){clearTimeout(readyTimer);readyTimer=null;const done=resolveFirst;resolveFirst=null;done?.(value);}
   function send(){
@@ -37,6 +39,12 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
     }
     pending={cents,wet};send();return true;
    },
+   seek(t){
+    if(closed||!Number.isFinite(t))return false;
+    target=aligned(t);positionTag++;
+    if(ready)node.port.postMessage({type:'seek',frame:target,tag:positionTag});
+    return true;
+   },
    async start(){
     if(started||closed)throw Error('WORLD fixture starts once');started=true;
     try{
@@ -48,10 +56,10 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
      const first=new Promise(r=>{resolveFirst=r;});
      readyTimer=setTimeout(()=>fail('실시간 피치 재생 준비 시간을 초과했습니다.'),8000);
      node.port.onmessage=({data:m})=>{
-      if(m?.type==='ready'&&!ready){ready=true;send();node.port.postMessage({type:'start'});}
-      if(m?.type==='first')settle(true);
-      if(m?.type==='clock'&&Number.isInteger(m.samples))onClock(m.samples/48000);
-      if(m?.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
+      if(m?.type==='ready'&&!ready){ready=true;send();node.port.postMessage({type:'start',frame:target,tag:positionTag});}
+      if(m?.tag===positionTag&&m.type==='first'){active=true;onClock(m.samples/48000);settle(true);}
+      if(m?.tag===positionTag&&m.type==='clock'&&active&&Number.isInteger(m.samples))onClock(m.samples/48000);
+      if(m?.tag===positionTag&&m.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
       if(m?.type==='fail'||m?.type==='reject')fail('WORLD fixture render or edit rejected at '+(m.samples??m.revision));
      };
      node.connect(context.destination);

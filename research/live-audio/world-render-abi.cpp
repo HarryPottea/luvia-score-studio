@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 namespace {
@@ -98,6 +99,19 @@ int jwoo_render_edit(JwooRender* r,uint32_t revision,uint32_t first,uint32_t cou
   std::copy_n(r->editCents.begin(),count,r->cents.begin()+first);
   std::copy_n(r->editWet.begin(),count,r->wet.begin()+first);
   r->revision=revision;return 1;
+}
+int jwoo_render_seek(JwooRender* r,uint32_t sample){
+  if(!r||!r->sealed||r->failed||sample>=r->samples||sample%block)return 0;
+  if(sample==0&&r->cursor==0&&r->fed==0)return 1;
+  // Restart WORLD just before the requested range. Both the source analysis
+  // frame and the output sample lattice must stay aligned to the whole clip.
+  constexpr auto alignment=std::lcm(hop,block),warmup=rate/20;
+  const auto base=sample>warmup?((sample-warmup)/alignment)*alignment:0;
+  RefreshSynthesizer(&r->synth);
+  r->fed=base/hop;r->cursor=base;
+  std::fill(r->applied.begin(),r->applied.end(),0);
+  while(r->cursor<sample)if(r->step()!=block)return 0;
+  return 1;
 }
 const float* jwoo_render_output(JwooRender* r){return r?r->output.data():nullptr;}
 int jwoo_render_next(JwooRender* r){return r?r->step():-1;}

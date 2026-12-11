@@ -105,7 +105,7 @@ def main():
             'Close the previous J-WOO app first (same loopback ports). Run Start-Prepared-Preview.cmd.\n'
             'Uses separate development settings and does not include any model or personal files.\n'
             'Open J-WOO-Prepared-Test-Signal.musicxml, select the built-in test signal, and click Generate Vocal WAV. No model installation is needed.\n'
-            'Test a copy of your score. Live preview currently requires mono PCM16, 0.5–30 seconds; no seek/loop.\n'
+            'Test a copy of your score. Live preview currently requires mono PCM16, 0.5–30 seconds; ordinary seeking is available, loop uses ordinary playback.\n'
             'Source revision: ' + a.revision + '\n', encoding='utf-8')
         manifest = [{'path': str(p.relative_to(a.out).as_posix()), 'bytes': p.stat().st_size, 'sha256': sha(p)}
                     for p in sorted(a.out.rglob('*')) if p.is_file()]
