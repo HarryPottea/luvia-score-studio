@@ -95,7 +95,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  }
  function canStartLive(allowWindow=false){
   if(!canEdit()||!liveCompatible(history.value))return false;
-  if(liveOptions().makePreview){try{if(monitorPreviewWindow(readPcmWav(source.bytes)).partial&&!allowWindow)return false;}catch{return false;}}
+  if(liveOptions().makePreview){try{monitorPreviewWindow(readPcmWav(source.bytes));}catch{return false;}}
   return true;
  }
  function startLive(startAt=0,allowWindow=false,transport={}){
@@ -113,7 +113,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
     onError:e=>{if(live?.preview===preview){closeLive();panel.dataset.livePreviewFailure=e.code||'error';if(Number.isInteger(e.frame))panel.dataset.livePreviewFailureFrame=String(e.frame);liveStatus.textContent=e.message;liveStatus.hidden=false;sync();}}});
    live={preview,context,clock,edits:null};sendLive(history.value);
    delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;panel.dataset.livePreview='starting';liveStatus.textContent='실시간 재생 준비 중…';liveStatus.hidden=false;
-   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=preview.range?'실시간 구간: '+preview.range.start.toFixed(2)+'–'+preview.range.end.toFixed(2)+'초 · 범위 밖은 이동 후 다시 시작':options.makePreview?'실시간 보정 재생 중 · '+(transport.mix?'스테레오 반주':transport.playback?.loop?'구간 반복':'모노'):'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
+   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=preview.continuous?'연속 실시간 재생 중 · 다음 분석 구간 준비':preview.range?'실시간 구간: '+preview.range.start.toFixed(2)+'–'+preview.range.end.toFixed(2)+'초 · 범위 밖은 이동 후 다시 시작':options.makePreview?'실시간 보정 재생 중 · '+(transport.mix?'스테레오 반주':transport.playback?.loop?'구간 반복':'모노'):'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
    sync();return true;
   }catch(e){if(live?.preview===preview&&live)closeLive();else if(context)void context.close();liveStatus.textContent=e.message;liveStatus.hidden=false;return false;}
  }

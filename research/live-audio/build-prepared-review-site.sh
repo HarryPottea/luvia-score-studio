@@ -19,3 +19,5 @@ cp research/live-audio/world-wasm-core.mjs "$dir/world-wasm-core.js"
 sed -e 's|\./world-wasm-core\.mjs|./world-wasm-core.js|' -e 's|\./timing-patch-mixer\.mjs|./timing-patch-mixer.js|' research/live-audio/world-wasm-worklet.mjs > "$dir/worklet.js"
 cp "$wasm/timing.wasm" "$dir/timing.wasm"
 cp research/live-audio/timing-patch-mixer.mjs "$dir/timing-patch-mixer.js"
+
+sed -e 's|\./world-wasm-core\.mjs|./world-wasm-core.js|' -e 's|\./timing-patch-mixer\.mjs|./timing-patch-mixer.js|' research/live-audio/continuous-monitor-worklet.mjs > "$dir/continuous-worklet.js"
