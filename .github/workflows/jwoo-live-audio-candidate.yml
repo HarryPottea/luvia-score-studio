@@ -94,5 +94,8 @@ jobs:
           export JWOO_PREPARED_MAC_PACKER="$RUNNER_TEMP/jwoo-wasm/pack-world-features"
           bash vocal-engine/macos/build-preview.sh
           node research/live-audio/verify-pronunciation-timing.mjs "$JWOO_ANALYZER"
-          node research/live-audio/verify-mac-prepared-launch.mjs "$JWOO_PREPARED_MAC_OUTPUT"
+          for attempt in 1 2 3; do
+            echo "MAC_STAGE3_REQUIRED_TRIAL=$attempt"
+            node research/live-audio/verify-mac-prepared-launch.mjs "$JWOO_PREPARED_MAC_OUTPUT"
+          done
           echo 'Hosted test only. No distribution, hardware timing, voice model, or Logic evidence.'

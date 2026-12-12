@@ -2,7 +2,8 @@
 // Automated startup and graph state do not establish physical output latency.
 import assert from 'node:assert/strict';
 import {resolve,join} from 'node:path';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {_electron as electron} from 'playwright';
 import {readPcmWav} from '../../src/vocal-workflow.js';
 const root=resolve(process.argv[2]||'.');
@@ -13,6 +14,7 @@ assert.equal(manifest.nativeAcceptance,false);
 assert.equal(manifest.eligibleForDelivery,false);
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('JWOO_')&&!k.startsWith('OPENUTAU_')&&!['NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE'].includes(k)));
 Object.assign(env,{JWOO_DESKTOP_DEV_PREPARED:'1',JWOO_DESKTOP_DEV_PAYLOAD:join(root,'JwooPayload')});
+const exportDir=await mkdtemp(join(process.env.RUNNER_TEMP,'jwoo-export-smoke-'));
 const app=await electron.launch({executablePath:join(root,'Electron.app','Contents','MacOS','Electron'),args:[join(root,'App')],env,timeout:120000});
 try{
  const page=await app.firstWindow({timeout:180000});
@@ -31,9 +33,25 @@ try{
   // Copy the actual successful render response inside the renderer before
   // Chromium can evict its DevTools network body. Never re-request the audio.
   const nativeFetch=window.fetch.bind(window);
-  window.preparedSmokeSource={count:0,bytes:null,error:null};
+  window.preparedSmokeSource={count:0,bytes:null,error:null,tunes:[],tuned:[]};
   window.fetch=async(...args)=>{
+   const url=typeof args[0]==='string'?args[0]:args[0]?.url;
+   let entry=null;
+   if(url==='http://127.0.0.1:19470/tune'){
+    entry={header:null,error:null,status:null};window.preparedSmokeSource.tunes.push(entry);
+    try{
+     const raw=await args[1].body.arrayBuffer(),view=new DataView(raw),n=view.getUint32(0,true);
+     entry.header=JSON.parse(new TextDecoder().decode(raw.slice(4,4+n)));
+     const digest=await crypto.subtle.digest('SHA-256',raw.slice(4+n));
+     entry.sourceHash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+    }catch(e){entry.error=String(e);}
+   }
    const res=await nativeFetch(...args);
+   if(entry){
+    entry.status=res.status;
+    if(res.ok)try{void res.clone().arrayBuffer().then(b=>{window.preparedSmokeSource.tuned.push(new Uint8Array(b));},e=>{entry.error=String(e);});}
+    catch(e){entry.error=String(e);}
+   }
    if(res.url==='http://127.0.0.1:19470/render'&&res.ok){
     const state=window.preparedSmokeSource;
     state.count++;
@@ -221,6 +239,98 @@ try{
  assert.ok(maxError<=2**-22,JSON.stringify({restored:restored.edited,compared,maxError}));
  assert.deepEqual(await page.evaluate(()=>window.preparedSmokeTaps.map(t=>t.prepares)),[1]);
  console.log('MAC_PREPARED_STUDIO_UNDO_PCM_PASS',JSON.stringify({restored:restored.edited,compared,maxError,physical:false}));
+ // Stage 3: exercise real history, the real offline engine and the actual
+ // Electron download path. Stub only the native destination choice so the
+ // fixture cannot write outside its private runner directory.
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),0,'No offline render on release or Undo');
+ const redoButton=dialog.locator('[data-tuning-action=redo]'),undoButton=dialog.locator('[data-tuning-action=undo]');
+ async function travel(button,peak){
+  const count=await page.evaluate(()=>window.preparedSmokeTaps[0].edits.length);
+  assert.ok(await button.isEnabled(),'History control must remain usable while playing');
+  await button.click();
+  await page.waitForFunction(({count,peak})=>{const t=window.preparedSmokeTaps[0];return t.edits.length===count+1&&t.edits.at(-1).peak===peak&&document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing';},{count,peak},{timeout:3000});
+ }
+ await travel(redoButton,trace.drag.peak);
+ await travel(undoButton,0);
+ await travel(redoButton,trace.drag.peak);
+ const lastEdit=await page.evaluate(()=>window.preparedSmokeTaps[0].edits.at(-1));
+ await page.waitForFunction(at=>window.preparedSmokeTaps[0].frames.at(-1)?.at>at+.10,lastEdit.at,{timeout:3000});
+ const tail=await page.evaluate(()=>{
+  const t=window.preparedSmokeTaps[0];return {graphs:window.preparedSmokeTaps.length,prepares:t.prepares,edits:t.edits.map(e=>e.peak),frames:t.frames.flatMap(f=>f.quanta.map(q=>q.frame)).filter(f=>f>=t.first.frame),tunes:window.preparedSmokeSource.tunes.length};
+ });
+ assert.equal(tail.graphs,1);assert.equal(tail.prepares,1);assert.equal(tail.tunes,0);
+ assert.deepEqual(tail.edits.slice(-4),[0,trace.drag.peak,0,trace.drag.peak]);
+ for(let i=1;i<tail.frames.length;i++)assert.equal(tail.frames[i]-tail.frames[i-1],128,'History must not interrupt captured playback');
+ console.log('MAC_PREPARED_STUDIO_HISTORY_NO_RENDER_PASS',JSON.stringify({revisions:tail.edits.length,graphCount:tail.graphs,offlineRequests:tail.tunes,physical:false}));
+ await dialog.locator('[data-studio-action=stop]').click();
+ const editedPath=join(exportDir,'edited.wav'),neutralPath=join(exportDir,'neutral.wav');
+ await app.evaluate(({dialog,BrowserWindow},paths)=>{
+  const wc=BrowserWindow.getAllWindows()[0].webContents,session=wc.session;
+  globalThis.jwooSmokeDownloads={paths:[...paths],selected:[],done:[]};
+  dialog.showSaveDialogSync=()=>{
+   const s=globalThis.jwooSmokeDownloads,next=s.paths.shift();
+   if(!next)throw Error('Unexpected additional save dialog');
+   s.selected.push(next);return next;
+  };
+  session.on('will-download',(_event,item,contents)=>{
+   if(contents.id===wc.id)item.once('done',(_e,state)=>globalThis.jwooSmokeDownloads.done.push({state,path:item.getSavePath()}));
+  });
+ },[editedPath,neutralPath]);
+ const exportNav=dialog.locator('[data-workspace-nav=export]');await exportNav.click();
+ const save=dialog.locator('[data-download]');
+ async function saveFile(expectedPath,count){
+  assert.ok(await save.isEnabled(),'Latest committed revision must be exportable');
+  await save.click();
+  const deadline=Date.now()+40000;
+  let state;
+  do{
+   state=await app.evaluate(()=>globalThis.jwooSmokeDownloads);
+   if(state.done.length>=count)break;
+   await new Promise(r=>setTimeout(r,100));
+  }while(Date.now()<deadline);
+  assert.equal(state.done.length,count,JSON.stringify(state));
+  assert.deepEqual(state.done.at(-1),{state:'completed',path:expectedPath});
+  await page.waitForFunction(()=>!document.querySelector('[data-download]')?.disabled,{},{timeout:10000});
+  return new Uint8Array(await readFile(expectedPath));
+ }
+ const editedBytes=await saveFile(editedPath,1);
+ await page.waitForFunction(()=>window.preparedSmokeSource.tuned.length===1,{},{timeout:10000});
+ const evidence=await page.evaluate(()=>({requests:window.preparedSmokeSource.tunes,bytes:Array.from(window.preparedSmokeSource.tuned[0])}));
+ assert.equal(evidence.requests.length,1);
+ const req=evidence.requests[0];assert.equal(req.status,200);assert.equal(req.error,null);
+ const hash=createHash('sha256').update(Uint8Array.from(capturedSource.bytes)).digest('hex');
+ assert.equal(req.sourceHash,hash);assert.equal(req.header.sourceSha256,hash);
+ assert.equal(req.header.edits.length,1);assert.equal(req.header.edits[0].index,0);
+ assert.equal(req.header.edits[0].edit.center,trace.drag.peak);
+ assert.deepEqual(editedBytes,Uint8Array.from(evidence.bytes),'Actual disk WAV must equal native engine response');
+ const edited=readPcmWav(editedBytes);
+ assert.equal(edited.rate,source.rate);assert.equal(edited.frames,source.frames);assert.equal(edited.channels,1);assert.equal(edited.bits,16);
+ function frequency(w,a,b){
+  const crosses=[];
+  for(let i=Math.ceil(a*w.rate);i<Math.floor(b*w.rate);i++){
+   const u=w.sample(i-1),v=w.sample(i);
+   if(u<=0&&v>0)crosses.push(i-1-u/(v-u));
+  }
+  assert.ok(crosses.length>10,'Insufficient voiced cycles for independent WAV pitch measurement');
+  return w.rate*(crosses.length-1)/(crosses.at(-1)-crosses[0]);
+ }
+ const sourceHz=frequency(source,.6,1.6),editedHz=frequency(edited,.6,1.6);
+ const measuredCents=1200*Math.log2(editedHz/sourceHz);
+ assert.ok(Math.abs(measuredCents-trace.drag.peak)<=50,JSON.stringify({sourceHz,editedHz,measuredCents,target:trace.drag.peak}));
+ let unaffected=0;
+ for(let i=source.rate*3;i<source.rate*4;i++){assert.equal(edited.sample(i),source.sample(i),'Unedited second note changed');unaffected++;}
+ console.log('MAC_PREPARED_STUDIO_EDITED_WAV_DISK_PASS',JSON.stringify({requestedCents:trace.drag.peak,measuredCents,sourceHz,editedHz,bytes:editedBytes.length,unchangedSamples:unaffected,sha256:createHash('sha256').update(editedBytes).digest('hex'),physical:false}));
+ // Undo to the original and export again without a redundant tune request.
+ // The history controls remain in the editor, independent of export.
+ const editorNav=dialog.locator('[data-workspace-nav=editor]');
+ if(await editorNav.count())await editorNav.click();
+ await undoButton.click();
+ await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningEdits==='0');
+ await exportNav.click();
+ const neutralBytes=await saveFile(neutralPath,2);
+ assert.deepEqual(neutralBytes,Uint8Array.from(capturedSource.bytes),'Neutral saved WAV must equal immutable source');
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1,'Neutral export must not re-render');
+ console.log('MAC_PREPARED_STUDIO_NEUTRAL_WAV_DISK_PASS',JSON.stringify({bytes:neutralBytes.length,sha256:hash,offlineRequests:1,physical:false}));
 }finally{
  // Handle the confirmation even if the test failed before its last action.
  const proc=app.process();
@@ -229,4 +339,5 @@ try{
   try{await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});await app.close().catch(()=>{});}
   finally{clearTimeout(cleanup);}
  }
+ await rm(exportDir,{recursive:true,force:true});
 }
