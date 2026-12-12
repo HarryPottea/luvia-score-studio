@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {resolve,join} from 'node:path';
 import {readFile,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {createConnection} from 'node:net';
 import {_electron as electron} from 'playwright';
 import {readPcmWav,encodePcm16} from '../../src/vocal-workflow.js';
 const root=resolve(process.argv[2]||'.');
@@ -16,6 +17,7 @@ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.starts
 Object.assign(env,{JWOO_DESKTOP_DEV_PREPARED:'1',JWOO_DESKTOP_DEV_PAYLOAD:join(root,'JwooPayload')});
 const exportDir=await mkdtemp(join(process.env.RUNNER_TEMP,'jwoo-export-smoke-'));
 const app=await electron.launch({executablePath:join(root,'Electron.app','Contents','MacOS','Electron'),args:[join(root,'App')],env,timeout:120000});
+let trialFailure=null;
 try{
  const page=await app.firstWindow({timeout:180000});
  await page.waitForURL('http://127.0.0.1:19474/?studio=desktop',{timeout:30000});
@@ -384,13 +386,61 @@ try{
  await newGraph(()=>dialog.locator('[data-vocal-preview]').click());await noRender();
  await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
  console.log('MAC_PREPARED_STUDIO_VOCAL_PREVIEW_NO_RENDER_PASS');
+}catch(error){
+ trialFailure=error;
+ throw error;
 }finally{
- // Handle the confirmation even if the test failed before its last action.
- const proc=app.process();
- if(proc.exitCode===null&&proc.signalCode===null){
-  const cleanup=setTimeout(()=>{if(proc.exitCode===null&&proc.signalCode===null)proc.kill('SIGTERM');},5000);
-  try{await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});await app.close().catch(()=>{});}
-  finally{clearTimeout(cleanup);}
+ // Measure clean native exit independently of Playwright's transport. A
+ // stuck CDP close call cannot be interpreted as a successful trial.
+ const proc=app.process(),alive=()=>proc.exitCode===null&&proc.signalCode===null;
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ async function withDeadline(task,ms,label){
+  let timer;try{return await Promise.race([task,new Promise((_,reject)=>{
+   timer=setTimeout(()=>reject(Error(label)),ms);
+  })]);}finally{clearTimeout(timer);}
  }
- await rm(exportDir,{recursive:true,force:true});
+ let cleanupError=null;
+ try{
+  console.log('MAC_PREPARED_STUDIO_SHUTDOWN_BEGIN',JSON.stringify({trialFailed:!!trialFailure,pid:proc.pid}));
+  if(alive()){
+   await withDeadline(app.evaluate(({app,dialog})=>{
+    dialog.showMessageBox=async()=>({response:1});
+    // Start after evaluate returns so immediate native exit cannot race
+    // the acknowledgement from the test connection.
+    setTimeout(()=>app.quit(),100).unref();
+   }),8000,'Could not request the normal Electron quit action');
+   const until=Date.now()+30000;
+   while(alive()&&Date.now()<until)await wait(100);
+  }
+  assert.equal(proc.exitCode,0,'Electron did not complete its normal shutdown');
+  assert.equal(proc.signalCode,null,'A force-stopped app cannot pass shutdown');
+  // A clean exit in the product happens only after the engine child stops.
+  // Check the two isolated loopback listeners too before the next trial.
+  for(const port of [19470,19474]){
+   const probe=await new Promise(resolve=>{
+    const socket=createConnection({host:'127.0.0.1',port});
+    const done=closed=>{socket.destroy();resolve(closed);};
+    socket.once('connect',()=>done(false));
+    socket.once('error',error=>done(error.code==='ECONNREFUSED'));
+    socket.setTimeout(3000,()=>done(false));
+   });
+   assert.equal(probe,true,'Isolated listener did not close: '+port);
+  }
+  console.log('MAC_PREPARED_STUDIO_CLEAN_SHUTDOWN_PASS',JSON.stringify({exitCode:proc.exitCode,portCount:2}));
+ }catch(error){
+  cleanupError=error;
+  console.error('MAC_PREPARED_STUDIO_SHUTDOWN_FAILED',JSON.stringify({message:error.message,exitCode:proc.exitCode,signal:proc.signalCode}));
+ }finally{
+  // Emergency cleanup only. It cannot make a failing trial pass.
+  if(alive()){proc.kill('SIGTERM');for(let i=0;i<20&&alive();i++)await wait(100);if(alive())proc.kill('SIGKILL');}
+  try{await withDeadline(app.close(),5000,'Playwright connection disposal did not finish');}
+  catch(error){
+   // A disconnected target is expected after the clean native exit.
+   if(alive()||!/(has been closed|connection closed|target closed)/i.test(error.message)){
+    console.error('MAC_PREPARED_STUDIO_DRIVER_DISPOSAL',error.message);cleanupError??=error;
+   }
+  }
+  await rm(exportDir,{recursive:true,force:true,maxRetries:3,retryDelay:150});
+ }
+ if(cleanupError&&!trialFailure)throw cleanupError;
 }
