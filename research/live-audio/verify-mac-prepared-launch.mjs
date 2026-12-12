@@ -120,8 +120,15 @@ try{
  const source=readPcmWav(Uint8Array.from(capturedSource.bytes));
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:40000});
  await dialog.locator('[data-tuning-action=smart]').click();
+ // Assert the actual staged dependency uses the executable module MIME.
+ const moduleAsset=await page.evaluate(async()=>{
+  const r=await fetch('/assets/jwoo-prepared-preview/timing-patch-mixer.js');
+  return {status:r.status,type:r.headers.get('content-type')};
+ });
+ assert.equal(moduleAsset.status,200);assert.match(moduleAsset.type,/javascript/);
  await dialog.locator('[data-studio-action=play-live]').click();
- await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:12000});
+ try{await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',{},{timeout:12000});}
+ catch(e){console.error('MAC_PREPARED_START_DIAGNOSTICS',JSON.stringify(await page.evaluate(()=>{const p=document.querySelector('[data-tuning-panel]');return {state:p?.dataset.livePreview,failure:p?.dataset.livePreviewFailure,visibleText:p?.innerText?.slice(0,1500),graphs:window.preparedSmokeTaps.length};})));throw e;}
  await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]')?.dataset.studioPosition)>.2,{},{timeout:6000});
  const canvas=dialog.locator('[data-analysis-canvas]');
  const box=await canvas.boundingBox();
