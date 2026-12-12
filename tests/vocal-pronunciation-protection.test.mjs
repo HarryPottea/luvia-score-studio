@@ -4,7 +4,7 @@ import {suggestVowelWindow,suggestedTimingAnchors,occupiedRestConflicts,splitPro
 import {ANALYSIS_VERSION} from '../src/vocal-analysis.js';
 import {initialSegments,createTimingHistory} from '../src/vocal-timing.js';
 import {buildControls} from '../src/vocal-tuning.js';
-import {createLivePitchControls} from '../src/vocal-live-pitch.js';
+import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../src/vocal-live-pitch.js';
 const rate=48000,samples=rate*4,plan={duration:3840,tempos:[{position:0,bpm:120}],notes:[{position:480,duration:1920,tone:57,lyric:'빛'},{position:2880,duration:480,tone:57,lyric:'아'}]};
 function fixture(){
  const frames=Array.from({length:400},(_,i)=>i>=70&&i<225?[220,-.2,.2,.1]:i>=50&&i<70||i>=225&&i<250||i>=260&&i<266?[0,-.08,.08,.035]:[0,0,0,0]);
@@ -14,8 +14,13 @@ test('vowel proposal stays inside contiguous F0 and RMS evidence, with consonant
  const a=fixture(),before=JSON.stringify(a),r=suggestVowelWindow(a,plan,0);
  assert.equal(r.status,'review');assert.deepEqual(r.dspRange,[11,86]);assert.equal(r.protectHead,10560);assert.equal(r.protectTail,13440);assert.equal(JSON.stringify(a),before);
  const edits=[{index:0,edit:{center:100,formant:1,dspRange:r.dspRange}}],c=buildControls(a,plan,edits).controls;
- const model=createLivePitchControls({analysis:a,plan,sourceSha256:a.sourceSha256});model.update(1,edits);const live=model.window(50,200);
- for(let i=50;i<250;i++){assert.equal(live.wet[i-50],a.frames[i][0]>0?c[i*5+3]:0);if(i<72||i>=222)assert.equal(c[i*5+3],0);}
+ const model=createLivePitchControls({analysis:a,plan,sourceSha256:a.sourceSha256});assert.equal(model.update(1,edits),true);
+ // Exercise the real bounded control-window contract without weakening its limit.
+ assert.throws(()=>model.window(50,200),/프레임 범위/);
+ for(let first=50;first<250;first+=MAX_LIVE_PITCH_FRAMES){
+  const live=model.window(first,Math.min(MAX_LIVE_PITCH_FRAMES,250-first));
+  for(let k=0;k<live.wet.length;k++){const i=first+k;assert.equal(live.wet[k],a.frames[i][0]>0?c[i*5+3]:0);if(i<72||i>=222)assert.equal(c[i*5+3],0);}
+ }
  assert.ok(c[150*5+3]>0);
 });
 test('abstains on multiple strong voiced runs, missing voice and non-single-syllable lyrics',()=>{
