@@ -352,7 +352,10 @@ try{
  console.log('MAC_PREPARED_STUDIO_NEUTRAL_WAV_DISK_PASS',JSON.stringify({bytes:neutralBytes.length,sha256:hash,offlineRequests:1,physical:false}));
  // Return to a dirty pitch revision. All audition modes must use a live
  // graph, not the previously cached WAV or a second offline /tune call.
- await editorNav.click();await redoButton.click();
+ await editorNav.click();
+ await dialog.locator('[data-studio-action=play-original]').click();
+ await page.waitForFunction(()=>!!document.querySelector('[data-timing-playing="original"]'));
+ await redoButton.click();
  await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState==='dirty');
  async function newGraph(click){
   const count=await page.evaluate(()=>window.preparedSmokeTaps.length);
@@ -364,6 +367,28 @@ try{
   assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1,'Only the earlier explicit WAV export may render');
   assert.equal(await page.evaluate(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState),'dirty');
  }
+ const preparedPlayback=async trigger=>{
+  const i=await newGraph(trigger);
+  await page.waitForFunction(i=>{
+   const t=window.preparedSmokeTaps[i];
+   return t.first&&t.edits.at(-1)?.peak===300&&t.frames.at(-1)?.start>t.first.frame+4800;
+  },i,{timeout:5000});
+  assert.equal(await page.evaluate(()=>!!document.querySelector('[data-timing-playing="original"]')),false,'Original must stop when current edited playback starts');
+  await noRender();
+ };
+ await preparedPlayback(async()=>{
+  await dialog.locator('[data-analysis-canvas]').focus();
+  await page.keyboard.press('Space');
+ });
+ // Stop and immediately start through the visible transport; a closing
+ // context must not discard the second request or fall back to dry PCM.
+ await preparedPlayback(()=>page.evaluate(()=>{
+  document.querySelector('[data-studio-action="stop"]').click();
+  document.querySelector('[data-studio-action="play-latest"]').click();
+ }));
+ await dialog.locator('[data-studio-action=stop]').click();
+ await page.waitForFunction(()=>!document.querySelector('[data-tuning-panel]')?.dataset.livePreview);
+ console.log('DESKTOP_VISIBLE_EDITED_AND_SPACE_NO_RENDER_PASS');
  const audition=await newGraph(()=>dialog.locator('[data-studio-action=audition-note]').click());
  await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.length>=10,audition,{timeout:5000});
  await noRender();
