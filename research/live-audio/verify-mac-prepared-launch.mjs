@@ -1,14 +1,17 @@
 // Hosted smoke of the real stock Electron app with the real candidate engine.
 // Automated startup and graph state do not establish physical output latency.
 import assert from 'node:assert/strict';
-import {resolve,join} from 'node:path';
+import {resolve,join,basename} from 'node:path';
+import {unpackSession} from '../../src/vocal-session.js';
 import {readFile,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {createConnection} from 'node:net';
 import {_electron as electron} from 'playwright';
 import {readPcmWav,encodePcm16} from '../../src/vocal-workflow.js';
 const root=resolve(process.argv[2]||'.');
-if(process.platform!=='darwin'||process.arch!=='arm64'||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||root!==join(process.env.RUNNER_TEMP,'jwoo-prepared-mac'))throw Error('Hosted Apple Silicon only');
+const windows=process.platform==='win32'&&process.arch==='x64',mac=process.platform==='darwin'&&process.arch==='arm64';
+if((!windows&&!mac)||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||root!==join(process.env.RUNNER_TEMP,windows?'jwoo-prepared-win':'jwoo-prepared-mac'))throw Error('Hosted prepared candidate only');
+console.log('HOSTED_PREPARED_PLATFORM',process.platform,process.arch);
 const manifest=JSON.parse(await readFile(join(root,'J-WOO-DEV-MANIFEST.json'),'utf8'));
 assert.equal(manifest.revision,process.env.GITHUB_SHA);
 assert.equal(manifest.nativeAcceptance,false);
@@ -17,14 +20,14 @@ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.starts
 Object.assign(env,{JWOO_DESKTOP_DEV_PREPARED:'1',JWOO_DESKTOP_DEV_PAYLOAD:join(root,'JwooPayload')});
 const exportDir=await mkdtemp(join(process.env.RUNNER_TEMP,'jwoo-export-smoke-'));
 async function boundedCall(task,ms,label){let timer;try{return await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label)),ms);})]);}finally{clearTimeout(timer);}}
-const app=await electron.launch({executablePath:join(root,'Electron.app','Contents','MacOS','Electron'),args:[join(root,'App')],env,timeout:120000});
+const app=await electron.launch({executablePath:windows?join(root,'Electron','electron.exe'):join(root,'Electron.app','Contents','MacOS','Electron'),args:[join(root,'App')],env,timeout:120000});
 let trialFailure=null;
 try{
  const page=await app.firstWindow({timeout:180000});
  await page.waitForURL('http://127.0.0.1:19474/?studio=desktop',{timeout:30000});
  const appState=await app.evaluate(({app})=>({packaged:app.isPackaged,profile:app.getPath('userData')}));
  assert.equal(appState.packaged,false);
- assert.ok(appState.profile.endsWith('/J-WOO Studio Prepared Preview Dev'));
+ assert.ok(basename(appState.profile)==='J-WOO Studio Prepared Preview Dev');
  const unauthorized=await fetch('http://127.0.0.1:19470/preview/prepare',{method:'POST',headers:{Origin:'http://127.0.0.1:19474'}});
  // The review origin is allowed; the unauthenticated request must stop at the auth gate.
  assert.equal(unauthorized.status,401);
@@ -468,7 +471,7 @@ try{
  const combinedPath=join(exportDir,'combined.wav');
  console.log('MAC_PREPARED_COMBINED_EXPORT_BEGIN');
  const queued=await boundedCall(app.evaluate((_electron,p)=>{
-  if(typeof p!=='string'||!p.endsWith('/combined.wav'))throw Error('Invalid test destination');
+  if(typeof p!=='string'||!p.endsWith('combined.wav'))throw Error('Invalid test destination');
   const s=globalThis.jwooSmokeDownloads;
   s.paths.push(p);return s.paths.slice();
  },combinedPath),8000,'Combined download destination setup timed out');
@@ -546,6 +549,74 @@ try{
  await redoButton.click();assert.equal(await chooser.locator('option').count(),beforeOptions+1);
  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),2);assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),1);
  console.log('MAC_STAGE4_PROTECTED_SPLIT_HISTORY_PASS');
+ if(process.env.JWOO_STAGE5_TRIAL==='1'){
+  // Save the draft WITHOUT rendering a new full WAV. Inspect actual disk
+  // container and restore in a clean renderer with the real native engine.
+  const draftPath=join(exportDir,'stage5-draft.jwoo');
+  await app.evaluate((_electron,p)=>globalThis.jwooSmokeDownloads.paths.push(p),draftPath);
+  await dialog.locator('[data-workspace-nav=project]').click();
+  await dialog.locator('[data-project-title]').fill('Stage 5 draft');
+  await dialog.locator('[data-save-session]').click();
+  await page.waitForFunction(()=>/저장 완료|저장 실패/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:30000});
+  const draft=await unpackSession(new Blob([await readFile(draftPath)]));
+  assert.equal(createHash('sha256').update(draft.assets['single-source']).digest('hex'),hash);
+  assert.equal(draft.state.single.pitch.output,null);assert.equal(draft.state.single.timing.output,null);
+  assert.ok(draft.state.single.pitch.history.current[0].edit.dspRange);
+  assert.equal(draft.state.single.timing.history.current.length,beforeOptions+1);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),2);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),1);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('#file-input').setInputFiles(join(root,'J-WOO-Prepared-Test-Signal.musicxml'));
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
+  await page.locator('.jwoo-vocal-launch').click();
+  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
+  await dialog.locator('[data-workspace-nav=project]').click();
+  await dialog.locator('[data-load-project]').setInputFiles(draftPath);
+  await dialog.locator('[data-project-restore]').waitFor({state:'visible'});
+  await dialog.locator('[data-project-restore]').click();
+  await page.waitForFunction(()=>/음원 프로젝트 복원 완료|복원 실패/.test(document.querySelector('[data-project-status]')?.textContent||''));
+  assert.match(await dialog.locator('[data-project-status]').textContent(),/음원 프로젝트 복원 완료/);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.count),0);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),0);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);
+  await editorNav.click();await dialog.locator('[data-desktop-action=timing]').click();
+  assert.equal(await chooser.locator('option').count(),beforeOptions+1);
+  await undoButton.click();assert.equal(await chooser.locator('option').count(),beforeOptions);
+  await redoButton.click();assert.equal(await chooser.locator('option').count(),beforeOptions+1);
+  await exportNav.click();await newGraph(()=>dialog.locator('[data-vocal-preview]').click());
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),0);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);
+  await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
+  console.log('STAGE5_DRAFT_SESSION_RESTORE_PASS',JSON.stringify({platform:process.platform,sourceExact:true,noFullRender:true,protectedSplit:true,physical:false}));
+  // Start a fresh long synthetic score; no test PCM is shipped or uploaded.
+  await page.reload({waitUntil:'domcontentloaded'});
+  const longPath=join(exportDir,'long48.musicxml');
+  const xml=await readFile(join(root,'J-WOO-Prepared-Test-Signal.musicxml'),'utf8');
+  const measures=Array.from(xml.matchAll(/<measure number="\d+">[\s\S]*?<\/measure>/g),x=>x[0]);
+  assert.equal(measures.length,2);
+  const repeated=Array.from({length:20},(_,i)=>(i===0?measures[0]:measures[1]).replace(/number="\d+"/,'number="'+(i+1)+'"')).join('\n');
+  await writeFile(longPath,xml.replace(measures.join('\n    '),repeated).replace(/<measure number="1">[\s\S]*?<\/measure>\s*<measure number="2">[\s\S]*?<\/measure>/,repeated));
+  await page.locator('#file-input').setInputFiles(longPath);
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
+  await page.locator('.jwoo-vocal-launch').click();
+  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
+  await dialog.locator('[data-render]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:60000});
+  assert.equal(await page.evaluate(()=>Number(document.querySelector('[data-studio-seek]').max)),48);
+  async function seek(sec){await dialog.locator('[data-studio-seek]').evaluate((el,v)=>{el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));},sec);}
+  await seek(5);
+  const longA=await newGraph(()=>dialog.locator('[data-studio-action=play-live]').click());
+  await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.length>=10,longA);
+  await seek(35);
+  await page.waitForFunction(()=>!document.querySelector('[data-tuning-panel]')?.dataset.livePreview);
+  const longB=await newGraph(()=>dialog.locator('[data-studio-action=play-live]').click());
+  await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]').dataset.studioPosition)>35);
+  await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.length>=10,longB);
+  const longResult=await page.evaluate(()=>({prepares:window.preparedSmokeTaps.map(t=>t.prepares),gaps:window.preparedSmokeTaps.map(t=>t.rendererGaps.length),tunes:window.preparedSmokeSource.tunes.length,timings:window.preparedSmokeSource.timings.length}));
+  assert.deepEqual(longResult.prepares,[1,1]);assert.deepEqual(longResult.gaps,[0,0]);assert.equal(longResult.tunes,0);assert.equal(longResult.timings,0);
+  await dialog.locator('[data-studio-action=stop]').click();
+  console.log('STAGE5_LONG_BOUNDED_TRANSPORT_PASS',JSON.stringify({platform:process.platform,seconds:48,continuous:false,...longResult}));
+ }
 }catch(error){
  trialFailure=error;
  throw error;

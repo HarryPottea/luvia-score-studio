@@ -48,7 +48,7 @@ export function projectAudioInputs(p,doc,models){
  const rows=p.tracks.length?prepareEnsemble(doc,p.tracks,models,range,{register:false}).map(r=>{const plan=applyVocalRegister(applyNoteEdits(r.plan,p.ensembleEdits.find(e=>e.id===r.id)?.edits||[],r.model),r.model,String(registerShift(r.plan,r.model,p.tracks.find(t=>t.id===r.id)?.register??'0')));return {...r,plan,key:renderIdentity({plan,model:r.model,style:r.style})};}):[];
  return {single,rows};
 }
-export async function validateSessionAudio(session,expected,ensembleRows=[]){
+export async function validateSessionAudio(session,expected,ensembleRows=[],{allowDraftEdits=false}={}){
  const {state:s,assets}=session,used=new Set();
  if(!exact(s,'single,ensemble,backing'))fail('프로젝트 상태 오류');
  const take=id=>{if(typeof id!=='string'||!Object.hasOwn(assets,id))fail('음원 누락');used.add(id);return assets[id];};
@@ -64,12 +64,12 @@ export async function validateSessionAudio(session,expected,ensembleRows=[]){
    const ph=checkedHistory(x.pitch.history,e=>{const n=normalizeEdits(e,x.plan.notes.length);buildControls(x.analysis,x.plan,n);return n;});
    let pitchBytes=b,pitchOutput=null;
    if(x.pitch.output!==null){if(!exact(x.pitch.output,'asset,observed'))fail('피치 출력 형식');const v=pcm(x.pitch.output.asset,x.plan);if(v.a.rate!==a.rate||v.a.frames!==a.frames)fail('피치 길이 오류');pitchOutput={bytes:v.b,observed:await obs(x.pitch.output.observed,v.b,v.a)};pitchBytes=v.b;}
-   if(ph.current.length&&!pitchOutput)fail('저장 전 피치 편집을 처리하세요.');if(!ph.current.length&&pitchOutput&&await sha256(pitchBytes)!==await sha256(b))fail('중립 피치 출력 불일치');
+   const pitchDraft=ph.current.length&&!pitchOutput;if(pitchDraft&&!allowDraftEdits)fail('저장 전 피치 편집을 처리하세요.');if(!ph.current.length&&pitchOutput&&await sha256(pitchBytes)!==await sha256(b))fail('중립 피치 출력 불일치');
    const th=checkedHistory(x.timing.history,t=>validateTiming(t,x.plan,a.rate,a.frames)),loop=x.timing.loop;
    if(!exact(loop,'start,end,loop')||!Number.isFinite(loop.start)||!Number.isFinite(loop.end)||loop.start<0||loop.end> a.seconds+.001||loop.end<=loop.start||typeof loop.loop!=='boolean')fail('반복 구간 오류');
    let timingOutput=null;
-   if(x.timing.output!==null){if(!exact(x.timing.output,'asset,observed,inputSha')||x.timing.output.inputSha!==await sha256(pitchBytes))fail('시간 출력 입력 불일치');const v=pcm(x.timing.output.asset,x.plan);if(v.a.rate!==a.rate||v.a.frames!==a.frames)fail('시간 출력 길이 오류');timingOutput={bytes:v.b,observed:await obs(x.timing.output.observed,v.b,v.a)};}
-   const changed=th.current.some(t=>t.start!==t.at||t.end-t.start!==t.length);if(changed&&!timingOutput)fail('저장 전 시간 편집을 처리하세요.');if(!changed&&timingOutput&&await sha256(timingOutput.bytes)!==await sha256(pitchBytes))fail('중립 시간 출력 불일치');
+   if(x.timing.output!==null){if(pitchDraft)fail('미처리 피치 편집과 시간 출력의 혼합 금지');if(!exact(x.timing.output,'asset,observed,inputSha')||x.timing.output.inputSha!==await sha256(pitchBytes))fail('시간 출력 입력 불일치');const v=pcm(x.timing.output.asset,x.plan);if(v.a.rate!==a.rate||v.a.frames!==a.frames)fail('시간 출력 길이 오류');timingOutput={bytes:v.b,observed:await obs(x.timing.output.observed,v.b,v.a)};}
+   const changed=th.current.some(t=>t.start!==t.at||t.end-t.start!==t.length);if(changed&&!timingOutput&&!allowDraftEdits)fail('저장 전 시간 편집을 처리하세요.');if(!changed&&timingOutput&&await sha256(timingOutput.bytes)!==await sha256(pitchBytes))fail('중립 시간 출력 불일치');
    single.pitch={history:ph,output:pitchOutput};single.timing={history:th,output:timingOutput,loop};
    if(Object.hasOwn(x,'orderedHistory'))single.orderedHistory=validateOrderedHistory(x.orderedHistory,{pitch:ph,timing:th});
   }else if(x.pitch!==null||x.timing!==null||Object.hasOwn(x,'orderedHistory'))fail('분석 없는 편집 상태');

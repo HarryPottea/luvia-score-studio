@@ -10,7 +10,7 @@ export const preparedTestVoice=Object.freeze({
 export function preparedTestWav(input){
  const plan=validatePlan(input),rate=48000;
  const count=Math.ceil(rate*secondsAt(plan,plan.duration));
- if(count<rate/2||count>rate*12||!plan.notes.length||plan.notes.length>32)
+ if(count<rate/2||count>rate*60||!plan.notes.length||plan.notes.length>32)
   throw Error('Use the supplied short test score.');
  const notes=plan.notes.map(n=>({first:Math.round(rate*secondsAt(plan,n.position)),
    last:Math.round(rate*secondsAt(plan,n.position+n.duration)),hz:440*2**((n.tone-69)/12)}));

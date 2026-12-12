@@ -81,3 +81,18 @@ test('a guarded pitch range restores with its correction and validates saved bou
  const corrupt=structuredClone(s);corrupt.single.pitch.history.current[0].edit.dspRange=[90,10];
  await assert.rejects(validateSessionAudio({project,assets,state:corrupt},single,rows),/범위/);
 });
+
+test('prepared Desktop draft session preserves guarded pitch and timing without materializing WAV',async()=>{
+ const p=createTuningHistory(1),h=createTimingHistory(single.plan,rate,frames);
+ assert.ok(p.commit([{index:0,edit:{center:100,dspRange:[15,85]}}]));
+ const [b]=h.value;assert.ok(h.commit([{...b,length:Math.round(b.length*.9),protectHead:480,protectTail:640}]));
+ const a={...assets};delete a['single-pitch'];
+ const s={...state,single:{...state.single,pitch:{history:p.snapshot(),output:null},timing:{...state.single.timing,history:h.snapshot(),output:null}}};
+ const packed=await unpackSession(await packSession(project,s,a));
+ await assert.rejects(validateSessionAudio(packed,single,rows),/저장 전/);
+ const r=await validateSessionAudio(packed,single,rows,{allowDraftEdits:true});
+ assert.deepEqual(r.single.bytes,source);assert.deepEqual(r.single.pitch.history,p.snapshot());assert.deepEqual(r.single.timing.history,h.snapshot());
+ assert.equal(r.single.pitch.output,null);assert.equal(r.single.timing.output,null);
+ const stale=structuredClone(packed);stale.state.single.timing.output={asset:'single-timing',observed,inputSha:analysis.sourceSha256};stale.assets['single-timing']=edited;
+ await assert.rejects(validateSessionAudio(stale,single,rows,{allowDraftEdits:true}),/혼합 금지/);
+});
