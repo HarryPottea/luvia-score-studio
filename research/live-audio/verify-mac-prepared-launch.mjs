@@ -90,12 +90,12 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[],loops:[]};
-    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);if(e.data?.type==='loop')state.loops.push(e.data);});
+    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[],loops:[],timingRevisions:[]};
+    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);if(e.data?.type==='loop')state.loops.push(e.data);if(e.data?.type==='timing-revision')state.timingRevisions.push(e.data);});
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
-     if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0),formantPeak:Math.max(...(m.formants??[0]).map(Math.abs)),gainMin:Math.min(...(m.gains??[0]))});
+     if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0),formantPeak:Math.max(...(m.formants??[0]).map(Math.abs)),gainMin:Math.min(...(m.gains??[0])),patches:m.timingPatches?.map(p=>({start:p.start,end:p.end,at:p.at,length:p.clip?.length??0}))??[]});
      return send(m,transfer);
     };
     const channels=options.outputChannelCount[0];const tap=new Native(context,'mac-smoke-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:channels,channelCountMode:'explicit'});
@@ -419,6 +419,45 @@ try{
  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);
  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1);
  console.log('MAC_PREPARED_STUDIO_TIMING_HISTORY_NO_RENDER_PASS');
+ // The shortened note must be audible at its new duration and the old tail
+ // erased, on the actual prepared graph. No /tune or /timing request.
+ const oldTimingPreview=await newGraph(()=>dialog.locator('[data-timing-action=apply]').click());
+ await page.waitForFunction(i=>{const t=window.preparedSmokeTaps[i];return t.timingRevisions.length>0&&t.frames.at(-1)?.start>t.first.frame+48000*2.5;},oldTimingPreview,{timeout:12000});
+ const timedTrace=await page.evaluate(i=>{
+  const t=window.preparedSmokeTaps[i],p=t.edits.at(-1).patches[0];
+  let silent=0,peak=0,voice=0,energy=0;
+  for(const f of t.frames)for(const q of f.quanta){
+   const at=q.frame-t.first.frame+t.first.samples;
+   for(let j=0;j<q.length;j++){
+    const k=at+j,v=f.pcm[q.offset+j];
+    if(k>=p.at+p.length+960&&k<p.end-960){silent++;peak=Math.max(peak,Math.abs(v));}
+    if(k>=p.at+24000&&k<p.at+48000){voice++;energy+=v*v;}
+   }
+  }
+  return {p,silent,peak,voice,rms:Math.sqrt(energy/Math.max(1,voice)),prepares:t.prepares,gaps:t.rendererGaps.length};
+ },oldTimingPreview);
+ assert.equal(timedTrace.prepares,1);assert.equal(timedTrace.gaps,0);assert.ok(timedTrace.silent>2000&&timedTrace.peak<1e-6&&timedTrace.voice>10000&&timedTrace.rms>.001,JSON.stringify(timedTrace));
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);await noRender();
+ await dialog.locator('[data-studio-action=stop]').click();
+ console.log('MAC_PREPARED_STUDIO_TIMING_AUDITION_PCM_NO_RENDER_PASS',JSON.stringify(timedTrace));
+ // Repeat a changed destination note on the same graph; no export requests.
+ await dialog.locator('[data-studio-action=loop-note]').click();
+ const timedRepeat=await newGraph(()=>dialog.locator('[data-studio-action=play-latest]').click());
+ await page.waitForFunction(i=>window.preparedSmokeTaps[i].loops.length>0,timedRepeat,{timeout:8000});
+ const timingLoop=await page.evaluate(i=>{const t=window.preparedSmokeTaps[i];return {loops:t.loops.length,patches:t.timingRevisions.at(-1).patches,prepares:t.prepares,gaps:t.rendererGaps.length};},timedRepeat);
+ assert.ok(timingLoop.patches>0);assert.equal(timingLoop.prepares,1);assert.equal(timingLoop.gaps,0);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);await noRender();
+ await dialog.locator('[data-studio-action=stop]').click();await dialog.locator('[data-studio-action=loop-toggle]').click();
+ console.log('MAC_PREPARED_STUDIO_TIMING_LOOP_NO_RENDER_PASS',JSON.stringify(timingLoop));
+ // Actual stereo mix output with a timing patch and preserved backing phase.
+ await exportNav.click();
+ const timedMix=await newGraph(()=>dialog.locator('[data-mix-preview]').click());
+ await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.some(f=>f.right&&f.start>window.preparedSmokeTaps[i].first.frame+1024),timedMix,{timeout:8000});
+ const mixEvidence=await page.evaluate(i=>{const t=window.preparedSmokeTaps[i],f=t.frames.find(f=>f.right&&f.start>t.first.frame+1024);return {patches:t.timingRevisions.at(-1).patches,maxError:f.pcm.reduce((e,x,j)=>Math.max(e,Math.abs(x-f.right[j]-.1625)),0),prepares:t.prepares};},timedMix);
+ assert.ok(mixEvidence.patches>0&&mixEvidence.maxError<1e-6);assert.equal(mixEvidence.prepares,1);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);await noRender();
+ await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
+ console.log('MAC_PREPARED_STUDIO_TIMING_STEREO_MIX_NO_RENDER_PASS',JSON.stringify(mixEvidence));
  const combinedPath=join(exportDir,'combined.wav');
  console.log('MAC_PREPARED_COMBINED_EXPORT_BEGIN');
  const queued=await boundedCall(app.evaluate((_electron,p)=>{

@@ -27,6 +27,9 @@ for spec in 'signalsmith-stretch https://github.com/Signalsmith-Audio/signalsmit
  git -C "$out/$name" checkout --detach FETCH_HEAD
  test "$(git -C "$out/$name" rev-parse HEAD)" = "$pin"
 done
-em++ -std=c++17 -O3 -fwasm-exceptions -I"$out/signalsmith-stretch" -I"$out/signalsmith-linear/include" "$dir/timing-wasm.cpp" \
+# Materialize the header links for Windows Git checkouts as well.
+mkdir -p "$out/timing-includes/signalsmith-linear"
+cp "$out/signalsmith-linear/"*.h "$out/timing-includes/signalsmith-linear/"
+em++ -std=c++17 -O3 -fwasm-exceptions -I"$out/signalsmith-stretch" -I"$out/timing-includes" "$dir/timing-wasm.cpp" \
  --no-entry -sSTANDALONE_WASM=1 -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=0 \
  -sFILESYSTEM=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS='["_malloc","_free","_jwoo_stretch_region"]' -o "$out/timing.wasm"

@@ -48,3 +48,25 @@ test('manual anchors survive project history and reject invalid or ambiguous bou
  for(const bad of [missing,{...s,protectHead:0},{...s,protectTail:15000},{...s,length:8000},{...s,protectHead:1.5}])assert.throws(()=>validateTiming([bad,...base.slice(1)],plan,rate,frames));
  const [joined,...rest]=mergeSegments(base,0);assert.throws(()=>validateTiming([{...joined,protectHead:800,protectTail:2000},...rest],plan,rate,frames),/한 원본 음표/);
 });
+
+test('prepared timing planner emits only changed patches with original guards at monitor rate',async()=>{
+ const {timingPreviewPlan}=await import('../src/vocal-timing-preview.js');
+ const wav={rate,frames,seconds:5,channels:1,format:1,bits:16},window={first:0,last:frames,partial:false};
+ assert.equal(timingPreviewPlan(base,plan,wav,window).patches.length,0);
+ const resized=[{...base[0],length:14400,protectHead:640,protectTail:960},...base.slice(1)];
+ const g=timingPreviewPlan(resized,plan,wav,window);
+ assert.equal(g.packs.length,1);
+ assert.deepEqual(g.patches,[{start:24000,end:72000,at:24000,manual:true,pack:0,first:24000,n:48000,length:43200,head:1920,tail:2880}]);
+});
+test('timing patch mixer erases source before overlay, preserves unedited samples and supports quantum boundaries',async()=>{
+ const {applyTimingPatches,validTimingPatches}=await import('../research/live-audio/timing-patch-mixer.mjs');
+ const patch={start:256,end:1024,at:512,manual:true,clip:new Float32Array(256).fill(.5)};
+ assert.ok(validTimingPatches([patch],2048));
+ const out=new Float32Array(2048).fill(.25);
+ for(let first=0;first<out.length;first+=128)applyTimingPatches(out.subarray(first,first+128),first,128,[patch]);
+ assert.ok(out.subarray(0,256).every(v=>v===.25));
+ assert.ok(out.subarray(256,512).every(v=>v===0));
+ assert.ok(out.subarray(512,768).every(v=>v===.5));
+ assert.ok(out.subarray(768,1024).every(v=>v===0));
+ assert.ok(out.subarray(1024).every(v=>v===.25));
+});
