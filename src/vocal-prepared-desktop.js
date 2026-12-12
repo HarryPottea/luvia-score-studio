@@ -6,8 +6,10 @@ import {monitorPreviewWindow} from './vocal-monitor-source.js';
 import {encodePcm16,readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
 import {prepareLiveBacking} from './vocal-live-backing.js';
+import {timingPreviewPlan} from './vocal-timing-preview.js';
 const directory='/assets/jwoo-prepared-preview/';
-let modulePromise=null;
+let modulePromise=null,stretchPromise=null;
+function loadStretch(){if(!stretchPromise)stretchPromise=WebAssembly.compileStreaming(fetch(directory+'timing.wasm',{credentials:'omit',cache:'no-store',redirect:'error'})).catch(e=>{stretchPromise=null;throw e;});return stretchPromise;}
 function loadModule(){
  if(!modulePromise)
   modulePromise=WebAssembly.compileStreaming(fetch(directory+'renderer.wasm',{credentials:'omit',cache:'no-store',redirect:'error'}))
@@ -18,7 +20,7 @@ export function createPreparedDesktopPreview(options){
  const {request,source,analysis,context,onError}=options;
  if(location.origin!=='http://127.0.0.1:19474'||globalThis.jwooDesktop?.active!==true)
   throw Error('실험 재생은 로컬 데스크톱에서만 사용할 수 있습니다.');
- let delegate=null,pending=null,closed=false,started=false,startAt=options.startAt??0,range=null;
+ let delegate=null,pending=null,closed=false,started=false,startAt=options.startAt??0,range=null,worker=null,cancelWorker=null;
  const wav=readPcmWav(source.bytes),initial=monitorPreviewWindow(wav,startAt,options.playback);
  if(initial.partial){range={start:initial.first/wav.rate,end:initial.last/wav.rate};}
  const aborter=new AbortController();
@@ -54,11 +56,45 @@ export function createPreparedDesktopPreview(options){
     const offset=range?.start??0;
     const playback=options.playback?{...options.playback,start:options.playback.start-offset,end:options.playback.end-offset}:null;
     const mix=options.mix?prepareLiveBacking(options.mix.bytes,source.plan,options.mix,offset,Math.ceil((initial.last-initial.first)*48000/wav.rate)):null;
-    delegate=makeWorldFixture(module,packed,directory+'worklet.js')({...options,mix,playback,monitorBytes,controlOffset:initial.first/(wav.rate/100),startAt:startAt-offset,onClock:t=>options.onClock?.(t+offset)});
+    let timingBuilder=null;
+    if(options.timingSegments){
+     const geometry=timingPreviewPlan(options.timingSegments,source.plan,wav,initial);
+     if(geometry.patches.length){
+      const stretchModule=await loadStretch(),packs=[];
+      if(closed)return false;
+      for(const [i,r] of geometry.packs.entries()){
+       let data;
+       if(i===0)data=packed.slice(0);
+       else{
+        const bytes=encodePcm16({rate:wav.rate,channels:1,frames:r.last-r.first,sample:n=>wav.sample(r.first+n)}),digest=await sha256(bytes);
+        const res=await request('/preview/prepare',{method:'POST',headers:{'Content-Type':'audio/wav','X-JWOO-Source-SHA':digest},body:bytes,signal:aborter.signal});
+        if(!res.ok||res.headers.get('X-JWOO-Source-SHA')!==digest)throw Error('시간 편집 원본 분석 실패');
+        data=await res.arrayBuffer();
+       }
+       if(closed)return false;
+       packs.push({data,offset:r.first/(wav.rate/100),count:Math.ceil((r.last-r.first)/(wav.rate/100))});
+      }
+      worker=new Worker(new URL('./vocal-timing-preview-worker.js',import.meta.url),{type:'module'});
+      let settle=null;
+      cancelWorker=()=>{const cb=settle;settle=null;cb?.reject(Error('시간 편집 미리듣기 종료'));};
+      worker.onmessage=({data:m})=>{const cb=settle;settle=null;if(m.type==='error')cb?.reject(Error(m.message));else cb?.resolve(m);};
+      worker.onerror=e=>{const cb=settle;settle=null;cb?.reject(Error(e.message||'시간 편집 작업 스레드 오류'));};
+      const call=(message,transfer=[])=>new Promise((resolve,reject)=>{
+       if(closed||settle){reject(Error('시간 편집 작업 상태 오류'));return;}
+       const timer=setTimeout(()=>{settle=null;reject(Error('시간 편집 구간 준비 시간 초과'));},20000);
+       settle={resolve:m=>{clearTimeout(timer);resolve(m);},reject:e=>{clearTimeout(timer);reject(e);}};
+       try{worker.postMessage(message,transfer);}catch(e){const cb=settle;settle=null;cb.reject(e);}
+      });
+      await call({type:'init',module,stretchModule,analysis,plan:source.plan,packs,patches:geometry.patches},packs.map(x=>x.data));
+      timingBuilder=async(revision,edits)=>{const m=await call({type:'build',revision,edits});if(m.type!=='patches'||m.revision!==revision)throw Error('시간 편집 버전 불일치');return m.patches;};
+     }
+    }
+    if(closed)return false;
+    delegate=makeWorldFixture(module,packed,directory+'worklet.js')({...options,mix,playback,timingBuilder,monitorBytes,controlOffset:initial.first/(wav.rate/100),startAt:startAt-offset,onClock:t=>options.onClock?.(t+offset)});
     if(pending&&!delegate.update(pending))throw Error('실시간 미리듣기 보정값이 잘못되었습니다.');
     pending=null;return await delegate.start();
    }catch(e){if(!closed)onError(e);return false;}
   },
-  async close(){if(closed)return;closed=true;pending=null;aborter.abort();await delegate?.close();}
+  async close(){if(closed)return;closed=true;pending=null;aborter.abort();cancelWorker?.();worker?.terminate();worker=null;await delegate?.close();}
  };
 }

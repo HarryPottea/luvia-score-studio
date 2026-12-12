@@ -89,7 +89,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  }
  function startLive(startAt=0,allowWindow=false,transport={}){
   const options=liveOptions();
-  if(!canStartLive(allowWindow)||!professionalDesktop()||!options.enabled||displayTimeline()||liveClosing)return false;
+  if(!canStartLive(allowWindow)||!professionalDesktop()||!options.enabled||displayTimeline()&&!options.makePreview||liveClosing)return false;
   if(live){closeLive();return false;}
   revoke();let context,preview;
   try{
