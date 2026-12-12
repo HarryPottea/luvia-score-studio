@@ -25,13 +25,13 @@ export function createPreparedDesktopPreview(options){
  let delegate=null,pending=null,closed=false,started=false,startAt=options.startAt??0,range=null;
  const wav=readPcmWav(source.bytes),continuous=wav.frames>30*wav.rate&&!options.playback,initial=continuous?longPreviewWindow(wav,startAt):monitorPreviewWindow(wav,startAt,options.playback);
  if(initial.partial&&!continuous){range={start:initial.first/wav.rate,end:initial.last/wav.rate};}
- const aborter=new AbortController(),workers=new Set();
+ const aborter=new AbortController(),workers=new Set();let verifiedSource=null;
  async function prepareWindow(window,resume=Promise.resolve()){
     let slotWorker=null,slotCancel=null;
     const dispose=()=>{slotCancel?.();slotWorker?.terminate();slotWorker=null;workers.delete(dispose);};
     let monitorBytes=source.bytes,monitorSha=analysis.sourceSha256;
     if(window.partial){
-     if(await sha256(source.bytes)!==analysis.sourceSha256)throw Error('실시간 재생 분석의 원본 불일치');
+     verifiedSource??=sha256(source.bytes);if(await verifiedSource!==analysis.sourceSha256)throw Error('실시간 재생 분석의 원본 불일치');
      if(closed)throw Error('Preview closed');
      const {first,last}=window;
      monitorBytes=encodePcm16({rate:wav.rate,channels:1,frames:last-first,sample:i=>wav.sample(first+i)});
@@ -100,7 +100,6 @@ export function createPreparedDesktopPreview(options){
     // a rejection handler while the long source is being verified.
     void resume.catch(()=>{});
     if(continuous){
-     if(await sha256(source.bytes)!==analysis.sourceSha256)throw Error('실시간 재생 분석의 원본 불일치');
      const first=await prepareWindow(initial,resume);
      if(closed){first.dispose();return false;}
      delegate=createContinuousMonitor({...options,module:first.module,initial:first,prepareNext:prev=>prepareWindow(longPreviewWindow(wav,0,prev)),initialEdits:pending??[]});

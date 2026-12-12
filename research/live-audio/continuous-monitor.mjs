@@ -72,6 +72,7 @@ export function createContinuousMonitor({source,analysis,context,module,initial,
       active.retired=true;dispose(active);active=next;next=null;void prefetch();
      }
      if(m.type==='done'){if(m.samples!==Math.ceil(analysis.samples*48000/analysis.rate))fail('연속 실시간 재생 조기 종료');else onDone();}
+     if(m.type==='render-gap'){fail(Error('연속 재생 콜백 공백 · '+m.samples));return;}
      if(m.type==='fail'||m.type==='reject')fail(Error('연속 실시간 재생 실패 · '+(m.reason??'DSP')+' · '+(m.samples??m.slot)));
     };
     node.connect(context.destination);active=initial;install(active);node.port.postMessage({type:'revision',revision});return await first;

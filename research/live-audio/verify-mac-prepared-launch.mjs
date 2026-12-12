@@ -93,11 +93,12 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[],loops:[],timingRevisions:[]};
-    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);if(e.data?.type==='loop')state.loops.push(e.data);if(e.data?.type==='timing-revision')state.timingRevisions.push(e.data);});
+    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[],loops:[],timingRevisions:[],handoffs:[],done:null,slotEdits:[],slots:[]};
+    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);if(e.data?.type==='loop')state.loops.push(e.data);if(e.data?.type==='timing-revision')state.timingRevisions.push(e.data);if(e.data?.type==='handoff')state.handoffs.push(e.data);if(e.data?.type==='done')state.done=e.data;});
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
-     if(m.type==='prepare')state.prepares++;
+     if(m.type==='prepare'){state.prepares++;if(m.slot!==undefined)state.slots.push({slot:m.slot,begin:m.begin,end:m.end,bytes:m.prepared.byteLength});}
+     if(m.type==='edit'&&m.slot!==undefined)state.slotEdits.push({slot:m.slot,revision:m.revision,gainMin:Math.min(...m.gains),patches:m.timingPatches.length});
      if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0),formantPeak:Math.max(...(m.formants??[0]).map(Math.abs)),gainMin:Math.min(...(m.gains??[0])),patches:m.timingPatches?.map(p=>({start:p.start,end:p.end,at:p.at,length:p.clip?.length??0}))??[]});
      return send(m,transfer);
     };
@@ -608,18 +609,57 @@ try{
   await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:60000});
   assert.equal(await page.evaluate(()=>Number(document.querySelector('[data-studio-seek]').max)),48);
   async function seek(sec){await dialog.locator('[data-studio-seek]').evaluate((el,v)=>{el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));},sec);}
-  await seek(5);
+  // Real full 48s playback, including a timing edit crossing the first
+  // handoff and a new gain revision for a future slot during playback.
+  await dialog.locator('[data-desktop-action=timing]').click();
+  const selectAnalysis=async i=>dialog.locator('[data-analysis-note]').evaluate((el,i)=>{el.value=String(i);el.dispatchEvent(new Event('change',{bubbles:true}));},i);
+  await selectAnalysis(4);
+  await changeField(length,2.2);
+  await dialog.locator('[data-desktop-action=pitch]').click();
+  await selectAnalysis(5);
+  await seek(0);
   const longA=await newGraph(()=>dialog.locator('[data-studio-action=play-live]').click());
-  await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.length>=10,longA);
+  await page.waitForFunction(i=>window.preparedSmokeTaps[i].slots.length===2,longA,{timeout:8000});
+  await changeField(gain,-6);
+  await page.waitForFunction(i=>{const t=window.preparedSmokeTaps[i];return t.slotEdits.some(e=>e.slot>0&&e.gainMin===-6);},longA,{timeout:8000});
+  await page.waitForFunction(i=>{const t=window.preparedSmokeTaps[i];return t.done||document.querySelector('[data-tuning-panel]')?.dataset.livePreviewFailure;},longA,{timeout:65000});
+  const longResult=await page.evaluate(i=>{
+   const t=window.preparedSmokeTaps[i],raw=window.preparedSmokeSource.bytes,d=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+   let off=12;while(off+8<d.byteLength&&d.getUint32(off,true)!==0x61746164){const size=d.getUint32(off+4,true);off+=8+size+(size&1);}
+   const source=k=>d.getInt16(off+8+k*2,true)/32768;
+   let dry=0,peak=0,quiet=0,quietPeak=0,gainN=0,sourceEnergy=0,outputEnergy=0,previous=null,captureGaps=0,covered=0;
+   for(const f of t.frames)for(const q of f.quanta){
+    if(!t.first||q.frame<t.first.frame)continue;
+    const at=q.frame-t.first.frame+t.first.samples;if(at>=48*48000)continue;
+    if(previous!==null&&q.frame!==previous+128)captureGaps++;previous=q.frame;
+    for(let j=0;j<q.length&&at+j<48*48000;j++){
+     const k=at+j,x=f.pcm[q.offset+j];covered++;
+     if(k<9.6*48000-1024||k>=14.4*48000+1024){dry++;peak=Math.max(peak,Math.abs(x-source(k)));}
+     if(k>=11.84*48000&&k<11.96*48000){quiet++;quietPeak=Math.max(quietPeak,Math.abs(x));}
+     if(k>=12.5*48000&&k<13.5*48000){gainN++;sourceEnergy+=source(k)**2;outputEnergy+=x*x;}
+    }
+   }
+   return {done:t.done,first:t.first,handoffs:t.handoffs,slots:t.slots,slotEdits:t.slotEdits,dry,peak,quiet,quietPeak,gainN,gainRatio:Math.sqrt(outputEnergy/sourceEnergy),covered,captureGaps,gaps:t.rendererGaps.length,tunes:window.preparedSmokeSource.tunes.length,timings:window.preparedSmokeSource.timings.length,failure:document.querySelector('[data-tuning-panel]')?.dataset.livePreviewFailure};
+  },longA);
+  console.log('STAGE5_CONTINUOUS_EVIDENCE',JSON.stringify(longResult));
+  assert.equal(longResult.done?.samples,48*48000);assert.equal(longResult.first.samples,0);
+  assert.equal(longResult.gaps,0);assert.equal(longResult.captureGaps,0);assert.ok(longResult.covered>=48*48000-1024);
+  assert.ok(longResult.handoffs.length>=4&&longResult.slots.length===longResult.handoffs.length+1);
+  for(const [i,h] of longResult.handoffs.entries()){const slot=longResult.slots[i+1];assert.equal(h.samples,slot.slot+slot.begin);assert.equal(h.frame-longResult.first.frame,h.samples);}
+  assert.ok(longResult.dry>1000000&&longResult.peak<=2**-22);
+  assert.ok(longResult.quiet>4000&&longResult.quietPeak<1e-6);
+  assert.ok(longResult.gainN>40000&&Math.abs(longResult.gainRatio-10**(-6/20))<.015);
+  assert.equal(longResult.tunes,0);assert.equal(longResult.timings,0);
+  assert.equal(await page.evaluate(()=>window.preparedSmokeTaps.length),1,'Continuous playback must retain a single graph');
+  console.log('STAGE5_LONG_CONTINUOUS_TRANSPORT_PASS',JSON.stringify({platform:process.platform,seconds:48,continuous:true,handoffs:longResult.handoffs.length,covered:longResult.covered,dryMaxError:longResult.peak,gaps:0,noFullRender:true,physical:false}));
+  // Distant seek still explicitly restarts a bounded loop or stream; no
+  // silent transport jump. Repeat a long song's selected note with backing.
   await seek(35);
-  await page.waitForFunction(()=>!document.querySelector('[data-tuning-panel]')?.dataset.livePreview);
   const longB=await newGraph(()=>dialog.locator('[data-studio-action=play-live]').click());
   await page.waitForFunction(()=>Number(document.querySelector('[data-analysis-panel]').dataset.studioPosition)>35);
   await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.length>=10,longB);
-  const longResult=await page.evaluate(()=>({prepares:window.preparedSmokeTaps.map(t=>t.prepares),gaps:window.preparedSmokeTaps.map(t=>t.rendererGaps.length),tunes:window.preparedSmokeSource.tunes.length,timings:window.preparedSmokeSource.timings.length}));
-  assert.deepEqual(longResult.prepares,[1,1]);assert.deepEqual(longResult.gaps,[0,0]);assert.equal(longResult.tunes,0);assert.equal(longResult.timings,0);
   await dialog.locator('[data-studio-action=stop]').click();
-  console.log('STAGE5_LONG_BOUNDED_TRANSPORT_PASS',JSON.stringify({platform:process.platform,seconds:48,continuous:false,...longResult}));
+  console.log('STAGE5_LONG_DISTANT_SEEK_PASS',JSON.stringify({platform:process.platform,physical:false}));
  }
 }catch(error){
  trialFailure=error;

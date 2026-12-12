@@ -126,7 +126,7 @@ jobs:
           echo "MAC_STAGE3_REQUIRED_TRIAL=2"
           node research/live-audio/verify-mac-prepared-launch.mjs "$RUNNER_TEMP/jwoo-prepared-mac"
       - name: Required Apple Silicon Stage 3 and Stage 5 trial 3
-        timeout-minutes: 6
+        timeout-minutes: 8
         env:
           JWOO_STAGE5_TRIAL: '1'
         shell: bash
@@ -188,7 +188,7 @@ jobs:
           $env:JWOO_WIN_PREPARED_STAGE='1'
           & ./vocal-engine/windows/build-preview.ps1; Check
       - name: Required hosted Windows Stage 3-5 trial
-        timeout-minutes: 7
+        timeout-minutes: 9
         env:
           JWOO_STAGE5_TRIAL: '1'
         shell: pwsh

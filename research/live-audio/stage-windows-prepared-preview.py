@@ -50,7 +50,7 @@ def main():
     a = ap.parse_args()
     if (a.seed and sha(a.seed) != SEED_SHA) or sha(a.electron) != ELECTRON_SHA:
         raise ValueError('trusted inputs changed')
-    if not a.packer.is_file() or not all(a.site.joinpath('assets/jwoo-prepared-preview', n).is_file() for n in ('renderer.wasm','timing.wasm','worklet.js','timing-patch-mixer.js')):
+    if not a.packer.is_file() or not all(a.site.joinpath('assets/jwoo-prepared-preview', n).is_file() for n in ('renderer.wasm','timing.wasm','worklet.js','timing-patch-mixer.js','continuous-worklet.js')):
         raise ValueError('prepared assets missing')
     if len(a.revision) != 40 or any(c not in '0123456789abcdef' for c in a.revision):
         raise ValueError('an exact git SHA is required')
@@ -124,8 +124,8 @@ def main():
             'Uses separate development settings and does not include any model or personal files.\n'
             'Open J-WOO-Prepared-Test-Signal.musicxml, select the built-in test signal, and click Generate Vocal WAV. No model installation is needed.\n'
             'Test a copy of your score. Mono PCM16, 0.5–30 seconds supports full live preview.\n'
-            'For longer sources the explicit Live Pitch Preview button prepares up to 12 seconds around the current cursor; move the cursor and start it again outside the prepared region.\n'
-            'Long-song playback uses bounded windows; continuous long-song real-time verification is not claimed.\n'
+            'Long-song playback preloads consecutive bounded 12-second analysis windows. A distant seek outside the active window stops playback; start again at the cursor.\n'
+            'Hosted verification is not physical playback acceptance. Use the included acceptance guide.\n'
             'Source revision: ' + a.revision + '\n', encoding='utf-8')
         manifest = [{'path': str(p.relative_to(a.out).as_posix()), 'bytes': p.stat().st_size, 'sha256': sha(p)}
                     for p in sorted(a.out.rglob('*')) if p.is_file()]
