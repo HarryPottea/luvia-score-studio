@@ -44,7 +44,7 @@ jobs:
         run: echo 'Hosted candidate tests are not physical playback, packaged launch, or Logic acceptance.'
   apple-silicon-prepared-studio:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,13 +133,17 @@ jobs:
         run: |
           echo "MAC_STAGE3_REQUIRED_TRIAL=3"
           node research/live-audio/verify-mac-prepared-launch.mjs "$RUNNER_TEMP/jwoo-prepared-mac"
+      - name: Verify Mac acceptance archive internally (no public artifact)
+        timeout-minutes: 8
+        shell: bash
+        run: python3 research/live-audio/verify-acceptance-archive.py "$RUNNER_TEMP/jwoo-prepared-mac" "$RUNNER_TEMP/J-WOO-arm64-acceptance-held.tar.gz"
       - name: Test scope
         run: echo 'Hosted test only. No distribution, hardware timing, voice model, or Logic evidence.'
 
   windows-prepared-studio:
     needs: apple-silicon-prepared-studio
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -195,5 +199,11 @@ jobs:
         run: |
           node research/live-audio/verify-mac-prepared-launch.mjs "$env:RUNNER_TEMP/jwoo-prepared-win"
           if ($LASTEXITCODE -ne 0) { throw 'Windows candidate trial failed' }
+      - name: Verify Windows acceptance archive internally (no public artifact)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          python research/live-audio/verify-acceptance-archive.py "$env:RUNNER_TEMP/jwoo-prepared-win" "$env:RUNNER_TEMP/J-WOO-win-x64-acceptance-held.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Acceptance archive failed' }
       - name: Scope
         run: echo "Hosted x64 only, no physical latency, no installer, no model, no distribution."

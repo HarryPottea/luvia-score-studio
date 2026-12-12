@@ -78,4 +78,5 @@ Start with Start-Prepared-Preview.command using normal macOS permissions.
 No models are included. Open the accompanying MusicXML and select the built-in test signal.
 Exact revision: $revision. Physical device, listening and Logic acceptance not tested.
 README
+git show "$revision:docs/J-WOO-STAGE5-ACCEPTANCE.md" > "$out/J-WOO-STAGE5-ACCEPTANCE.md"
 python3 "$root/research/live-audio/verify-mac-preview-payload.py" "$out" "$revision" "$signature"

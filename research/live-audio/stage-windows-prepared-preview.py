@@ -127,6 +127,7 @@ def main():
             'Long-song playback preloads consecutive bounded 12-second analysis windows. A distant seek outside the active window stops playback; start again at the cursor.\n'
             'Hosted verification is not physical playback acceptance. Use the included acceptance guide.\n'
             'Source revision: ' + a.revision + '\n', encoding='utf-8')
+        (a.out / 'J-WOO-STAGE5-ACCEPTANCE.md').write_bytes(subprocess.check_output(['git','show',a.revision+':docs/J-WOO-STAGE5-ACCEPTANCE.md'],cwd=ROOT))
         manifest = [{'path': str(p.relative_to(a.out).as_posix()), 'bytes': p.stat().st_size, 'sha256': sha(p)}
                     for p in sorted(a.out.rglob('*')) if p.is_file()]
         (a.out / 'J-WOO-DEV-MANIFEST.json').write_text(json.dumps(
