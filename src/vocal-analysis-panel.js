@@ -70,7 +70,7 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   if(!canPreparedListen())return false;
   let playback=null,start=at;
   try{if(range||loop){const bounds=range||timing.loopRange();playback=studioPlaybackWindow({duration:mapping.duration,cursor:at,loop:!range&&loop,start:bounds.start,end:bounds.end,audition:!!range});start=playback.from;}}catch(e){status.textContent=e.message;return false;}
-  if(tuning.livePlaying()){tuning.stopLive();status.textContent='재생을 정지했습니다. 다시 누르면 새 구간을 재생합니다.';return true;}
+  if(tuning.livePlaying()){tuning.stopLive();status.textContent='재생을 정지했습니다. 다시 누르면 새 구간을 재생합니다.';return false;}
   timing.pause();pauseOther();setCursor(start);variant=true;
   return tuning.startLive(start,true,{playback,mix});
  }
@@ -141,7 +141,7 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  }
  function startPlayback(edited){
   if(!mapping||locked())return;
-  if(edited&&canPreparedListen()){previewPrepared();return;}
+  if(edited&&canPreparedListen()&&(loopEnabled||!timing?.latest())){previewPrepared();return;}
   if(edited&&!timing?.latest())return;
   tuning?.stopLive();variant=edited;void timing.playLatest(edited,cursor,{loop:loopEnabled});
  }

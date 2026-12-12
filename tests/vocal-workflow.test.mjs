@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {prepareLiveBacking} from '../src/vocal-live-backing.js';
 import {buildVocalPlan,STYLES} from '../src/vocal-core.js';
 import {timelineFor,readPcmWav,encodePcm16,alignedVocal,mixPreview,tempoMidi,renderIdentity,logicManifest} from '../src/vocal-workflow.js';
 const el=(localName,children=[],textContent='',a={})=>({localName,children,textContent,getAttribute:k=>a[k]??null,hasAttribute:k=>k in a});
@@ -23,3 +24,15 @@ test('tempo MIDI is valid type zero / 480 PPQ with original tempo positions',()=
 test('stale identity changes for note, tempo, range, model or style',()=>{const m={id:'male',credit:'x',termsUrl:'https://example.invalid',expressions:[]},a={plan,model:m,style:STYLES.neutral},id=renderIdentity(a);assert.notEqual(renderIdentity({...a,plan:{...plan,notes:plan.notes.map((x,i)=>i?x:{...x,lyric:'빛'})}}),id);assert.notEqual(renderIdentity({...a,model:{...m,id:'female'}}),id);assert.notEqual(renderIdentity({...a,style:STYLES.soft}),id);assert.notEqual(renderIdentity({...a,plan:buildVocalPlan(doc,{partId:'P1',startMeasure:1,endMeasure:1})}),id);});
 test('manifest distinguishes computed alignment from unverified device and meter',()=>{const a=alignedVocal(vocal,plan),m=logicManifest(plan,{id:'x',credit:'Vocal X',termsUrl:'https://example.invalid'},STYLES.neutral,a);assert.equal(m.audio.offsetFrames,16000);assert.equal(m.timeline.startMeasure,2);assert.equal(m.timeline.endMeasure,2);assert.equal(m.timeline.totalSeconds,10);assert.match(m.tempoImport,/optional/);});
 test('reject truncated RIFF, invalid timeline and out-of-bounds gains',()=>{assert.throws(()=>readPcmWav(vocal.slice(0,-1)),/RIFF/);assert.throws(()=>timelineFor({...plan,timeline:{...plan.timeline,startTick:100}}),/시간축/);assert.throws(()=>mixPreview(vocal,backing,plan,{vocalGain:2}),/볼륨/);});
+
+test('prepared backing uses bounded stereo PCM and global score origin without a mixed WAV',()=>{
+ const r=prepareLiveBacking(backing,plan,{backingOffset:0,vocalGain:.8,backingGain:.65},0,48000);
+ assert.equal(r.left.length,48000);assert.equal(r.right.length,48000);
+ assert.ok(r.left.every(x=>x===.125)&&r.right.every(x=>x===-.125));
+ assert.equal(r.vocalGain,.8);assert.equal(r.backingGain,.65);
+ const silent=prepareLiveBacking(backing,plan,{backingOffset:3},0,4800);
+ assert.ok(silent.left.every(x=>x===0)&&silent.right.every(x=>x===0));
+ const protectedMix=prepareLiveBacking(backing,plan,{vocalGain:1,backingGain:1},0,128);
+ assert.ok(Math.abs(protectedMix.vocalGain-1/1.125)<1e-12);
+ assert.throws(()=>prepareLiveBacking(backing,plan,{},0,1440001),/범위/);
+});

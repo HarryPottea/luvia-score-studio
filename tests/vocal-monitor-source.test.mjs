@@ -45,3 +45,14 @@ test('long preview stays within a short grid-aligned source region and can reach
   assert.throws(()=>monitorPreviewWindow({...wav,frames:rate*611}),/Unsupported/);
  }
 });
+
+test('a long-source selected monitor range stays on the analysis grid without a full song copy',async()=>{
+ const {monitorPreviewWindow}=await import('../src/vocal-monitor-source.js');
+ const rate=48000,wav={rate,channels:1,format:1,bits:16,frames:60*rate,seconds:60};
+ const r=monitorPreviewWindow(wav,20.123,{start:20.123,end:24.567,loop:true});
+ assert.ok(r.partial&&r.first<=20.123*rate&&r.last>=24.567*rate);
+ assert.equal(r.first%(rate/100),0);assert.ok(r.last-r.first<5*rate);
+ const tail=monitorPreviewWindow(wav,59.9,{start:59.9,end:60,loop:false});
+ assert.ok(tail.last-tail.first>=rate/2&&tail.last===wav.frames);
+ assert.throws(()=>monitorPreviewWindow(wav,20,{start:20,end:51,loop:true}),/구간/);
+});

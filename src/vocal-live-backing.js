@@ -9,10 +9,9 @@ export function prepareLiveBacking(bytes,plan,{backingOffset=0,vocalGain=.8,back
  const left=new Float32Array(samples),right=new Float32Array(samples);let peak=0;
  for(let i=0;i<samples;i++){
   const p=(offset+i/48000)*b.rate,lo=Math.floor(p),f=p-lo;
-  for(const [ch,out] of [[0,left],[1,right]]){
-   const x=b.sample(lo,ch)*(1-f)+b.sample(lo+1,ch)*f;
-   out[i]=x;peak=Math.max(peak,Math.abs(out[i]));
-  }
+  left[i]=b.sample(lo,0)*(1-f)+b.sample(lo+1,0)*f;
+  right[i]=b.sample(lo,1)*(1-f)+b.sample(lo+1,1)*f;
+  peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
  }
  const scale=1/Math.max(1,vocalGain+peak*backingGain);
  return {left,right,vocalGain:vocalGain*scale,backingGain:backingGain*scale};

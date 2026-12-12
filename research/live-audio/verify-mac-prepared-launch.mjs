@@ -2,10 +2,10 @@
 // Automated startup and graph state do not establish physical output latency.
 import assert from 'node:assert/strict';
 import {resolve,join} from 'node:path';
-import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {readFile,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {_electron as electron} from 'playwright';
-import {readPcmWav} from '../../src/vocal-workflow.js';
+import {readPcmWav,encodePcm16} from '../../src/vocal-workflow.js';
 const root=resolve(process.argv[2]||'.');
 if(process.platform!=='darwin'||process.arch!=='arm64'||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||root!==join(process.env.RUNNER_TEMP,'jwoo-prepared-mac'))throw Error('Hosted Apple Silicon only');
 const manifest=JSON.parse(await readFile(join(root,'J-WOO-DEV-MANIFEST.json'),'utf8'));
@@ -69,12 +69,12 @@ try{
     this.audioWorklet.addModule=async(...args)=>{
      captureUrl??=URL.createObjectURL(new Blob([`
       registerProcessor('mac-smoke-capture',class extends AudioWorkletProcessor{
-       constructor(){super();this.pcm=new Float32Array(1024);this.offset=0;this.quanta=[];}
+       constructor(){super();this.pcm=new Float32Array(1024);this.right=new Float32Array(1024);this.offset=0;this.quanta=[];}
        process(inputs){const p=inputs[0]?.[0];if(!p)return true;
         if(!this.offset)this.start=currentFrame;
         this.quanta.push({frame:currentFrame,offset:this.offset,length:p.length});
-        this.pcm.set(p,this.offset);this.offset+=p.length;
-        if(this.offset===this.pcm.length){this.port.postMessage({start:this.start,pcm:this.pcm,quanta:this.quanta});this.offset=0;this.quanta=[];}
+        this.pcm.set(p,this.offset);const right=inputs[0]?.[1];if(right)this.right.set(right,this.offset);this.offset+=p.length;
+        if(this.offset===this.pcm.length){this.port.postMessage({start:this.start,pcm:this.pcm,right:inputs[0].length===2?this.right:null,quanta:this.quanta});this.offset=0;this.quanta=[];}
         return true;
        }
       });
@@ -86,17 +86,17 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[]};
-    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);});
+    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[],loops:[]};
+    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);if(e.data?.type==='loop')state.loops.push(e.data);});
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
      if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0)});
      return send(m,transfer);
     };
-    const tap=new Native(context,'mac-smoke-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    const channels=options.outputChannelCount[0];const tap=new Native(context,'mac-smoke-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:channels,channelCountMode:'explicit'});
     // Capture processor leaves its own output silent.
-    tap.port.onmessage=({data:f})=>state.frames.push({start:f.start,at:f.start/context.sampleRate,pcm:f.pcm,quanta:f.quanta});
+    tap.port.onmessage=({data:f})=>state.frames.push({start:f.start,at:f.start/context.sampleRate,pcm:f.pcm,right:f.right,quanta:f.quanta});
     this.connect(tap);tap.connect(context.destination);
     window.preparedSmokeTaps.push(state);
    }
@@ -333,6 +333,57 @@ try{
  assert.deepEqual(neutralBytes,Uint8Array.from(capturedSource.bytes),'Neutral saved WAV must equal immutable source');
  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1,'Neutral export must not re-render');
  console.log('MAC_PREPARED_STUDIO_NEUTRAL_WAV_DISK_PASS',JSON.stringify({bytes:neutralBytes.length,sha256:hash,offlineRequests:1,physical:false}));
+ // Return to a dirty pitch revision. All audition modes must use a live
+ // graph, not the previously cached WAV or a second offline /tune call.
+ await editorNav.click();await redoButton.click();
+ await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState==='dirty');
+ async function newGraph(click){
+  const count=await page.evaluate(()=>window.preparedSmokeTaps.length);
+  await click();
+  await page.waitForFunction(count=>window.preparedSmokeTaps.length===count+1&&document.querySelector('[data-tuning-panel]')?.dataset.livePreview==='playing',count,{timeout:12000});
+  return count;
+ }
+ async function noRender(){
+  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1,'Only the earlier explicit WAV export may render');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState),'dirty');
+ }
+ const audition=await newGraph(()=>dialog.locator('[data-studio-action=audition-note]').click());
+ await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.length>=10,audition,{timeout:5000});
+ await noRender();
+ await page.waitForFunction(()=>!document.querySelector('[data-tuning-panel]')?.dataset.livePreview,{},{timeout:5000});
+ console.log('MAC_PREPARED_STUDIO_NOTE_AUDITION_NO_RENDER_PASS');
+ await dialog.locator('[data-studio-action=loop-note]').click();
+ const repeat=await newGraph(()=>dialog.locator('[data-studio-action=play-latest]').click());
+ await page.waitForFunction(i=>window.preparedSmokeTaps[i].loops.length>=1,repeat,{timeout:6000});
+ await page.waitForFunction(i=>{const t=window.preparedSmokeTaps[i];return t.frames.at(-1)?.start>t.loops[0].frame+1024;},repeat,{timeout:3000});
+ const repeatState=await page.evaluate(i=>{const t=window.preparedSmokeTaps[i];const a=t.frames.flatMap(f=>f.quanta.map(q=>q.frame)).filter(f=>f>=t.first.frame);return {loops:t.loops.length,prepares:t.prepares,gaps:a.slice(1).filter((f,j)=>f!==a[j]+128).length,rendererGaps:t.rendererGaps.length};},repeat);
+ assert.equal(repeatState.prepares,1);assert.equal(repeatState.gaps,0);assert.equal(repeatState.rendererGaps,0);await noRender();
+ await dialog.locator('[data-studio-action=stop]').click();
+ await dialog.locator('[data-studio-action=loop-toggle]').click();
+ console.log('MAC_PREPARED_STUDIO_LOOP_NO_RENDER_PASS',JSON.stringify(repeatState));
+ // The file is only a synthetic backing input. The stereo output is
+ // measured inside the existing render graph, not a mixed download.
+ const backingPath=join(exportDir,'backing-input.wav');
+ await writeFile(backingPath,encodePcm16({rate:48000,channels:2,frames:source.frames,sample:(_i,ch)=>ch===0?.125:-.125}));
+ await dialog.locator('[data-workspace-nav=mix]').click();
+ await dialog.locator('[data-backing]').setInputFiles(backingPath);
+ await page.waitForFunction(()=>document.querySelector('[data-backing-info]')?.textContent.includes('backing-input.wav'));
+ await dialog.locator('[data-backing-confirm]').check();
+ await exportNav.click();
+ const mix=await newGraph(()=>dialog.locator('[data-mix-preview]').click());
+ await page.waitForFunction(i=>window.preparedSmokeTaps[i].frames.some(f=>f.right&&f.start>window.preparedSmokeTaps[i].first.frame+1024),mix,{timeout:5000});
+ const stereo=await page.evaluate(i=>{
+  const t=window.preparedSmokeTaps[i],f=t.frames.find(f=>f.right&&f.start>t.first.frame+1024);
+  return {samples:f.pcm.length,maxError:f.pcm.reduce((e,x,j)=>Math.max(e,Math.abs(x-f.right[j]-.1625)),0),prepares:t.prepares};
+ },mix);
+ assert.equal(stereo.prepares,1);assert.ok(stereo.maxError<1e-6,JSON.stringify(stereo));await noRender();
+ await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
+ console.log('MAC_PREPARED_STUDIO_STEREO_MIX_NO_RENDER_PASS',JSON.stringify(stereo));
+ // Also cover the top-level vocal-only preview on the same dirty revision.
+ await exportNav.click();
+ await newGraph(()=>dialog.locator('[data-vocal-preview]').click());await noRender();
+ await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
+ console.log('MAC_PREPARED_STUDIO_VOCAL_PREVIEW_NO_RENDER_PASS');
 }finally{
  // Handle the confirmation even if the test failed before its last action.
  const proc=app.process();
