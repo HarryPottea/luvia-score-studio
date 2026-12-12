@@ -35,12 +35,13 @@ try{
   // Copy the actual successful render response inside the renderer before
   // Chromium can evict its DevTools network body. Never re-request the audio.
   const nativeFetch=window.fetch.bind(window);
-  window.preparedSmokeSource={count:0,bytes:null,error:null,tunes:[],tuned:[]};
+  window.preparedSmokeSource={count:0,bytes:null,error:null,tunes:[],tuned:[],timings:[],timed:[]};
   window.fetch=async(...args)=>{
    const url=typeof args[0]==='string'?args[0]:args[0]?.url;
    let entry=null;
-   if(url==='http://127.0.0.1:19470/tune'){
-    entry={header:null,error:null,status:null};window.preparedSmokeSource.tunes.push(entry);
+   const isTiming=url==='http://127.0.0.1:19470/timing';
+   if(url==='http://127.0.0.1:19470/tune'||isTiming){
+    entry={header:null,error:null,status:null};(isTiming?window.preparedSmokeSource.timings:window.preparedSmokeSource.tunes).push(entry);
     try{
      const raw=await args[1].body.arrayBuffer(),view=new DataView(raw),n=view.getUint32(0,true);
      entry.header=JSON.parse(new TextDecoder().decode(raw.slice(4,4+n)));
@@ -51,7 +52,7 @@ try{
    const res=await nativeFetch(...args);
    if(entry){
     entry.status=res.status;
-    if(res.ok)try{void res.clone().arrayBuffer().then(b=>{window.preparedSmokeSource.tuned.push(new Uint8Array(b));},e=>{entry.error=String(e);});}
+    if(res.ok)try{void res.clone().arrayBuffer().then(b=>{(isTiming?window.preparedSmokeSource.timed:window.preparedSmokeSource.tuned).push(new Uint8Array(b));},e=>{entry.error=String(e);});}
     catch(e){entry.error=String(e);}
    }
    if(res.url==='http://127.0.0.1:19470/render'&&res.ok){
@@ -93,7 +94,7 @@ try{
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
-     if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0)});
+     if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0),formantPeak:Math.max(...(m.formants??[0]).map(Math.abs)),gainMin:Math.min(...(m.gains??[0]))});
      return send(m,transfer);
     };
     const channels=options.outputChannelCount[0];const tap=new Native(context,'mac-smoke-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:channels,channelCountMode:'explicit'});
@@ -386,6 +387,49 @@ try{
  await newGraph(()=>dialog.locator('[data-vocal-preview]').click());await noRender();
  await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
  console.log('MAC_PREPARED_STUDIO_VOCAL_PREVIEW_NO_RENDER_PASS');
+ // Real prepared controls: change gain and formant while the graph is open.
+ await dialog.locator('[data-desktop-action=pitch]').click();
+ const gain=dialog.locator('[data-tuning-field=gain]'),formant=dialog.locator('[data-tuning-field=formant]');
+ async function changeField(field,value){
+  assert.ok(await field.isEnabled());
+  await field.evaluate((el,value)=>{el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));},value);
+ }
+ // Start at zero on the edited note, then change gain and formant.
+ await dialog.locator('[data-studio-seek]').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ const controls=await newGraph(()=>dialog.locator('[data-studio-action=play-live]').click());
+ await changeField(gain,-6);await changeField(formant,2);
+ await page.waitForFunction(i=>{const t=window.preparedSmokeTaps[i],last=t.edits.at(-1);return last?.gainMin===-6&&last.formantPeak===2&&t.frames.at(-1)?.at>last.at+.15;},controls,{timeout:5000});
+ await noRender();
+ assert.equal(await page.evaluate(i=>window.preparedSmokeTaps[i].prepares,controls),1);
+ await dialog.locator('[data-studio-action=stop]').click();
+ console.log('MAC_PREPARED_STUDIO_FORMANT_GAIN_NO_RENDER_PASS');
+ // Confirm timing history commits are draft-only, then export the combined
+ // pitch/formant/gain + time revision through the actual native save path.
+ await dialog.locator('[data-desktop-action=timing]').click();
+ const length=dialog.locator('[data-timing-field=length]');
+ const originalLength=Number(await length.inputValue());
+ assert.ok(originalLength>.4);
+ await changeField(length,originalLength-.2);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1);
+ await undoButton.click();await redoButton.click();
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),0);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1);
+ console.log('MAC_PREPARED_STUDIO_TIMING_HISTORY_NO_RENDER_PASS');
+ const combinedPath=join(exportDir,'combined.wav');
+ await app.evaluate(p=>globalThis.jwooSmokeDownloads.paths.push(p),combinedPath);
+ await exportNav.click();
+ const combined=await saveFile(combinedPath,3);
+ await page.waitForFunction(()=>window.preparedSmokeSource.timed.length===1,{},{timeout:10000});
+ const chain=await page.evaluate(()=>({pitch:window.preparedSmokeSource.tunes.at(-1),pitchCount:window.preparedSmokeSource.tunes.length,timing:window.preparedSmokeSource.timings[0],timingCount:window.preparedSmokeSource.timings.length,base:Array.from(window.preparedSmokeSource.tuned.at(-1)),bytes:Array.from(window.preparedSmokeSource.timed[0])}));
+ assert.equal(chain.pitchCount,2);assert.equal(chain.timingCount,1);
+ assert.equal(chain.pitch.status,200);assert.equal(chain.timing.status,200);assert.equal(chain.pitch.error,null);assert.equal(chain.timing.error,null);
+ assert.equal(chain.pitch.header.edits[0].edit.formant,2);assert.equal(chain.pitch.header.edits[0].edit.gain,-6);
+ const baseHash=createHash('sha256').update(Uint8Array.from(chain.base)).digest('hex');
+ assert.equal(chain.timing.sourceHash,baseHash);assert.equal(chain.timing.header.sourceSha256,baseHash);
+ assert.ok(chain.timing.header.segments.some(s=>Math.abs(s.length-(originalLength-.2)*source.rate)<=1));
+ assert.deepEqual(combined,Uint8Array.from(chain.bytes));assert.equal(readPcmWav(combined).frames,source.frames);
+ console.log('MAC_PREPARED_STUDIO_COMBINED_TIMING_WAV_DISK_PASS',JSON.stringify({pitchRequests:chain.pitchCount,timingRequests:chain.timingCount,bytes:combined.length,physical:false}));
 }catch(error){
  trialFailure=error;
  throw error;
