@@ -123,6 +123,13 @@ try{
  assert.equal(capturedSource.error,null,'Actual render response capture failed');
  const source=readPcmWav(Uint8Array.from(capturedSource.bytes));
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:40000});
+ await page.waitForFunction(()=>document.querySelector('[data-desktop-presentation="logic-ivory"]')?.dataset.desktopDetails==='open');
+ const appearance=await dialog.evaluate(root=>{
+  const plot=root.querySelector('.vw-studio-plot'), inspector=root.querySelector('.vw-studio-inspector'), overview=root.querySelector('.desktop-track-overview'), canvas=root.querySelector('[data-analysis-canvas]');
+  return {right:inspector.getBoundingClientRect().left>=plot.getBoundingClientRect().right-1,trackAbove:overview.getBoundingClientRect().bottom<canvas.getBoundingClientRect().top,charcoal:getComputedStyle(inspector).backgroundColor,ivory:[...canvas.getContext('2d').getImageData(1,1,1,1).data]};
+ });
+ assert.deepEqual(appearance,{right:true,trackAbove:true,charcoal:'rgb(34, 36, 38)',ivory:[236,232,219,255]});
+ console.log('DESKTOP_LOGIC_VISUAL_LAYOUT_PASS',JSON.stringify(appearance));
  await dialog.locator('[data-tuning-action=smart]').click();
  // Assert the actual staged dependency uses the executable module MIME.
  const moduleAsset=await page.evaluate(async()=>{

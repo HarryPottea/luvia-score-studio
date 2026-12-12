@@ -14,7 +14,7 @@ const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','
 let browser;
 try{
  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(site)).ok){ready=true;break;}}catch{}await sleep(250);}assert.ok(ready);
- browser=await chromium.launch({headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+ browser=await chromium.launch({headless:true,...(process.env.JWOO_CHROMIUM?{executablePath:process.env.JWOO_CHROMIUM}:{}),args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage({viewport:{width:1366,height:768},acceptDownloads:true}),errors=[],requests=[];
  page.on('pageerror',e=>errors.push(String(e)));
  const voices=[{id:'fixture',label:'Synthetic only',gender:'여성',credit:'Fixture only',termsUrl:'https://example.invalid/',noteEditVersion:1,expressions:['pitch','vibrato','dyn','phoneme-timing','pexp']}];
@@ -81,9 +81,11 @@ try{
  assert.equal(await panel.locator('[data-analysis-canvas]').evaluate((c,old)=>c===old,persistent),true);
  const afterView=await panel.locator('[data-analysis-canvas]').evaluate(c=>({min:c.dataset.pitchMin,max:c.dataset.pitchMax,span:Number(c.dataset.viewSpan),start:c.dataset.viewStart}));assert.equal(afterView.min,beforeView.min);assert.equal(afterView.max,beforeView.max);assert.equal(afterView.start,beforeView.start);assert.ok(Math.abs(afterView.span-beforeView.span)<.001);
  assert.equal(await d.getAttribute('data-desktop-settings'),'closed');
- assert.equal(await d.getAttribute('data-desktop-presentation'),'v3');
+ assert.equal(await d.getAttribute('data-desktop-presentation'),'logic-ivory');
  const trackRect=await d.locator('.desktop-track-overview [data-desktop-overview]').boundingBox();
  const transportRect=await d.locator('.vw-studio-transport').boundingBox();
+ const palette=await d.evaluate(root=>({header:getComputedStyle(root.querySelector('.vw-header')).backgroundColor,ink:getComputedStyle(root.querySelector('.vw-studio-inspector')).color,canvas:[...root.querySelector('[data-analysis-canvas]').getContext('2d').getImageData(1,1,1,1).data]}));
+ assert.equal(palette.header,'rgb(34, 36, 38)');assert.equal(palette.ink,'rgb(237, 233, 223)');assert.deepEqual(palette.canvas,[236,232,219,255]);
  assert.ok(trackRect&&transportRect&&trackRect.width>600&&trackRect.y+trackRect.height<=transportRect.y);
 
  assert.equal(await d.locator('[data-tuning-panel]').getAttribute('data-tuning-mode'),'smart');
@@ -153,8 +155,8 @@ try{
  await page.keyboard.press('Space');
  assert.equal(await detailButton.getAttribute('aria-expanded'),'true');
  const inspectorRect=await d.locator('.vw-studio-inspector').boundingBox(),plotRect=await d.locator('.vw-studio-plot').boundingBox();
- assert.ok(inspectorRect&&plotRect&&inspectorRect.x+inspectorRect.width<=plotRect.x);
- console.log('PASS_V3_DESKTOP_LAYOUT overviewAboveTransport=true inspectorLeft=true keyboardDetails=true');
+ assert.ok(inspectorRect&&plotRect&&plotRect.x+plotRect.width<=inspectorRect.x+1);
+ console.log('PASS_LOGIC_DESKTOP_LAYOUT overviewAboveTransport=true inspectorRight=true keyboardDetails=true');
  await d.locator('[data-desktop-action=timing]').click();
  await d.locator('[data-workspace-nav=project]').click();
  const saveEvent=page.waitForEvent('download');await d.locator('[data-save-project]').click();const saved=await saveEvent;
@@ -346,9 +348,9 @@ try{
   return {editor:rect('[data-workspace-section=editor]'),canvas:rect('[data-analysis-canvas]'),inspector:rect('.vw-studio-inspector'),overview:rect('[data-desktop-overview]'),focus:document.activeElement?.dataset.desktopAction};
  });
  for(const x of [small.editor,small.canvas,small.inspector,small.overview])assert.ok(x.x>=0&&x.x+x.w<=390.5&&x.b<=844.5,JSON.stringify(small));
- assert.ok(small.canvas.h>=140&&small.inspector.b<=small.canvas.y);assert.equal(small.focus,'details');
+ assert.ok(small.canvas.h>=140&&small.canvas.b<=small.inspector.y+1);assert.equal(small.focus,'details');
  await shot('06-compact-390.png');
- console.log('PASS_V3_SMALL_WINDOW within390=true keyboardFocus=true editorUsableHeight=true');
+ console.log('PASS_LOGIC_SMALL_WINDOW within390=true keyboardFocus=true editorUsableHeight=true');
  assert.deepEqual(errors,[]);
  console.log('PASS_DESKTOP_SYNTHETIC_WORKSPACE oneCanvas=true autoAnalysis=true fixedViewport=true space=true seek=true fullSong=true exactWav=true selectedNoteAudition=true nativeQuality=false');
 }finally{await browser?.close();server.kill('SIGTERM');}

@@ -11,11 +11,11 @@ export function mountDesktopWorkspace(dialog,analysisController){
  const pitch=q('[data-tuning-panel]'),timing=q('[data-timing-panel]'),inspector=q('.vw-studio-inspector');
  if(!editor||!side||!body||!center||!analysis||!roll||!note||!review||!pitch||!timing||!inspector)throw Error('Desktop workspace missing required components');
  dialog.dataset.desktopStudio='true';
- dialog.dataset.desktopPresentation='v3';
+ dialog.dataset.desktopPresentation='logic-ivory';
  // Move the existing controller nodes, not cloned buttons: their pointer,
  // keyboard, playback and validation handlers remain the single authority.
  const layout=q('.vw-studio-layout'),overview=q('[data-desktop-overview]'),transport=q('.vw-studio-transport'),tools=q('.vw-analysis-tools');
- if(layout&&inspector.parentNode===layout) layout.prepend(inspector);
+ if(layout&&inspector.parentNode===layout) layout.append(inspector);
  if(overview&&transport&&tools){
   const track=mk('div','desktop-track-overview');
   track.setAttribute('role','group');track.setAttribute('aria-label','전체 보컬 트랙');track.append(mk('span','desktop-track-name','Vocal 01'),overview);
@@ -67,7 +67,7 @@ export function mountDesktopWorkspace(dialog,analysisController){
  let last=analysis.dataset.analysisState;
  const observer=new MutationObserver(()=>{
   const state=analysis.dataset.analysisState;if(state===last)return;last=state;
-  if(state==='ready'){view('actual');setPanel(null);}
+  if(state==='ready'){view('actual');setPanel(null);setDetails(dialog.clientWidth>=780);}
   else if(state==='pending'||state==='error'||state==='empty'){view('input');if(state==='pending')setPanel(null);}
  });
  observer.observe(analysis,{attributes:true,attributeFilter:['data-analysis-state']});
