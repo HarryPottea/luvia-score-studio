@@ -6,7 +6,7 @@ import {validateAnalysis} from './vocal-analysis.js';
 import {studioClockPosition,studioPlaybackWindow,studioBufferWindow} from './vocal-desktop-transport.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-export function mountTimingPanel({host,getBase,request,available,locked,setLock,saveTuned,pauseOther,onView=()=>{},onSelect=()=>{},onOutput=()=>{},onClock=()=>{},onCommit=()=>{},onHistory=null,canUseHistory=null}){
+export function mountTimingPanel({host,getBase,canPrepareBase=()=>false,prepareBase=async()=>null,request,available,locked,setLock,saveTuned,pauseOther,onView=()=>{},onSelect=()=>{},onOutput=()=>{},onClock=()=>{},onCommit=()=>{},onHistory=null,canUseHistory=null}){
  const box=el('section');box.className='vw-timing';box.dataset.timingPanel='';box.hidden=true;
  const title=el('h3','TIMING / 실제 음원 시간 편집'),toolbar=el('div');toolbar.className='vw-tuning-tools';
  const button=(text,id,fn)=>{const b=el('button',text);b.type='button';b.dataset.timingAction=id;b.onclick=fn;toolbar.append(b);return b;};
@@ -16,7 +16,7 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  merge.title='연속되고 길이 비율이 같은 시간 구간만 병합합니다.';
  const undo=button('↶ 실행 취소','undo',()=>onHistory?onHistory('undo'):step('undo')),redo=button('↷ 다시 실행','redo',()=>onHistory?onHistory('redo'):step('redo'));
  const reset=button('시간 편집 초기화','reset',()=>{if(canEdit()&&history.reset()){onCommit();selected=0;void process();}});
- const apply=button('현재 시간 편집 처리','apply',()=>void process());
+ const apply=button('현재 시간 편집 처리','apply',()=>{if(!base&&canPrepareBase()){void prepareBase().then(()=>sync());return;}void process();});
  const original=button('A 원본 구간 듣기','original',()=>void play(false)),tuned=button('B 편집 구간 듣기','tuned',()=>void play(true)),stop=button('정지','stop',()=>{stopAudio();sync();}),save=button('시간 편집 WAV 저장','save',()=>{if(valid()){const out=output;void saveTuned(out.bytes,()=>output===out&&valid(),'timed-vocal');}});
  const fields=el('div');fields.className='vw-tuning-fields';
  function field(label,id,min,max,step,parent=fields){const l=el('label',label),i=el('input');i.type='number';i.min=min;i.max=max;i.step=step;i.dataset.timingField=id;i.setAttribute('aria-label',label);l.append(i);parent.append(l);return i;}
@@ -52,7 +52,7 @@ export function mountTimingPanel({host,getBase,request,available,locked,setLock,
  function updateFields(){const s=history?.value[selected];if(s){at.value=(s.at/pcm.rate).toFixed(3);length.value=(s.length/pcm.rate).toFixed(3);const [h,t]=timingAnchors(s,pcm.rate);head.value=(Math.max(h/pcm.rate*1000,30)).toFixed(1);tail.value=(Math.max(t/pcm.rate*1000,30)).toFixed(1);}}
  function sync(){
   if(source&&history){const current=getBase();if(current?.bytes!==base?.bytes){invalidate();base=current;status.textContent=base?'피치 편집 입력이 갱신되었습니다. 시간 편집을 다시 처리하세요.':'피치 편집 결과가 준비되면 시간 편집을 처리할 수 있습니다.';paint();}box.hidden=!available();}
-  const edit=canEdit(),s=history?.value[selected],manual=!!s&&Object.hasOwn(s,'protectHead'),canProtect=edit&&!!s&&Math.min(s.length,s.end-s.start)>=Math.round(pcm.rate*.08)+2*Math.round(pcm.rate*.03);for(const i of [head,tail,protectSet])i.disabled=!canProtect;protectAuto.disabled=!edit||!manual;for(const b of [split,merge,reset,apply])b.disabled=!edit;
+  const edit=canEdit(),s=history?.value[selected],manual=!!s&&Object.hasOwn(s,'protectHead'),canProtect=edit&&!!s&&Math.min(s.length,s.end-s.start)>=Math.round(pcm.rate*.08)+2*Math.round(pcm.rate*.03);for(const i of [head,tail,protectSet])i.disabled=!canProtect;protectAuto.disabled=!edit||!manual;for(const b of [split,merge,reset])b.disabled=!edit;const needPitch=!base&&canPrepareBase();apply.textContent=needPitch?'시간 편집용 피치 WAV 준비':'현재 시간 편집 처리';apply.disabled=!edit&&(!needPitch||pending||locked()||!available());
   undo.disabled=canUseHistory?!canUseHistory('undo'):!canStep('undo');redo.disabled=canUseHistory?!canUseHistory('redo'):!canStep('redo');for(const i of [at,length,splitAt,choice])i.disabled=!edit;
   original.disabled=!source||pending||locked();tuned.disabled=save.disabled=!valid()||pending||locked();stop.disabled=!node;
  }

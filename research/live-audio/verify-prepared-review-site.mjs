@@ -192,6 +192,8 @@ try{
   await form.locator('[data-tuning-range-edge=to]').fill('65');
   await form.locator('[data-tuning-range-apply]').click();
   await page.waitForFunction(()=>document.querySelector('[data-tuning-range] summary')?.textContent.includes('0–65%'));
+  assert.equal(requests.filter(p=>p==='/tune').length,0);
+  await d.locator('[data-tuning-action=tuned]').click();
   await page.waitForFunction(()=>document.querySelector('[data-tuning-panel]')?.dataset.tuningState==='error');
   priorTunes=requests.filter(p=>p==='/tune').length;assert.equal(priorTunes,1);
   await form.locator('summary').click();
@@ -232,7 +234,7 @@ try{
   return {dry:f(at-.15,at-.05),changed:f(at+.12,at+.23)};
  });
  assert.ok(pcmResult.dry&&pcmResult.changed&&pcmResult.changed>pcmResult.dry*1.07,JSON.stringify(pcmResult));
- assert.equal(requests.filter(p=>p==='/tune').length,priorTunes+1);
+ assert.equal(requests.filter(p=>p==='/tune').length,priorTunes,'Mouse release must not render a WAV');
  // Seek across the first and second notes while the graph is still open.
  // Playhead and measured PCM must jump to the other note without reopening.
  await d.locator('[data-tuning-action=undo]').click();

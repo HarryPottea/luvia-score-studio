@@ -8,7 +8,7 @@ import {monitorPreviewWindow} from './vocal-monitor-source.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,professionalDesktop=()=>false,onCommit=()=>{},liveOptions=()=>({}),onHistory=null,canUseHistory=null,layers=()=>({original:true,target:true,measured:true})}){
+export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,professionalDesktop=()=>false,onCommit=()=>{},liveOptions=()=>({}),onHistory=null,canUseHistory=null,deferRender=()=>false,onOutputState=()=>{},layers=()=>({original:true,target:true,measured:true})}){
  const panel=el('section');panel.className='vw-tuning';panel.dataset.tuningPanel='';panel.hidden=true;
  const tools=el('div');tools.className='vw-tuning-tools';
  const btn=(name,id,fn)=>{const b=el('button',name);b.type='button';b.dataset.tuningAction=id;b.onclick=fn;tools.append(b);return b;};
@@ -55,11 +55,16 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  const status=el('p','실제 가창 음표를 선택하고 상하로 움직이세요.');status.dataset.tuningStatus='';status.setAttribute('role','status');
  const liveStatus=el('output');liveStatus.hidden=true;liveStatus.dataset.liveAudioStatus='';liveStatus.setAttribute('role','status');
  const player=el('audio');player.controls=true;player.dataset.tuningAudio='';player.hidden=true;
- const a=btn('A 원본','original',()=>listen(false)),b=btn('B 튜닝','tuned',()=>listen(true)),download=btn('튜닝 WAV 저장','save',()=>{if(validOutput()){const c=output,s=source;void saveTuned(c.bytes,()=>source===s&&output===c&&validOutput());}});
+ const a=btn('A 원본','original',()=>listen(false)),b=btn('B 튜닝','tuned',()=>void listenTuned()),download=btn('튜닝 WAV 저장','save',()=>{
+  if(validOutput()){const c=output,s=source;void saveTuned(c.bytes,()=>source===s&&output===c&&validOutput());return;}
+  if(!canPrepareOutput())return;
+  const stamp=revision,s=source,current=()=>source===s&&revision===stamp;
+  void saveTuned(async()=>{const c=await prepareOutput();if(!c||!current())throw Error('최신 편집이 변경됐거나 WAV 준비에 실패했습니다.');return c.bytes;},current);
+ });
  const help=el('p','상하 드래그: 원본 피치 대비 이동 · Ctrl/⌘/Shift: 다중 선택 · 피치 펜: 선택 음표에 직접 곡선 그리기. 원본 WAV와 악보는 변경하지 않습니다. 가창 조건 변경 시 튜닝이 초기화됩니다.');
  help.className='vw-analysis-legend';panel.append(tools,selectedLabel,fields,dspRangePanel,status,liveStatus,player,help);host.append(panel);
  let source=null,analysis=null,mapping=null,history=null,selection=new Set(),active=null,mode='center',pending=false,revision=0,output=null,url=null,gesture=null,measured=null,target=null,expressionPreview=null,audition=null;
- let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false,pitchRaf=0;
+ let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false,offlineTask=null,deferred=false,pitchRaf=0;
  function schedulePitchPaint(){if(!pitchRaf)pitchRaf=requestAnimationFrame(()=>{pitchRaf=0;repaint();});}
  function endPitchPaint(){if(pitchRaf){cancelAnimationFrame(pitchRaf);pitchRaf=0;}}
  const liveCompatible=edits=>edits.every(({edit})=>edit.formant===0&&edit.gain===0);
@@ -104,7 +109,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  const canEdit=()=>!!source&&!!history&&available()&&!locked()&&!pending;
  const validOutput=()=>!!output&&output.revision===revision&&!!source;
  function revoke(){player.pause();player.removeAttribute('src');player.load();player.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
- function clear(){endPitchPaint();closeLive();liveStatus.hidden=true;delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;offlineRequested=false;revision++;delete panel.dataset.tuningSha;delete panel.dataset.expressionPreviewCents;source=analysis=mapping=history=output=measured=target=expressionPreview=audition=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
+ function clear(){endPitchPaint();closeLive();liveStatus.hidden=true;delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;offlineRequested=false;deferred=false;revision++;delete panel.dataset.tuningSha;delete panel.dataset.expressionPreviewCents;source=analysis=mapping=history=output=measured=target=expressionPreview=audition=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
  function bind(s,obs,map){clear();source=s;analysis=obs;mapping=map;history=createTuningHistory(map.notes.length);if(map.notes.length){selection.add(0);active=0;}panel.hidden=!available();panel.dataset.tuningState='original';status.textContent='실제 WAV 튜닝 · 원본 유지';setMode('center');sync();}
  function setMode(m){if(!toolsByMode.has(m)||gesture||(!professionalDesktop()&&(m==='drift'||m==='modulation')))return;mode=m;for(const [key,b] of toolsByMode)b.setAttribute('aria-pressed',String(m===key));panel.dataset.tuningMode=m;repaint();}
  function sync(){
@@ -120,7 +125,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   correct.disabled=neutral.disabled=!edit||!has;all.disabled=!edit||!values.length;
   undo.disabled=canUseHistory?!canUseHistory('undo'):!canStep('undo');redo.disabled=canUseHistory?!canUseHistory('redo'):!canStep('redo');
   retry.disabled=!edit||!values.length||validOutput()||offlineBusy;
-  a.disabled=!source||(pending&&!audition);b.disabled=!validOutput()&&!audition;download.disabled=!validOutput()||pending||locked();
+  a.disabled=!source||(pending&&!audition);b.disabled=(!validOutput()&&!audition&&!canPrepareOutput())||locked();download.disabled=(!validOutput()&&!canPrepareOutput())||pending||locked();
   panel.dataset.tuningEdits=String(values.length);
  }
  const expressionMode=()=>professionalDesktop()&&(['drift','modulation'].includes(mode)||!!expressionPreview);
@@ -137,6 +142,14 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function finishEdit(checked,previewed){
   target=checked.controls;
   sendLive(previewed||history.value);
+  if(deferRender()&&liveCompatible(history.value)){
+   revision++;offlineRequested=false;output=measured=audition=null;deferred=!!history.value.length;
+   delete panel.dataset.tuningSha;if(!live)revoke();
+   panel.dataset.tuningState=deferred?'dirty':'original';
+   status.textContent=deferred?'편집값 확정 · WAV는 저장 또는 출력 요청 때 생성됩니다.':'피치 편집 없음 · 원본 WAV 유지';
+   sync();onOutputState();repaint();return;
+  }
+  deferred=false;
   if(live||offlineBusy){queueOffline();return;}
   void process();
  }
@@ -148,7 +161,32 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  function queueOffline(){
   revision++;offlineRequested=true;output=measured=audition=null;delete panel.dataset.tuningSha;
   panel.dataset.tuningState='processing';status.textContent='편집값 확정 · 저장용 WAV를 백그라운드에서 준비 중…';
-  sync();repaint();if(!offlineBusy)void drainOffline();
+  sync();repaint();kickOffline();
+ }
+ function canPrepareOutput(){return deferred&&!!source&&!!history?.value.length&&available();}
+ function kickOffline(){
+  if(!offlineTask){
+   const task=drainOffline();offlineTask=task;
+   void task.finally(()=>{if(offlineTask===task)offlineTask=null;});
+  }
+  return offlineTask;
+ }
+ async function prepareOutput(){
+  if(!source||!history)return null;
+  if(!history.value.length)return source;
+  if(validOutput())return output;
+  if(!canPrepareOutput())return null;
+  const s=source,stamp=revision;
+  if(panel.dataset.tuningState!=='processing'){
+   offlineRequested=true;panel.dataset.tuningState='processing';status.textContent='현재 편집값의 WAV를 준비 중…';
+   sync();onOutputState();
+  }
+  await kickOffline();
+  return source===s&&revision===stamp&&validOutput()?output:null;
+ }
+ async function listenTuned(){
+  if(!validOutput()&&!audition){const c=await prepareOutput();if(!c||!validOutput()||c!==output)return;}
+  listen(true);
  }
  async function drainOffline(){
   if(offlineBusy)return;offlineBusy=true;
@@ -172,12 +210,13 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
      output={revision:stamp,bytes,sha:digest};measured=observation;panel.dataset.tuningState='ready';panel.dataset.tuningSha=digest;
      status.textContent='튜닝 완료 · 저장 가능';
     }catch(e){if(current()){panel.dataset.tuningState='error';status.textContent=e.message;}}
-    finally{if(current()){sync();repaint();}}
+    finally{if(current()){sync();onOutputState();repaint();}}
    }
   }finally{offlineBusy=false;sync();}
  }
  async function process(){
   if(!canEdit())return;
+  if(canPrepareOutput()){await prepareOutput();return;}
   if(live||offlineBusy){queueOffline();return;}
   const captured=source,stamp=++revision,edits=history.value;output=measured=audition=null;delete panel.dataset.tuningSha;revoke();pending=true;panel.dataset.tuningState='processing';status.textContent='원본 WAV에서 튜닝 음원을 계산 중…';setLock(true);sync();repaint();
   try{
@@ -293,5 +332,5 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  }
  for(const event of ['timeupdate','seeking','play'])player.addEventListener(event,()=>{if(!player.paused||event==='seeking')onClock(player.currentTime);});
  player.addEventListener('pause',()=>onClock(null));player.addEventListener('ended',()=>onClock(null));
- sync();return {bind,clear,startLive,seekLive:time=>live?.preview.seek?.(time)===true,stopLive:closeLive,livePlaying:()=>!!live,sync,draw,select,selectMany,selectedIndices:()=>[...selection],snapshot:()=>history?{history:history.snapshot(),output:validOutput()?{bytes:output.bytes,observed:measured}:null}:null,restore(x){if(!history)throw Error('피치 분석 필요');history.restore(x.history);target=buildControls(analysis,source.plan,history.value).controls;if(x.output){output={revision:++revision,bytes:x.output.bytes,sha:x.output.observed.sourceSha256};measured=x.output.observed;panel.dataset.tuningSha=output.sha;panel.dataset.tuningState='ready';status.textContent='저장된 피치 편집 복원';listen(true);}sync();repaint();},mode:()=>mode,expressionMode,setMode,canEdit,canStep,canStartLive,previewShift:(delta)=>{if(!live||!canEdit())return null;const edits=shifted(delta);return sendLive(edits)?edits:null;},cancelShift:()=>{if(live&&history)sendLive(history.value);},shift:(delta,previewed=null)=>{if(canEdit())commit(previewed||shifted(delta),previewed);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,centers:()=>new Map((history?.value||[]).map(v=>[v.index,v.edit.center])),viewRevision:()=>revision,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{closeLive();player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;expressionPreview=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending||offlineBusy,base:()=>!source||pending||offlineBusy?null:history?.value.length?(validOutput()?output:null):source};
+ sync();return {bind,clear,startLive,seekLive:time=>live?.preview.seek?.(time)===true,stopLive:closeLive,livePlaying:()=>!!live,sync,draw,select,selectMany,selectedIndices:()=>[...selection],snapshot:()=>history?{history:history.snapshot(),output:validOutput()?{bytes:output.bytes,observed:measured}:null}:null,restore(x){if(!history)throw Error('피치 분석 필요');history.restore(x.history);target=buildControls(analysis,source.plan,history.value).controls;if(!x.output&&history.value.length&&deferRender()&&liveCompatible(history.value)){deferred=true;panel.dataset.tuningState='dirty';status.textContent='편집 이력 복원 · WAV는 저장 또는 출력 요청 때 생성됩니다.';}if(x.output){output={revision:++revision,bytes:x.output.bytes,sha:x.output.observed.sourceSha256};measured=x.output.observed;panel.dataset.tuningSha=output.sha;panel.dataset.tuningState='ready';status.textContent='저장된 피치 편집 복원';listen(true);}sync();repaint();},mode:()=>mode,expressionMode,setMode,canPrepareOutput,prepareOutput,canEdit,canStep,canStartLive,previewShift:(delta)=>{if(!live||!canEdit())return null;const edits=shifted(delta);return sendLive(edits)?edits:null;},cancelShift:()=>{if(live&&history)sendLive(history.value);},shift:(delta,previewed=null)=>{if(canEdit())commit(previewed||shifted(delta),previewed);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,centers:()=>new Map((history?.value||[]).map(v=>[v.index,v.edit.center])),viewRevision:()=>revision,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{closeLive();player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;expressionPreview=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending||offlineBusy,base:()=>!source||pending||offlineBusy?null:history?.value.length?(validOutput()?output:null):source};
 }

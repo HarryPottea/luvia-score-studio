@@ -10,7 +10,7 @@ import {noteAuditionWindow,studioNoteHit} from './vocal-desktop-transport.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-export function mountAudioAnalysis({host,getResult,request,locked,available,selectNote,tuningAvailable=()=>false,timingAvailable=()=>false,liveAvailable=()=>false,livePreviewFactory=()=>null,liveEngineOrigin=null,setLock=()=>{},saveTuned=()=>{},pauseOther=()=>{},getPlan=()=>null,canEditPlan=()=>false,editPlan=()=>{},historyPlan=()=>false,onPlanMessage=()=>{},planContext=()=>[],canPitchPlan=()=>false,editPlanPitch=()=>{},editPlanLyric=()=>{},createPlanNote=()=>{},onRetire=()=>{}}){
+export function mountAudioAnalysis({host,getResult,request,locked,available,selectNote,tuningAvailable=()=>false,timingAvailable=()=>false,liveAvailable=()=>false,livePreviewFactory=()=>null,liveEngineOrigin=null,setLock=()=>{},saveTuned=()=>{},onOutputState=()=>{},pauseOther=()=>{},getPlan=()=>null,canEditPlan=()=>false,editPlan=()=>{},historyPlan=()=>false,onPlanMessage=()=>{},planContext=()=>[],canPitchPlan=()=>false,editPlanPitch=()=>{},editPlanLyric=()=>{},createPlanNote=()=>{},onRetire=()=>{}}){
  const box=make('section');box.className='vw-analysis';box.dataset.analysisPanel='';
  const head=make('div');head.className='vw-analysis-head';
  const title=make('h3','VOCAL STUDIO / 실제 가창 편집'),run=make('button','음원 분석');run.type='button';run.dataset.analysisRun='';
@@ -122,12 +122,26 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  function setCursor(t){if(t!==null&&Number.isFinite(t)){cursor=clamp(t,0,viewMap()?.duration||0);seek.value=String(cursor);stamp.value=String(Math.floor(cursor/60)).padStart(2,'0')+':'+(cursor%60).toFixed(2).padStart(5,'0');box.dataset.studioPosition=String(cursor);if(follow.checked&&mapping&&(timing?.playing()||tuning?.livePlaying())){const v=range(),start=Number(pan.value);if(cursor<start||cursor>start+v.span*.95){pan.value=String(clamp(cursor-v.span*.15,0,Number(pan.max)));shareView();}}}drawHeads();}
  function drawHeads(){const b=box.getBoundingClientRect(),v=viewMap()?range():null;const canvases=[canvas,box.querySelector('[data-timing-canvas]')];for(const [i,c] of canvases.entries()){const l=lines[i],ratio=v?visibleTime(cursor,Number(pan.value),v.span):null;if(!c||!c.clientWidth||ratio===null||canvas.hidden){l.hidden=true;continue;}const r=c.getBoundingClientRect(),w=Math.max(280,c.clientWidth),left=48;l.hidden=false;l.style.left=(r.left-b.left+(left+ratio*(w-left-8))*r.width/w)+'px';l.style.top=(r.top-b.top)+'px';l.style.height=r.height+'px';}paintOverview();}
  function auditionSelected(){
-  if(!mapping||locked()||!timing?.latest())return;
+  if(!mapping||locked())return;
+  if(!timing?.latest()){
+   if(canPrepareLatest()){const index=selected,original=source;void prepareLatest().then(out=>{if(out&&timing?.latest()&&source===original&&selected===index)auditionSelected();});}
+   return;
+  }
   tuning?.stopLive();const r=noteAuditionWindow(mapping.notes[selected],timing.segments(),timing.rate(),mapping.duration);
   if(!r){status.textContent='현재 음표의 연속된 편집 음원 구간을 확인할 수 없습니다.';return;}
   setCursor(r.start);variant=true;void timing.playLatest(true,r.start,{loop:false,range:r});
  }
- function startPlayback(edited){if(!mapping||locked()||edited&&!timing?.latest())return;tuning?.stopLive();variant=edited;void timing.playLatest(edited,cursor,{loop:loopEnabled});}
+ function startPlayback(edited){
+  if(!mapping||locked())return;
+  if(edited&&!timing?.latest()){
+   if(canPrepareLatest()){
+    const playingAt=cursor,preparedLoop=loopEnabled,original=source;
+    void prepareLatest().then(out=>{if(out&&timing?.latest()&&source===original&&cursor===playingAt&&loopEnabled===preparedLoop)startPlayback(true);});
+   }
+   return;
+  }
+  tuning?.stopLive();variant=edited;void timing.playLatest(edited,cursor,{loop:loopEnabled});
+ }
  function play(edited){if(!mapping||locked())return;if(edited&&playEditedLive()){toggleLive();return;}if(timing?.playing()&&variant===edited){timing.pause();return;}startPlayback(edited);}
  function seekTo(sec){if(tuning?.seekLive(sec)){setCursor(sec);return;}const resume=timing?.playing();tuning?.pause();timing?.pause();setCursor(sec);if(resume)startPlayback(variant);}
  seek.onpointerdown=()=>{seekDrag=!!tuning?.livePlaying();};
@@ -344,8 +358,8 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   if(moved){tuning?.sync();timing?.sync();paint();}
   return moved;
  }
- tuning=mountTuningControls({host:inspector,canvas,request,available:tuningAvailable,locked,setLock,saveTuned,repaint:paint,onClock:setCursor,displayTimeline:destinationTimeline,professionalDesktop:desktopMode,liveOptions:()=>({enabled:canLive(),onClock:liveClock,makePreview:livePreviewFactory(),renderer:{engineOrigin:liveEngineOrigin}}),onCommit:()=>{if(desktopMode())editOrder.record('pitch');},onHistory:dir=>editHistory(dir,'pitch'),canUseHistory:dir=>canHistory(dir,'pitch'),layers:()=>({...layers,measured:layers.measured&&!finalAnalysis}),geometry:()=>{if(!mapping||canvas.hidden||(desktopMode()&&target==='input'))return null;const width=Math.max(280,canvas.clientWidth);return {width,height:canvasHeight(),left:48,right:width-8,top:22,bottom:pitchBottom(),minMidi,maxMidi,start:Number(pan.value),span:range().span};},onSelect:i=>{activeDomain='pitch';if(desktopMode())planSelection=new Set(tuning.selectedIndices());selected=i;note.value=String(i);selectNote?.(i);timing?.selectSource(mapping.notes[i].scoreStart);details();}});
- timing=mountTimingPanel({host:plot,getBase:()=>tuning?.base(),request,available:timingAvailable,locked,setLock,saveTuned,pauseOther:()=>{tuning?.pause();pauseOther();},onClock:setCursor,onCommit:()=>{tuning?.stopLive();if(desktopMode())editOrder.record('timing');},onHistory:dir=>editHistory(dir,'timing'),canUseHistory:dir=>canHistory(dir,'timing'),onOutput:a=>{finalAnalysis=a;paint();},onView:(z,p)=>{chooseSpan(z);updatePan();pan.value=String(clamp(p,0,Number(pan.max)));paint();},onSelect:s=>{activeDomain='timing';const n=mapping?.notes.find(n=>s>=n.scoreStart&&s<n.scoreEnd);if(n){selected=n.index;note.value=String(selected);planSelection=new Set([selected]);tuning?.select(selected,false,false);selectNote?.(selected);details();paint();}}});
+ tuning=mountTuningControls({host:inspector,canvas,request,available:tuningAvailable,locked,setLock,saveTuned,repaint:paint,onClock:setCursor,displayTimeline:destinationTimeline,professionalDesktop:desktopMode,liveOptions:()=>({enabled:canLive(),onClock:liveClock,makePreview:livePreviewFactory(),renderer:{engineOrigin:liveEngineOrigin}}),onCommit:()=>{if(desktopMode())editOrder.record('pitch');},deferRender:()=>desktopMode()&&!!livePreviewFactory()&&!timing?.hasEdits(),onOutputState,onHistory:dir=>editHistory(dir,'pitch'),canUseHistory:dir=>canHistory(dir,'pitch'),layers:()=>({...layers,measured:layers.measured&&!finalAnalysis}),geometry:()=>{if(!mapping||canvas.hidden||(desktopMode()&&target==='input'))return null;const width=Math.max(280,canvas.clientWidth);return {width,height:canvasHeight(),left:48,right:width-8,top:22,bottom:pitchBottom(),minMidi,maxMidi,start:Number(pan.value),span:range().span};},onSelect:i=>{activeDomain='pitch';if(desktopMode())planSelection=new Set(tuning.selectedIndices());selected=i;note.value=String(i);selectNote?.(i);timing?.selectSource(mapping.notes[i].scoreStart);details();}});
+ timing=mountTimingPanel({host:plot,getBase:()=>tuning?.base(),canPrepareBase:()=>!!tuning?.canPrepareOutput(),prepareBase:()=>tuning?.prepareOutput(),request,available:timingAvailable,locked,setLock,saveTuned,pauseOther:()=>{tuning?.pause();pauseOther();},onClock:setCursor,onCommit:()=>{tuning?.stopLive();if(desktopMode())editOrder.record('timing');},onHistory:dir=>editHistory(dir,'timing'),canUseHistory:dir=>canHistory(dir,'timing'),onOutput:a=>{finalAnalysis=a;paint();},onView:(z,p)=>{chooseSpan(z);updatePan();pan.value=String(clamp(p,0,Number(pan.max)));paint();},onSelect:s=>{activeDomain='timing';const n=mapping?.notes.find(n=>s>=n.scoreStart&&s<n.scoreEnd);if(n){selected=n.index;note.value=String(selected);planSelection=new Set([selected]);tuning?.select(selected,false,false);selectNote?.(selected);details();paint();}}});
  function destinationEditing(){return desktopMode()&&!!finalAnalysis&&!!timing?.valid();}
  let cachedTimelineOutput,cachedTimeline;
  function destinationTimeline(){
@@ -398,5 +412,13 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
  function retirementSnapshot(){const edited=!!tuning?.hasEdits()||!!timing?.hasEdits();return {edited,snapshot:edited?audioSnapshot(false):null,latest:source?timing?.latest()||(!edited?source:null):null};}
  function snapshotView(){if(!desktopMode()||!viewMap())return null;return {span:range().span,start:Number(pan.value),minMidi,maxMidi,cursor,selected,target,selection:[...selectedIndices()].sort((a,b)=>a-b),follow:follow.checked,waveCollapsed};}
  function restoreView(v){if(!desktopMode()||!viewMap())return;const m=viewMap();if(v){const span=clamp(v.span,Math.min(.05,m.duration),m.duration);chooseSpan(span);minMidi=v.minMidi;maxMidi=v.maxMidi;updatePan();pan.value=String(clamp(v.start,0,Number(pan.max)));selected=clamp(v.selected,0,Math.max(0,m.notes.length-1));const ids=(v.selection??[selected]).filter(i=>Number.isSafeInteger(i)&&m.notes[i]);planSelection=new Set(ids);if(mapping)tuning?.selectMany(ids,selected,false);note.value=ids.length?String(selected):'';follow.checked=v.follow??false;setWaveCollapsed(v.waveCollapsed??false);setCursor(v.cursor);shareView();}else{chooseSpan('0');pan.value='0';minMidi=baseMinMidi;maxMidi=baseMaxMidi;selected=0;planSelection=new Set([0]);setWaveCollapsed(false);setCursor(0);shareView();}}
- reset();sync();return {sync,setTarget,snapshotView,restoreView,pauseTuning:()=>tuning?.pause(),hasAudioEdits:()=>!!tuning?.hasEdits()||!!timing?.hasEdits(),clear:reset,latest:()=>source?timing?.latest()||(!tuning?.hasEdits()&&!timing?.hasEdits()?source:null):getResult(),snapshot:audioSnapshot,retirementSnapshot,restore(captured,x){reset();if(!x?.analysis)return;source=captured;show(x.analysis,captured.plan);tuning.restore(x.pitch);timing.restore(x.timing);if(desktopMode()&&x.orderedHistory)editOrder.restore(x.orderedHistory,{pitch:x.pitch.history,timing:x.timing.history});if(desktopMode()){loopEnabled=x.timing.loop.loop;loopButton.setAttribute('aria-pressed',String(loopEnabled));}box.dataset.analysisState='ready';status.textContent='저장된 실제 음원 및 편집 이력 복원';sync();paint();},close:()=>{smart=null;scrub=null;planGesture=null;marquee=null;overviewDrag=null;tuning?.pause();timing?.pause();},pauseTiming:()=>timing?.pause()};
+ function latest(){return source?timing?.latest()||(!tuning?.hasEdits()&&!timing?.hasEdits()?source:null):getResult();}
+ function canPrepareLatest(){return !!source&&!timing?.hasEdits()&&!!tuning?.canPrepareOutput();}
+ async function prepareLatest(){
+  const current=latest();if(current)return current;
+  if(!canPrepareLatest())return null;
+  const captured=source,rev=tuning.viewRevision(),out=await tuning.prepareOutput();
+  if(!out||captured!==source||rev!==tuning.viewRevision())return null;timing.sync();return latest();
+ }
+ reset();sync();return {sync,setTarget,snapshotView,restoreView,pauseTuning:()=>tuning?.pause(),hasAudioEdits:()=>!!tuning?.hasEdits()||!!timing?.hasEdits(),clear:reset,latest,canPrepareLatest,prepareLatest,outputRevision:()=>tuning?.viewRevision(),snapshot:audioSnapshot,retirementSnapshot,restore(captured,x){reset();if(!x?.analysis)return;source=captured;show(x.analysis,captured.plan);tuning.restore(x.pitch);timing.restore(x.timing);if(desktopMode()&&x.orderedHistory)editOrder.restore(x.orderedHistory,{pitch:x.pitch.history,timing:x.timing.history});if(desktopMode()){loopEnabled=x.timing.loop.loop;loopButton.setAttribute('aria-pressed',String(loopEnabled));}box.dataset.analysisState='ready';status.textContent='저장된 실제 음원 및 편집 이력 복원';sync();paint();},close:()=>{smart=null;scrub=null;planGesture=null;marquee=null;overviewDrag=null;tuning?.pause();timing?.pause();},pauseTiming:()=>timing?.pause()};
 }
