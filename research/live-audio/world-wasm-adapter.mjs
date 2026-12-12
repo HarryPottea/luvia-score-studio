@@ -4,7 +4,7 @@ import {createLivePitchControls,MAX_LIVE_PITCH_FRAMES} from '../../src/vocal-liv
 import {parsePreparedWorld} from './world-wasm-core.mjs';
 import {prepareMonitorPcm} from '../../src/vocal-monitor-source.js';
 export function makeWorldFixture(module,prepared,workletUrl=null){
- return ({source,analysis,context,startAt=0,controlOffset=0,monitorBytes=source.bytes,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
+ return ({source,analysis,context,startAt=0,controlOffset=0,monitorBytes=source.bytes,playback=null,mix=null,onClock=()=>{},onDone=()=>{},onError=()=>{}})=>{
   const wav=readPcmWav(monitorBytes),original=readPcmWav(source.bytes),actual=parsePreparedWorld(prepared);
   const count=Math.ceil(wav.frames/(wav.rate/100));
   if(original.frames!==analysis.samples||original.rate!==analysis.rate||wav.rate!==original.rate||context.sampleRate!==48000||
@@ -17,7 +17,13 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
   const model=createLivePitchControls({analysis,plan:source.plan,sourceSha256:analysis.sourceSha256});
   let node,closed=false,started=false,ready=false,revision=0,pending=null;
   const aligned=t=>Math.min(Math.floor((actual.samples-1)/128)*128,Math.floor(Math.max(0,t)*48000/128)*128);
-  let target=aligned(startAt),positionTag=0,active=false;
+  // The renderer processes 128-sample quanta. Range transport is explicitly
+  // quantized to that lattice (at most one quantum at each boundary).
+  const lower=playback?aligned(playback.start):0;
+  const upper=playback?Math.min(actual.samples,Math.ceil(playback.end*48000/128)*128):actual.samples;
+  if(playback&&(!Number.isFinite(playback.start)||!Number.isFinite(playback.end)||playback.start<0||playback.end>actual.samples/48000+1e-6||upper-lower<128))throw Error('Invalid prepared playback range');
+  const bounded=t=>Math.max(lower,Math.min(aligned(t),Math.floor((upper-1)/128)*128));
+  let target=bounded(startAt),positionTag=0,active=false;
   let resolveFirst=null,readyTimer=null;
   function settle(value){clearTimeout(readyTimer);readyTimer=null;const done=resolveFirst;resolveFirst=null;done?.(value);}
   function send(){
@@ -43,7 +49,8 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
    },
    seek(t){
     if(closed||!Number.isFinite(t))return false;
-    target=aligned(t);positionTag++;
+    if(playback&&(t<playback.start||t>=playback.end))return false;
+    target=bounded(t);positionTag++;
     if(ready)node.port.postMessage({type:'seek',frame:target,tag:positionTag});
     return true;
    },
@@ -53,23 +60,23 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
      const url=workletUrl||new URL('./world-wasm-worklet.mjs',import.meta.url).href;
      await Promise.all([context.audioWorklet.addModule(url),context.resume()]);
      if(closed)return false;
-     node=new AudioWorkletNode(context,'jwoo-world-research',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{module}});
+     node=new AudioWorkletNode(context,'jwoo-world-research',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[mix?2:1],processorOptions:{module}});
      node.onprocessorerror=()=>fail('WORLD fixture audio processor failed');
      const first=new Promise(r=>{resolveFirst=r;});
      readyTimer=setTimeout(()=>fail('실시간 피치 재생 준비 시간을 초과했습니다.'),8000);
      node.port.onmessage=({data:m})=>{
-      if(m?.type==='ready'&&!ready){ready=true;send();node.port.postMessage({type:'start',frame:target,tag:positionTag});}
+      if(m?.type==='ready'&&!ready){ready=true;send();node.port.postMessage({type:'start',frame:target,tag:positionTag,lower,upper,loop:!!playback?.loop});}
       if(m?.tag===positionTag&&m.type==='first'){active=true;onClock(m.samples/48000);settle(true);}
-      if(m?.tag===positionTag&&m.type==='clock'&&active&&Number.isInteger(m.samples))onClock(m.samples/48000);
+      if(m?.tag===positionTag&&['clock','loop'].includes(m.type)&&active&&Number.isInteger(m.samples))onClock(m.samples/48000);
       // Done is terminal even if a user seek was queued after the final
       // quantum. The UI already holds the requested cursor for the next Play.
-      if(m?.type==='done'){if(m.samples===actual.samples)onDone();else fail('WORLD fixture ended early');}
+      if(m?.type==='done'){if(m.samples===upper)onDone();else fail('WORLD fixture ended early');}
       if(m?.type==='fail'||m?.type==='reject')fail('WORLD fixture render or edit rejected at '+(m.samples??m.revision));
      };
      node.connect(context.destination);
      // Transfer ownership after comparing the packed source to local PCM.
      // processorOptions clones its contents; a 30-second pack is about 55 MB.
-     node.port.postMessage({type:'prepare',prepared},[prepared]);return await first;
+     node.port.postMessage({type:'prepare',prepared,mix},mix?[prepared,mix.left.buffer,mix.right.buffer]:[prepared]);return await first;
     }catch(e){fail(e);return false;}
    },close
   };

@@ -8,7 +8,7 @@ import {monitorPreviewWindow} from './vocal-monitor-source.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,professionalDesktop=()=>false,onCommit=()=>{},liveOptions=()=>({}),onHistory=null,canUseHistory=null,deferRender=()=>false,onOutputState=()=>{},layers=()=>({original:true,target:true,measured:true})}){
+export function mountTuningControls({host,canvas,geometry,request,available,locked,setLock,saveTuned,repaint,onSelect,onClock=()=>{},displayTimeline=()=>null,professionalDesktop=()=>false,onCommit=()=>{},liveOptions=()=>({}),onHistory=null,canUseHistory=null,deferRender=()=>false,onOutputState=()=>{},onPreparedListen=()=>false,layers=()=>({original:true,target:true,measured:true})}){
  const panel=el('section');panel.className='vw-tuning';panel.dataset.tuningPanel='';panel.hidden=true;
  const tools=el('div');tools.className='vw-tuning-tools';
  const btn=(name,id,fn)=>{const b=el('button',name);b.type='button';b.dataset.tuningAction=id;b.onclick=fn;tools.append(b);return b;};
@@ -87,7 +87,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   if(liveOptions().makePreview){try{if(monitorPreviewWindow(readPcmWav(source.bytes)).partial&&!allowWindow)return false;}catch{return false;}}
   return true;
  }
- function startLive(startAt=0,allowWindow=false){
+ function startLive(startAt=0,allowWindow=false,transport={}){
   const options=liveOptions();
   if(!canStartLive(allowWindow)||!professionalDesktop()||!options.enabled||displayTimeline()||liveClosing)return false;
   if(live){closeLive();return false;}
@@ -96,13 +96,13 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
    context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
    const clock=options.onClock||onClock;
    const makePreview=options.makePreview??(options.renderer?.engineOrigin?createThreadedPcmPreview:createPcmPreview);
-   preview=makePreview({request,source,analysis,context,startAt,...options.renderer,
+   preview=makePreview({request,source,analysis,context,startAt,...options.renderer,...transport,
     onClock:t=>{if(live?.preview===preview)clock(t);},
     onDone:()=>{if(live?.preview===preview){closeLive();sync();}},
     onError:e=>{if(live?.preview===preview){closeLive();panel.dataset.livePreviewFailure=e.code||'error';if(Number.isInteger(e.frame))panel.dataset.livePreviewFailureFrame=String(e.frame);liveStatus.textContent=e.message;liveStatus.hidden=false;sync();}}});
    live={preview,context,clock,edits:null};sendLive(history.value);
    delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;panel.dataset.livePreview='starting';liveStatus.textContent='실시간 재생 준비 중…';liveStatus.hidden=false;
-   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=preview.range?'실시간 구간: '+preview.range.start.toFixed(2)+'–'+preview.range.end.toFixed(2)+'초 · 범위 밖은 이동 후 다시 시작':options.makePreview?'실시간 보정 재생 중 · 모노 · 반복은 저장된 음원으로 재생':'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
+   void preview.start().then(started=>{if(live?.preview===preview&&started){panel.dataset.livePreview='playing';liveStatus.textContent=preview.range?'실시간 구간: '+preview.range.start.toFixed(2)+'–'+preview.range.end.toFixed(2)+'초 · 범위 밖은 이동 후 다시 시작':options.makePreview?'실시간 보정 재생 중 · '+(transport.mix?'스테레오 반주':transport.playback?.loop?'구간 반복':'모노'):'실험 재생 · 48 kHz 모노 · 반복 및 탐색 미지원';}});
    sync();return true;
   }catch(e){if(live?.preview===preview&&live)closeLive();else if(context)void context.close();liveStatus.textContent=e.message;liveStatus.hidden=false;return false;}
  }
@@ -124,7 +124,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   for(const [tool,button] of toolsByMode){button.disabled=!edit;if(tool==='drift'||tool==='modulation')button.hidden=!professionalDesktop();}
   correct.disabled=neutral.disabled=!edit||!has;all.disabled=!edit||!values.length;
   undo.disabled=canUseHistory?!canUseHistory('undo'):!canStep('undo');redo.disabled=canUseHistory?!canUseHistory('redo'):!canStep('redo');
-  retry.disabled=!edit||!values.length||validOutput()||offlineBusy;
+  retry.disabled=!edit||!values.length||validOutput()||offlineBusy||deferred;
   a.disabled=!source||(pending&&!audition);b.disabled=(!validOutput()&&!audition&&!canPrepareOutput())||locked();download.disabled=(!validOutput()&&!canPrepareOutput())||pending||locked();
   panel.dataset.tuningEdits=String(values.length);
  }
@@ -185,7 +185,8 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   return source===s&&revision===stamp&&validOutput()?output:null;
  }
  async function listenTuned(){
-  if(!validOutput()&&!audition){const c=await prepareOutput();if(!c||!validOutput()||c!==output)return;}
+  if(deferRender()&&liveCompatible(history?.value||[])){if(!onPreparedListen())status.textContent='실시간 편집 재생을 시작할 수 없습니다.';return;}
+  if(!validOutput()&&!audition){return;}
   listen(true);
  }
  async function drainOffline(){

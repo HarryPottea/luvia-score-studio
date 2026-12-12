@@ -108,7 +108,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     if(e.target.matches('[data-bpm],[data-tempo-scale],[data-from],[data-to]'))ensemble?.rangeChanged();
     if(e.target.matches('[data-backing-offset],[data-vocal-gain],[data-backing-gain],[data-backing-confirm]'))ensemble?.backingChanged();
     if(e.target.matches(renderFields)){invalidate();if(e.target.matches('[data-bpm],[data-tempo-scale]')){q('[data-backing-confirm]').checked=false;}buttons();}
-    if(e.target.matches('[data-backing-offset],[data-vocal-gain],[data-backing-gain],[data-backing-confirm]')){showVocal();buttons();}
+    if(e.target.matches('[data-backing-offset],[data-vocal-gain],[data-backing-gain],[data-backing-confirm]')){analysisPanel?.pauseTuning();showVocal();buttons();}
   }
   dialog.addEventListener('input',settingsChanged);dialog.addEventListener('change',settingsChanged);
   document.addEventListener('jwoo:score-updated',()=>{
@@ -118,7 +118,7 @@ export function mountVocalStudio({state,scoreParts,openScore}){
     seenDoc=state.doc;seenFilename=state.filename;refreshLanes();q('[data-backing-confirm]').checked=false;invalidate('악보가 변경되었습니다. 새 가창을 생성해 주세요.');buttons();
   });
   q('[data-backing]').onchange=async()=>{
-    const ticket=++backingLoad,file=q('[data-backing]').files?.[0];backing=null;ensemble?.backingChanged();q('[data-backing-confirm]').checked=false;showVocal();buttons();
+    const ticket=++backingLoad,file=q('[data-backing]').files?.[0];backing=null;analysisPanel?.pauseTuning();ensemble?.backingChanged();q('[data-backing-confirm]').checked=false;showVocal();buttons();
     if(!file){q('[data-backing-info]').textContent='반주 없음';return;}
     try{if(file.size>160*1024*1024)throw Error('반주 WAV 최대 160 MiB');
       const bytes=new Uint8Array(await file.arrayBuffer());const info=readPcmWav(bytes);if(ticket!==backingLoad)return;
@@ -158,10 +158,11 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   };
   q('[data-download]').onclick=()=>{const ticket=outputTicket();if(!ticket){message('최신 편집 결과를 먼저 처리하세요.');buttons();return;}void saveSingle('wav','vocal-guide',async()=>(await ticket.provide()).bytes,ticket.current);};
   q('[data-midi]').onclick=()=>{if(!validResult())return;const captured=result;void saveSingle('midi','tempo-map',()=>tempoMidi(captured.plan),()=>result===captured&&validResult());};
-  q('[data-vocal-preview]').onclick=async()=>{const ticket=outputTicket();if(!ticket)return;try{const latest=await ticket.provide();if(ticket.current()){showVocal(latest.bytes);message('최신 보컬 단독 미리 듣기');}}catch(e){message(e.message);}};
+  q('[data-vocal-preview]').onclick=async()=>{if(analysisPanel?.canPreparedListen()){analysisPanel.previewPrepared({at:0,loop:false});return;}const ticket=outputTicket();if(!ticket)return;try{const latest=await ticket.provide();if(ticket.current()){showVocal(latest.bytes);message('최신 보컬 단독 미리 듣기');}}catch(e){message(e.message);}};
   q('[data-mix-preview]').onclick=async()=>{
     if(projectBusy||exporting||!canUseLatest()||!backing||!q('[data-backing-confirm]').checked)return;
     const ticket=outputTicket(),captured=ticket.captured,b=backing,options={backingOffset:Number(q('[data-backing-offset]').value),vocalGain:Number(q('[data-vocal-gain]').value)/100,backingGain:Number(q('[data-backing-gain]').value)/100};
+    if(analysisPanel?.canPreparedListen()){if(analysisPanel.previewPrepared({at:0,loop:false,mix:{bytes:b.bytes,...options}}))message('보컬 + 반주 실시간 재생 · 원본 시간축 유지 · 보수적 피크 보호');return;}
     exporting=true;buttons();message('반주와 보컬을 같은 시간축으로 합치는 중…');
     try{
       const latest=await ticket.provide(),mix=await workerJob('mix',[latest.bytes,b.bytes,captured.plan,options]);

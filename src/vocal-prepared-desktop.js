@@ -5,6 +5,7 @@ import {makeWorldFixture} from '../research/live-audio/world-wasm-adapter.mjs';
 import {monitorPreviewWindow} from './vocal-monitor-source.js';
 import {encodePcm16,readPcmWav} from './vocal-workflow.js';
 import {sha256} from './vocal-project.js';
+import {prepareLiveBacking} from './vocal-live-backing.js';
 const directory='/assets/jwoo-prepared-preview/';
 let modulePromise=null;
 function loadModule(){
@@ -18,7 +19,7 @@ export function createPreparedDesktopPreview(options){
  if(location.origin!=='http://127.0.0.1:19474'||globalThis.jwooDesktop?.active!==true)
   throw Error('실험 재생은 로컬 데스크톱에서만 사용할 수 있습니다.');
  let delegate=null,pending=null,closed=false,started=false,startAt=options.startAt??0,range=null;
- const wav=readPcmWav(source.bytes),initial=monitorPreviewWindow(wav,startAt);
+ const wav=readPcmWav(source.bytes),initial=monitorPreviewWindow(wav,startAt,options.playback);
  if(initial.partial){range={start:initial.first/wav.rate,end:initial.last/wav.rate};}
  const aborter=new AbortController();
  return {
@@ -50,7 +51,10 @@ export function createPreparedDesktopPreview(options){
     if(closed)return false;
     if(!res.ok||res.headers.get('X-JWOO-Source-SHA')!==monitorSha)throw Error('실시간 재생 분석을 준비하지 못했습니다.');
     const packed=await res.arrayBuffer();if(closed)return false;
-    delegate=makeWorldFixture(module,packed,directory+'worklet.js')({...options,monitorBytes,controlOffset:initial.first/(wav.rate/100),startAt:startAt-(range?.start??0),onClock:t=>options.onClock?.(t+(range?.start??0))});
+    const offset=range?.start??0;
+    const playback=options.playback?{...options.playback,start:options.playback.start-offset,end:options.playback.end-offset}:null;
+    const mix=options.mix?prepareLiveBacking(options.mix.bytes,source.plan,options.mix,offset,Math.ceil((initial.last-initial.first)*48000/wav.rate)):null;
+    delegate=makeWorldFixture(module,packed,directory+'worklet.js')({...options,mix,playback,monitorBytes,controlOffset:initial.first/(wav.rate/100),startAt:startAt-offset,onClock:t=>options.onClock?.(t+offset)});
     if(pending&&!delegate.update(pending))throw Error('실시간 미리듣기 보정값이 잘못되었습니다.');
     pending=null;return await delegate.start();
    }catch(e){if(!closed)onError(e);return false;}

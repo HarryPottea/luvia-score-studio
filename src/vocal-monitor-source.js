@@ -16,10 +16,18 @@ export function monitorFrameCount(wav){
 }
 // For a long song only the explicitly invoked local monitor prepares a
 // short window. Keep the start on the global 10ms analysis grid.
-export function monitorPreviewWindow(wav,cursor=0){
+export function monitorPreviewWindow(wav,cursor=0,playback=null){
  checkMonitorSource(wav);
  if(!Number.isFinite(cursor))throw Error('Invalid live preview cursor');
  if(wav.frames<=30*wav.rate)return {first:0,last:wav.frames,partial:false};
+ if(playback){
+  const {start,end}=playback,hop=wav.rate/100;
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>wav.seconds+1e-6||end-start<.05||end-start>30)throw Error('실시간 반복 구간 오류');
+  const first=Math.min(Math.floor(start*wav.rate/hop)*hop,Math.max(0,Math.floor((wav.frames-wav.rate/2)/hop)*hop));
+  const last=Math.min(wav.frames,Math.max(first+wav.rate/2,Math.ceil(end*wav.rate)));
+  if(last-first>30*wav.rate)throw Error('실시간 구간과 분석 경계가 30초를 초과합니다.');
+  return {first,last,partial:true};
+ }
  const hop=wav.rate/100,length=12*wav.rate,requested=Math.max(0,Math.min(wav.frames-1,Math.floor(cursor*wav.rate)));
  const first=Math.min(Math.ceil((wav.frames-length)/hop)*hop,Math.floor(Math.max(0,requested-wav.rate/2)/hop)*hop);
  return {first,last:Math.min(wav.frames,first+length),partial:true};

@@ -7,11 +7,13 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   this.lastOut=0;this.fadeFrom=0;this.fadeLeft=0;
   this.initialBlock=new Float32Array(128);this.initialCount=0;this.initialFrame=0;
   this.startPending=false;this.startStable=0;this.previousFrame=null;this.outputFrame=null;this.startGaps=0;
+  this.lower=0;this.upper=0;this.loop=false;this.mix=null;
   this.port.onmessage=({data:m})=>{
    if(this.closed)return;
    if(m?.type==='prepare'&&!this.engine&&m.prepared instanceof ArrayBuffer){
     try{
-     this.engine=createWorldWasmRenderer(module,m.prepared);
+     this.engine=createWorldWasmRenderer(module,m.prepared);this.upper=this.engine.samples;
+     if(m.mix){const {left,right,vocalGain,backingGain}=m.mix;if(!(left instanceof Float32Array)||!(right instanceof Float32Array)||left.length!==this.engine.samples||right.length!==left.length||![vocalGain,backingGain].every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw Error('Invalid backing PCM');this.mix=m.mix;}
      // Warm the actual synthesis kernel, not just Wasm instantiation. Reset
      // the source cursor and WORLD history before accepting any user edits.
      for(let i=0;i<16;i++)if(this.engine.render(this.initialBlock)!==128)throw Error('WORLD warmup failed');
@@ -22,7 +24,12 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
     return;
    }
    if((m?.type==='start'||m?.type==='seek')&&this.engine){
-    if(!this.engine.seek(m.frame??0)){this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();return;}
+    if(m.type==='start'){
+     const lower=m.lower??0,upper=m.upper??this.engine.samples;
+     if(!Number.isInteger(lower)||lower<0||lower%128||!Number.isInteger(upper)||upper<=lower||upper>this.engine.samples||(upper!==this.engine.samples&&upper%128)){this.port.postMessage({type:'fail',samples:0});this.close();return;}
+     this.lower=lower;this.upper=upper;this.loop=m.loop===true;
+    }
+    if(m.frame<this.lower||m.frame>=this.upper||!this.engine.seek(m.frame??0)){this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();return;}
     if(this.play||m.frame>0){this.fadeFrom=this.lastOut;this.fadeLeft=192;}
     this.positionTag=m.tag??0;this.reported=this.engine.position();this.first=true;
     this.initialCount=0;
@@ -66,6 +73,11 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
    this.port.postMessage({type:'startup-stable',frame:currentFrame,stableQuanta:this.startStable,prestartGaps:this.startGaps,tag:this.positionTag});
   }
   if(!this.play)return true;
+  if(this.engine.position()===this.upper&&this.loop&&this.initialCount===0){
+   if(!this.engine.seek(this.lower)){this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();return false;}
+   this.fadeFrom=this.lastOut;this.fadeLeft=192;this.reported=this.lower;
+   this.port.postMessage({type:'loop',samples:this.lower,tag:this.positionTag,frame:currentFrame});
+  }
   let n;
   if(this.initialCount>0){n=this.initialCount;out.set(this.initialBlock);this.initialCount=0;}
   else n=this.engine.render(out);
@@ -79,8 +91,9 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
    this.outputFrame=currentFrame;this.lastOut=out[n-1];
   }
   if(this.first){this.first=false;this.port.postMessage({type:'first',frame:currentFrame,samples:p-n,tag:this.positionTag});}
-  if(p-this.reported>=512||p===this.engine.samples){this.reported=p;this.port.postMessage({type:'clock',samples:p,tag:this.positionTag,frame:currentFrame,blockSamples:n});}
-  if(p===this.engine.samples){this.port.postMessage({type:'done',samples:p,tag:this.positionTag});this.close();return false;}
+  if(p-this.reported>=512||p===this.upper){this.reported=p;this.port.postMessage({type:'clock',samples:p,tag:this.positionTag,frame:currentFrame,blockSamples:n});}
+  if(this.mix){const right=outputs[0]?.[1],mix=this.mix;if(!right){this.port.postMessage({type:'fail',samples:p});this.close();return false;}for(let i=0;i<n;i++){const v=out[i]*mix.vocalGain,k=p-n+i;out[i]=Math.max(-1,Math.min(1,v+mix.left[k]*mix.backingGain));right[i]=Math.max(-1,Math.min(1,v+mix.right[k]*mix.backingGain));}}
+  if(p===this.upper&&!this.loop){this.port.postMessage({type:'done',samples:p,tag:this.positionTag});this.close();return false;}
   return true;
  }
 }
