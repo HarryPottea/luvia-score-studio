@@ -37,11 +37,12 @@ try{
     this.audioWorklet.addModule=async(...args)=>{
      captureUrl??=URL.createObjectURL(new Blob([`
       registerProcessor('mac-smoke-capture',class extends AudioWorkletProcessor{
-       constructor(){super();this.pcm=new Float32Array(1024);this.offset=0;}
+       constructor(){super();this.pcm=new Float32Array(1024);this.offset=0;this.quanta=[];}
        process(inputs){const p=inputs[0]?.[0];if(!p)return true;
         if(!this.offset)this.start=currentFrame;
+        this.quanta.push({frame:currentFrame,offset:this.offset,length:p.length});
         this.pcm.set(p,this.offset);this.offset+=p.length;
-        if(this.offset===this.pcm.length){this.port.postMessage({start:this.start,pcm:this.pcm});this.offset=0;}
+        if(this.offset===this.pcm.length){this.port.postMessage({start:this.start,pcm:this.pcm,quanta:this.quanta});this.offset=0;this.quanta=[];}
         return true;
        }
       });
@@ -58,12 +59,12 @@ try{
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
-     if(m.type==='edit')state.edits.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});
+     if(m.type==='edit')state.edits.push({at:context.currentTime,revision:m.revision,peak:Math.max(...m.cents.map(Math.abs)),wetPeak:Math.max(...m.wet),wetFirst:m.wet.findIndex(v=>v>0),wetLast:m.wet.findLastIndex(v=>v>0)});
      return send(m,transfer);
     };
     const tap=new Native(context,'mac-smoke-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
     // Capture processor leaves its own output silent.
-    tap.port.onmessage=({data:f})=>state.frames.push({start:f.start,at:f.start/context.sampleRate,pcm:f.pcm});
+    tap.port.onmessage=({data:f})=>state.frames.push({start:f.start,at:f.start/context.sampleRate,pcm:f.pcm,quanta:f.quanta});
     this.connect(tap);tap.connect(context.destination);
     window.preparedSmokeTaps.push(state);
    }
@@ -128,19 +129,48 @@ try{
   return t?.edits.length===count+1&&e.peak===0&&t.frames.at(-1)?.at>e.at+.26;
  },observation.revisions,{timeout:5000});
  const restored=await pitchFor('undo');
- const aligned=await page.evaluate(()=>{
-  const t=window.preparedSmokeTaps[0],undo=t.edits.at(-1);
-  return t.frames.filter(f=>f.at>=undo.at+.12&&f.at<undo.at+.23).map(f=>({
-   sample:f.start-t.first.frame+t.first.samples,pcm:Array.from(f.pcm)
+ // Preserve the original acceptance window and tolerance. In addition, inspect
+ // dry PCM before the gesture, the actual neutral wet mask, and each quantum's
+ // timestamp. A missing tap quantum must not silently compress the sample axis.
+ const trace=await page.evaluate(()=>{
+  const t=window.preparedSmokeTaps[0],undo=t.edits.at(-1),drag=t.edits.find(v=>v.peak>=100);
+  const select=(a,b)=>t.frames.filter(f=>f.at>=a&&f.at<b).map(f=>({
+   start:f.start,quanta:f.quanta,pcm:Array.from(f.pcm)
   }));
+  return {first:t.first,rate:t.rate,drag,undo,before:select(drag.at-.15,drag.at-.05),after:select(undo.at+.12,undo.at+.23)};
  });
  assert.equal(source.rate,48000);
- assert.ok(restored.edited&&aligned.length>=4,'Undo must return sustained PCM, not silence');
- let maxError=0,compared=0;
- for(const {sample,pcm} of aligned){
-  assert.ok(sample>=0&&sample+pcm.length<=source.frames);
-  for(let i=0;i<pcm.length;i++){maxError=Math.max(maxError,Math.abs(pcm[i]-source.sample(sample+i)));compared++;}
+ assert.equal(trace.rate,48000);
+ assert.ok(trace.first&&Number.isInteger(trace.first.frame)&&Number.isInteger(trace.first.samples));
+ assert.ok(restored.edited&&trace.after.length>=4,'Undo must return sustained PCM, not silence');
+ function compare(frames){
+  let maxError=0,compared=0,firstMismatch=null,gaps=0,previousEnd=null;
+  for(const f of frames){
+   assert.ok(f.quanta.length&&f.quanta[0].frame===f.start);
+   let covered=0;
+   for(const q of f.quanta){
+    assert.equal(q.offset,covered);assert.equal(q.length,128);
+    if(previousEnd!==null&&q.frame!==previousEnd)gaps++;
+    previousEnd=q.frame+q.length;covered+=q.length;
+    const sample=q.frame-trace.first.frame+trace.first.samples;
+    assert.ok(sample>=0&&sample+q.length<=source.frames);
+    for(let i=0;i<q.length;i++){
+     const actual=f.pcm[q.offset+i],expected=source.sample(sample+i),error=Math.abs(actual-expected);
+     assert.ok(Number.isFinite(error));
+     if(error>2**-22&&firstMismatch===null)firstMismatch={sample:sample+i,actual,expected};
+     maxError=Math.max(maxError,error);compared++;
+    }
+   }
+   assert.equal(covered,f.pcm.length);
+  }
+  return {maxError,compared,gaps,firstMismatch};
  }
+ const before=compare(trace.before),after=compare(trace.after);
+ console.log('MAC_PREPARED_STUDIO_UNDO_DIAGNOSTICS',JSON.stringify({first:trace.first,drag:trace.drag,undo:trace.undo,before,after,physical:false}));
+ assert.ok(trace.before.length>=4&&before.gaps===0&&before.maxError<=2**-22,'Pre-edit dry alignment failed: '+JSON.stringify(before));
+ assert.equal(trace.undo.wetPeak,0,'Undo must clear all wet controls');
+ assert.equal(after.gaps,0,'Captured PCM is discontinuous');
+ const {maxError,compared}=after;
  assert.ok(maxError<=2**-22,JSON.stringify({restored:restored.edited,compared,maxError}));
  assert.deepEqual(await page.evaluate(()=>window.preparedSmokeTaps.map(t=>t.prepares)),[1]);
  console.log('MAC_PREPARED_STUDIO_UNDO_PCM_PASS',JSON.stringify({restored:restored.edited,compared,maxError,physical:false}));
