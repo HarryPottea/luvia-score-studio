@@ -18,3 +18,15 @@ em++ -std=c++17 -O3 -fwasm-exceptions -I"$generated" -I"$world" "$dir/world-rend
   "$world"/{common,fft,matlabfunctions}.cpp "$generated/synthesisrealtime.cpp" \
   --no-entry -sSTANDALONE_WASM=1 -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=0 \
   -sFILESYSTEM=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS="$exports" -o "$out/jwoo-world-research.wasm"
+
+# Pinned timing DSP, separate module; never runs in the audio callback.
+for spec in 'signalsmith-stretch https://github.com/Signalsmith-Audio/signalsmith-stretch.git 88061fd4eda56a2353c5d65c74aa3f4ccf76f9da' 'signalsmith-linear https://github.com/Signalsmith-Audio/linear.git 7bb1c8f36794d6980080ce817c91f8da8fe56a66'; do
+ read -r name url pin <<< "$spec"
+ git init "$out/$name"
+ git -C "$out/$name" fetch --depth=1 "$url" "$pin"
+ git -C "$out/$name" checkout --detach FETCH_HEAD
+ test "$(git -C "$out/$name" rev-parse HEAD)" = "$pin"
+done
+em++ -std=c++17 -O3 -fwasm-exceptions -I"$out/signalsmith-stretch" -I"$out/signalsmith-linear/include" "$dir/timing-wasm.cpp" \
+ --no-entry -sSTANDALONE_WASM=1 -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=0 \
+ -sFILESYSTEM=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS='["_malloc","_free","_jwoo_stretch_region"]' -o "$out/timing.wasm"

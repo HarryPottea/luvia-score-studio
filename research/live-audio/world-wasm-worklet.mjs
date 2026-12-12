@@ -1,4 +1,5 @@
 import {createWorldWasmRenderer} from './world-wasm-core.mjs';
+import {applyTimingPatches,validTimingPatches} from './timing-patch-mixer.mjs';
 class ResearchWorldWorklet extends AudioWorkletProcessor{
  constructor({processorOptions:{module}}){
   super();if(sampleRate!==48000)throw Error('WORLD fixture requires 48 kHz');
@@ -7,7 +8,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   this.lastOut=0;this.fadeFrom=0;this.fadeLeft=0;
   this.initialBlock=new Float32Array(128);this.initialCount=0;this.initialFrame=0;
   this.startPending=false;this.startStable=0;this.previousFrame=null;this.outputFrame=null;this.startGaps=0;
-  this.lower=0;this.upper=0;this.loop=false;this.mix=null;
+  this.lower=0;this.upper=0;this.loop=false;this.mix=null;this.timingPatches=[];
   this.port.onmessage=({data:m})=>{
    if(this.closed)return;
    if(m?.type==='prepare'&&!this.engine&&m.prepared instanceof ArrayBuffer){
@@ -45,9 +46,11 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
     this.outputFrame=null;return;
    }
    if(m?.type==='close'){this.close();return;}
+   if(m?.type==='edit'&&m.timingPatches!==undefined&&!validTimingPatches(m.timingPatches,this.engine.samples)){this.port.postMessage({type:'reject',revision:m.revision});return;}
    if(m?.type!=='edit'||!this.engine?.edit(m.revision,0,m.cents,m.wet,m.formants??null,m.gains??null)){
     this.port.postMessage({type:'reject',revision:m?.revision});return;
    }
+   if(m.timingPatches!==undefined){this.timingPatches=m.timingPatches;this.port.postMessage({type:'timing-revision',revision:m.revision,patches:m.timingPatches.length});}
    // A revision arriving before the very first output must not play a stale
    // primed block. Re-prime at the same position with the accepted controls.
    if(this.initialCount>0){
@@ -83,6 +86,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   else n=this.engine.render(out);
   const p=this.engine.position();
   if(n<0){this.port.postMessage({type:'fail',samples:p});this.close();return false;}
+  if(this.timingPatches.length)applyTimingPatches(out,p-n,n,this.timingPatches);
   // Smooth only intentional transport jumps. Ordinary editing never takes
   // this path or inserts an extra pause in the device's render stream.
   for(let i=0;i<n&&this.fadeLeft>0;i++,this.fadeLeft--){const mix=1-this.fadeLeft/192;out[i]=this.fadeFrom*(1-mix)+out[i]*mix;}
