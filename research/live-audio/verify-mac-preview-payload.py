@@ -16,6 +16,8 @@ paths = [
     'JwooPayload/engine/jwoo_world_analysis', 'JwooPayload/engine/JwooRender',
     'JwooPayload/vocal-engine/desktop-bootstrap.mjs',
     'JwooPayload/vocal-engine/review-site/assets/jwoo-prepared-preview/renderer.wasm',
+    'JwooPayload/vocal-engine/review-site/assets/jwoo-prepared-preview/timing.wasm',
+    'JwooPayload/vocal-engine/review-site/assets/jwoo-prepared-preview/timing-patch-mixer.js',
     'J-WOO-Prepared-Test-Signal.musicxml',
 ]
 for p in paths:

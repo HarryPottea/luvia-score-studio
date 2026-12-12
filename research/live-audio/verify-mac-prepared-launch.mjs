@@ -557,7 +557,11 @@ try{
   await dialog.locator('[data-workspace-nav=project]').click();
   await dialog.locator('[data-project-title]').fill('Stage 5 draft');
   await dialog.locator('[data-save-session]').click();
-  await page.waitForFunction(()=>/저장 완료|저장 실패/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:30000});
+  await page.waitForFunction(()=>/다운로드 요청 완료|저장 및 내용 검증 완료|저장 실패/.test(document.querySelector('[data-project-status]')?.textContent||''),{},{timeout:30000});
+  await page.waitForFunction(()=>document.querySelector('[data-project-status]')?.textContent.includes('다운로드 요청 완료'),{},{timeout:3000});
+  const deadline=Date.now()+30000;let saveState;
+  do{saveState=await boundedCall(app.evaluate(()=>globalThis.jwooSmokeDownloads),5000,'Draft save IPC');if(saveState.done.length===4)break;await new Promise(r=>setTimeout(r,100));}while(Date.now()<deadline);
+  assert.deepEqual(saveState.done.at(-1),{state:'completed',path:draftPath});
   const draft=await unpackSession(new Blob([await readFile(draftPath)]));
   assert.equal(createHash('sha256').update(draft.assets['single-source']).digest('hex'),hash);
   assert.equal(draft.state.single.pitch.output,null);assert.equal(draft.state.single.timing.output,null);
@@ -595,7 +599,7 @@ try{
   const measures=Array.from(xml.matchAll(/<measure number="\d+">[\s\S]*?<\/measure>/g),x=>x[0]);
   assert.equal(measures.length,2);
   const repeated=Array.from({length:20},(_,i)=>(i===0?measures[0]:measures[1]).replace(/number="\d+"/,'number="'+(i+1)+'"')).join('\n');
-  await writeFile(longPath,xml.replace(measures.join('\n    '),repeated).replace(/<measure number="1">[\s\S]*?<\/measure>\s*<measure number="2">[\s\S]*?<\/measure>/,repeated));
+  await writeFile(longPath,xml.replace(/<measure number="1">[\s\S]*?<\/measure>\s*<measure number="2">[\s\S]*?<\/measure>/,repeated));
   await page.locator('#file-input').setInputFiles(longPath);
   await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('악보가 준비되었습니다.'));
   await page.locator('.jwoo-vocal-launch').click();

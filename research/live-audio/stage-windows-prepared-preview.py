@@ -41,16 +41,27 @@ def transfer(z, row, target, expected=None, max_bytes=192 * 1024 * 1024):
 
 def main():
     ap = argparse.ArgumentParser()
-    for name in ['--seed', '--electron', '--packer', '--site', '--out']:
+    for name in ['--electron', '--packer', '--site', '--out']:
         ap.add_argument(name, type=Path, required=True)
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument('--seed', type=Path)
+    source.add_argument('--native-stage', type=Path)
     ap.add_argument('--revision', required=True)
     a = ap.parse_args()
-    if sha(a.seed) != SEED_SHA or sha(a.electron) != ELECTRON_SHA:
+    if (a.seed and sha(a.seed) != SEED_SHA) or sha(a.electron) != ELECTRON_SHA:
         raise ValueError('trusted inputs changed')
-    if not a.packer.is_file() or not a.site.joinpath('assets/jwoo-prepared-preview/renderer.wasm').is_file():
+    if not a.packer.is_file() or not all(a.site.joinpath('assets/jwoo-prepared-preview', n).is_file() for n in ('renderer.wasm','timing.wasm','worklet.js','timing-patch-mixer.js')):
         raise ValueError('prepared assets missing')
     if len(a.revision) != 40 or any(c not in '0123456789abcdef' for c in a.revision):
         raise ValueError('an exact git SHA is required')
+    if a.native_stage:
+        import os
+        if os.name != 'nt' or os.getenv('CI') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' or a.out.resolve() != (Path(os.environ['RUNNER_TEMP']) / 'jwoo-prepared-win').resolve():
+            raise ValueError('Fresh stage is hosted-only')
+        if subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip() != a.revision or a.revision != os.environ['GITHUB_SHA']:
+            raise ValueError('Fresh stage commit mismatch')
+        if a.site.joinpath('candidate-revision.txt').read_text().strip() != a.revision:
+            raise ValueError('Review site revision mismatch')
     if a.out.exists():
         raise ValueError('select a new output directory')
     electron = a.out / 'Electron'
@@ -61,19 +72,26 @@ def main():
         with zipfile.ZipFile(a.electron) as z:
             for row in z.infolist():
                 transfer(z, row, electron / member(row.filename), max_bytes=256 * 1024 * 1024 if row.filename == "electron.exe" else 192 * 1024 * 1024)
-        with zipfile.ZipFile(a.seed) as z:
-            manifest_name = next(row.filename for row in z.infolist() if row.filename.endswith('/J-WOO-PACKAGE-MANIFEST.json'))
-            base = str(member(manifest_name).parent)
-            manifest = {m['path']: m for m in json.loads(z.read(manifest_name))['files']}
-            prefix = 'resources/JwooPayload/'
-            for row in z.infolist():
-                name = str(member(row.filename))
-                local = name.removeprefix(base + '/')
-                if row.is_dir() or not local.startswith(prefix):
-                    continue
-                relative = local.removeprefix(prefix)
-                if relative.startswith(('engine/', 'runtime/', 'licenses/')):
-                    transfer(z, row, payload / member(relative), manifest[local])
+        if a.native_stage:
+            for part in ('engine','runtime','licenses'):
+                source = a.native_stage / part
+                if not source.is_dir() or source.is_symlink() or any(p.is_symlink() for p in source.rglob('*')):
+                    raise ValueError('invalid fresh native stage')
+                shutil.copytree(source, payload / part)
+        else:
+            with zipfile.ZipFile(a.seed) as z:
+                manifest_name = next(row.filename for row in z.infolist() if row.filename.endswith('/J-WOO-PACKAGE-MANIFEST.json'))
+                base = str(member(manifest_name).parent)
+                manifest = {m['path']: m for m in json.loads(z.read(manifest_name))['files']}
+                prefix = 'resources/JwooPayload/'
+                for row in z.infolist():
+                    name = str(member(row.filename))
+                    local = name.removeprefix(base + '/')
+                    if row.is_dir() or not local.startswith(prefix):
+                        continue
+                    relative = local.removeprefix(prefix)
+                    if relative.startswith(('engine/', 'runtime/', 'licenses/')):
+                        transfer(z, row, payload / member(relative), manifest[local])
         code = subprocess.check_output(['git', 'archive', '--format=zip', a.revision, 'desktop/main.cjs',
             'desktop/policy.cjs', 'desktop/preload.cjs', 'desktop/package.json', 'src', 'vocal-engine', 'package.json'], cwd=ROOT)
         with zipfile.ZipFile(io.BytesIO(code)) as z:
@@ -107,12 +125,12 @@ def main():
             'Open J-WOO-Prepared-Test-Signal.musicxml, select the built-in test signal, and click Generate Vocal WAV. No model installation is needed.\n'
             'Test a copy of your score. Mono PCM16, 0.5–30 seconds supports full live preview.\n'
             'For longer sources the explicit Live Pitch Preview button prepares up to 12 seconds around the current cursor; move the cursor and start it again outside the prepared region.\n'
-            'Normal long-song transport and loop rely on ordinary audio playback. No continuous long-song real-time verification is claimed.\n'
+            'Long-song playback uses bounded windows; continuous long-song real-time verification is not claimed.\n'
             'Source revision: ' + a.revision + '\n', encoding='utf-8')
         manifest = [{'path': str(p.relative_to(a.out).as_posix()), 'bytes': p.stat().st_size, 'sha256': sha(p)}
                     for p in sorted(a.out.rglob('*')) if p.is_file()]
         (a.out / 'J-WOO-DEV-MANIFEST.json').write_text(json.dumps(
-            {'revision': a.revision, 'nativeAcceptance': False, 'signature': 'unsigned', 'files': manifest}, indent=2) + '\n')
+            {'platform': 'win32-x64', 'revision': a.revision, 'nativeAcceptance': False, 'eligibleForDelivery': False, 'signature': 'unsigned', 'files': manifest}, indent=2) + '\n')
         print(json.dumps({'files': len(manifest), 'bytes': sum(x['bytes'] for x in manifest), 'nativeAcceptance': False}))
     except BaseException:
         shutil.rmtree(a.out)

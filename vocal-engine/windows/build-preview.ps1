@@ -71,6 +71,12 @@ try {
       & $node "$root\desktop\verify-native-candidate.mjs" $stage (Join-Path $out 'J-WOO Studio win-x64 candidate'); Check
     } finally { Pop-Location }
   }
+  if ($env:JWOO_WIN_PREPARED_STAGE -eq '1') {
+    if ($env:CI -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted prepared fixture only' }
+    $preparedOut = Join-Path $env:RUNNER_TEMP 'jwoo-prepared-win'
+    python "$root\research\live-audio\stage-windows-prepared-preview.py" --native-stage $stage --electron "$env:RUNNER_TEMP\electron-v45.6.1-win32-x64.zip" --site $env:JWOO_PREPARED_WIN_SITE --packer $env:JWOO_PREPARED_WIN_PACKER --out $preparedOut --revision $env:GITHUB_SHA; Check
+    return
+  }
   Compress-Archive -Path "$stage\*" -DestinationPath "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Force
   (Get-FileHash "$out\J-WOO-Vocal-Engine-win-x64-preview.zip" -Algorithm SHA256).Hash | Set-Content "$out\J-WOO-Vocal-Engine-win-x64-preview.zip.sha256"
 } finally { Remove-Item $work -Recurse -Force }

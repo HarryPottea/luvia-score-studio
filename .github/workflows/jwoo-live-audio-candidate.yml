@@ -80,6 +80,16 @@ jobs:
           mkdir "$RUNNER_TEMP/jwoo-wasm"
           bash research/live-audio/build-world-wasm.sh "$RUNNER_TEMP/jwoo-world/src" "$RUNNER_TEMP/jwoo-wasm"
           bash research/live-audio/build-prepared-review-site.sh "$RUNNER_TEMP/jwoo-wasm" "$RUNNER_TEMP/jwoo-prepared-site"
+      - name: Bind compiled review site to the exact commit
+        shell: bash
+        run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/jwoo-prepared-site/candidate-revision.txt"
+      - name: Transfer only generated review site to Windows hosted test
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-review-site-${{ github.sha }}
+          path: ${{ runner.temp }}/jwoo-prepared-site
+          retention-days: 1
+          if-no-files-found: error
       - name: Build native analyzer
         timeout-minutes: 5
         shell: bash
@@ -115,11 +125,75 @@ jobs:
         run: |
           echo "MAC_STAGE3_REQUIRED_TRIAL=2"
           node research/live-audio/verify-mac-prepared-launch.mjs "$RUNNER_TEMP/jwoo-prepared-mac"
-      - name: Required Apple Silicon Stage 3 trial 3
-        timeout-minutes: 3
+      - name: Required Apple Silicon Stage 3 and Stage 5 trial 3
+        timeout-minutes: 6
+        env:
+          JWOO_STAGE5_TRIAL: '1'
         shell: bash
         run: |
           echo "MAC_STAGE3_REQUIRED_TRIAL=3"
           node research/live-audio/verify-mac-prepared-launch.mjs "$RUNNER_TEMP/jwoo-prepared-mac"
       - name: Test scope
         run: echo 'Hosted test only. No distribution, hardware timing, voice model, or Logic evidence.'
+
+  windows-prepared-studio:
+    needs: apple-silicon-prepared-studio
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared-review-site-${{ github.sha }}
+          path: ${{ runner.temp }}/jwoo-prepared-site
+      - name: Build fresh Windows native engine and isolated preview
+        shell: pwsh
+        timeout-minutes: 18
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check { if ($LASTEXITCODE -ne 0) { throw "Native command failed $LASTEXITCODE" } }
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Commit mismatch' }
+          npm ci; Check
+          npm install --no-save --package-lock=false playwright@1.56.0; Check
+          $world=Join-Path $env:RUNNER_TEMP 'jwoo-world'
+          git init $world; Check
+          git -C $world fetch --depth=1 https://github.com/mmorise/World.git c794856b537758a3d300757db2e5e31685a822c2; Check
+          git -C $world checkout --detach FETCH_HEAD; Check
+          if ((git -C $world rev-parse HEAD).Trim() -ne 'c794856b537758a3d300757db2e5e31685a822c2') { throw 'WORLD mismatch' }
+          $native=Join-Path $env:RUNNER_TEMP 'jwoo-native'
+          cmake -S research/live-audio -B $native "-DWORLD_SRC=$world/src" "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" -DCMAKE_BUILD_TYPE=Release; Check
+          cmake --build $native --target pack-world-features --config Release --parallel 2; Check
+          $build=Join-Path $env:RUNNER_TEMP 'jwoo-analyzer'
+          cmake -S vocal-engine/analysis -B $build -DCMAKE_BUILD_TYPE=Release; Check
+          cmake --build $build --target jwoo_world_analysis --config Release --parallel 2; Check
+          $pack=@(Get-ChildItem $native -Recurse -Filter pack-world-features.exe); if ($pack.Count -ne 1) { throw 'Packer missing' }
+          $ana=@(Get-ChildItem $build -Recurse -Filter jwoo_world_analysis.exe); if ($ana.Count -ne 1) { throw 'Analyzer missing' }
+          $env:JWOO_PREPARED_WIN_PACKER=$pack[0].FullName
+          $env:JWOO_ANALYZER=$ana[0].FullName
+          $env:JWOO_WORLD_LICENSE=Join-Path $build '_deps/world-src/LICENSE.txt'
+          $env:JWOO_STRETCH_LICENSE=Join-Path $build '_deps/signalsmith-stretch-src/LICENSE.txt'
+          $env:JWOO_LINEAR_LICENSE=Join-Path $build '_deps/signalsmith-linear-src/LICENSE.txt'
+          $env:JWOO_PREPARED_WIN_SITE=Join-Path $env:RUNNER_TEMP 'jwoo-prepared-site'
+          $archive=Join-Path $env:RUNNER_TEMP 'electron-v45.6.1-win32-x64.zip'
+          curl.exe --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 140 -o $archive https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip; Check
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d') { throw 'Electron hash mismatch' }
+          $env:JWOO_WIN_PREPARED_STAGE='1'
+          & ./vocal-engine/windows/build-preview.ps1; Check
+      - name: Required hosted Windows Stage 3-5 trial
+        timeout-minutes: 7
+        env:
+          JWOO_STAGE5_TRIAL: '1'
+        shell: pwsh
+        run: |
+          node research/live-audio/verify-mac-prepared-launch.mjs "$env:RUNNER_TEMP/jwoo-prepared-win"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows candidate trial failed' }
+      - name: Scope
+        run: echo "Hosted x64 only, no physical latency, no installer, no model, no distribution."
