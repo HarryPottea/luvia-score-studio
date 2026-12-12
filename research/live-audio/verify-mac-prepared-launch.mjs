@@ -16,6 +16,7 @@ assert.equal(manifest.eligibleForDelivery,false);
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('JWOO_')&&!k.startsWith('OPENUTAU_')&&!['NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE'].includes(k)));
 Object.assign(env,{JWOO_DESKTOP_DEV_PREPARED:'1',JWOO_DESKTOP_DEV_PAYLOAD:join(root,'JwooPayload')});
 const exportDir=await mkdtemp(join(process.env.RUNNER_TEMP,'jwoo-export-smoke-'));
+async function boundedCall(task,ms,label){let timer;try{return await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label)),ms);})]);}finally{clearTimeout(timer);}}
 const app=await electron.launch({executablePath:join(root,'Electron.app','Contents','MacOS','Electron'),args:[join(root,'App')],env,timeout:120000});
 let trialFailure=null;
 try{
@@ -285,15 +286,17 @@ try{
  const save=dialog.locator('[data-download]');
  async function saveFile(expectedPath,count){
   assert.ok(await save.isEnabled(),'Latest committed revision must be exportable');
-  await save.click();
+  await save.click({timeout:8000});
+  console.log('MAC_PREPARED_SAVE_CLICKED',JSON.stringify({count}));
   const deadline=Date.now()+40000;
   let state;
   do{
-   state=await app.evaluate(()=>globalThis.jwooSmokeDownloads);
+   state=await boundedCall(app.evaluate(()=>globalThis.jwooSmokeDownloads),5000,'Download status IPC timed out');
    if(state.done.length>=count)break;
    await new Promise(r=>setTimeout(r,100));
   }while(Date.now()<deadline);
   assert.equal(state.done.length,count,JSON.stringify(state));
+  console.log('MAC_PREPARED_SAVE_FILE_DONE',JSON.stringify({count,state:state.done.at(-1).state}));
   assert.deepEqual(state.done.at(-1),{state:'completed',path:expectedPath});
   await page.waitForFunction(()=>!document.querySelector('[data-download]')?.disabled,{},{timeout:10000});
   return new Uint8Array(await readFile(expectedPath));
@@ -417,9 +420,22 @@ try{
  assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),1);
  console.log('MAC_PREPARED_STUDIO_TIMING_HISTORY_NO_RENDER_PASS');
  const combinedPath=join(exportDir,'combined.wav');
- await app.evaluate(p=>globalThis.jwooSmokeDownloads.paths.push(p),combinedPath);
- await exportNav.click();
- const combined=await saveFile(combinedPath,3);
+ console.log('MAC_PREPARED_COMBINED_EXPORT_BEGIN');
+ const queued=await boundedCall(app.evaluate((_electron,p)=>{
+  if(typeof p!=='string'||!p.endsWith('/combined.wav'))throw Error('Invalid test destination');
+  const s=globalThis.jwooSmokeDownloads;
+  s.paths.push(p);return s.paths.slice();
+ },combinedPath),8000,'Combined download destination setup timed out');
+ assert.deepEqual(queued,[combinedPath]);
+ console.log('MAC_PREPARED_COMBINED_DESTINATION_READY');
+ await exportNav.click({timeout:8000});
+ console.log('MAC_PREPARED_COMBINED_EXPORT_PANEL_READY',JSON.stringify(await page.evaluate(()=>({pitch:document.querySelector('[data-tuning-panel]')?.dataset.tuningState,timing:document.querySelector('[data-timing-panel]')?.dataset.timingState,saveDisabled:document.querySelector('[data-download]')?.disabled}))));
+ let combined;
+ try{combined=await saveFile(combinedPath,3);}
+ catch(e){
+  try{console.error('MAC_PREPARED_COMBINED_EXPORT_DIAGNOSTICS',JSON.stringify(await boundedCall(page.evaluate(()=>({pitch:document.querySelector('[data-tuning-panel]')?.dataset.tuningState,timing:document.querySelector('[data-timing-panel]')?.dataset.timingState,timingStatus:document.querySelector('[data-timing-status]')?.textContent,pitchStatus:document.querySelector('[data-tuning-status]')?.textContent,requests:[...window.preparedSmokeSource.tunes,...window.preparedSmokeSource.timings].map(({status,error})=>({status,error})),message:document.querySelector('[data-status]')?.textContent})),4000,'Renderer diagnostics timed out')));}catch(d){console.error('MAC_PREPARED_COMBINED_DIAGNOSTICS_FAILED',d.message);}
+  throw e;
+ }
  await page.waitForFunction(()=>window.preparedSmokeSource.timed.length===1,{},{timeout:10000});
  const chain=await page.evaluate(()=>({pitch:window.preparedSmokeSource.tunes.at(-1),pitchCount:window.preparedSmokeSource.tunes.length,timing:window.preparedSmokeSource.timings[0],timingCount:window.preparedSmokeSource.timings.length,base:Array.from(window.preparedSmokeSource.tuned.at(-1)),bytes:Array.from(window.preparedSmokeSource.timed[0])}));
  assert.equal(chain.pitchCount,2);assert.equal(chain.timingCount,1);
