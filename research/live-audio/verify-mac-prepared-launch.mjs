@@ -28,6 +28,20 @@ try{
  // normal output path or infer what a physical device would play.
  await page.addInitScript(()=>{
   window.preparedSmokeTaps=[];
+  // Copy the actual successful render response inside the renderer before
+  // Chromium can evict its DevTools network body. Never re-request the audio.
+  const nativeFetch=window.fetch.bind(window);
+  window.preparedSmokeSource={count:0,bytes:null,error:null};
+  window.fetch=async(...args)=>{
+   const res=await nativeFetch(...args);
+   if(res.url==='http://127.0.0.1:19470/render'&&res.ok){
+    const state=window.preparedSmokeSource;
+    state.count++;
+    try{const copy=res.clone();void copy.arrayBuffer().then(b=>{state.bytes=new Uint8Array(b);},e=>{state.error=String(e);});}
+    catch(e){state.error=String(e);}
+   }
+   return res;
+  };
   const Context=window.AudioContext,Native=window.AudioWorkletNode;
   let captureUrl;
   window.AudioContext=class extends Context{
@@ -76,9 +90,12 @@ try{
  await page.locator('.jwoo-vocal-launch').click();
  const dialog=page.locator('.jwoo-vocal-dialog');
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
- const sourceResponse=page.waitForResponse(r=>r.url()==='http://127.0.0.1:19470/render'&&r.request().method()==='POST'&&r.ok());
  await dialog.locator('[data-render]').click();
- const source=readPcmWav(new Uint8Array(await (await sourceResponse).body()));
+ await page.waitForFunction(()=>window.preparedSmokeSource.bytes!==null||window.preparedSmokeSource.error!==null,{},{timeout:40000});
+ const capturedSource=await page.evaluate(()=>({count:window.preparedSmokeSource.count,error:window.preparedSmokeSource.error,bytes:Array.from(window.preparedSmokeSource.bytes??[])}));
+ assert.equal(capturedSource.count,1,'Expected exactly one actual render response');
+ assert.equal(capturedSource.error,null,'Actual render response capture failed');
+ const source=readPcmWav(Uint8Array.from(capturedSource.bytes));
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:40000});
  await dialog.locator('[data-tuning-action=smart]').click();
  await dialog.locator('[data-studio-action=play-live]').click();
