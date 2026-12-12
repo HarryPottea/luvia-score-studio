@@ -5,6 +5,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   this.engine=null;
   this.play=false;this.closed=false;this.reported=0;this.first=true;this.positionTag=0;
   this.lastOut=0;this.fadeFrom=0;this.fadeLeft=0;
+  this.initialBlock=new Float32Array(128);this.initialCount=0;this.initialFrame=0;
   this.port.onmessage=({data:m})=>{
    if(this.closed)return;
    if(m?.type==='prepare'&&!this.engine&&m.prepared instanceof ArrayBuffer){
@@ -15,11 +16,29 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
    if((m?.type==='start'||m?.type==='seek')&&this.engine){
     if(!this.engine.seek(m.frame??0)){this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();return;}
     if(this.play||m.frame>0){this.fadeFrom=this.lastOut;this.fadeLeft=192;}
-    this.positionTag=m.tag??0;this.reported=this.engine.position();this.first=true;this.play=true;return;
+    this.positionTag=m.tag??0;this.reported=this.engine.position();this.first=true;
+    this.initialCount=0;
+    // Prime the cold WORLD/Wasm synthesis before announcing playback, not
+    // during the first audible quantum. Keep exactly the first source block,
+    // so no source samples are skipped and no steady-state queue is added.
+    if(!this.play&&m.type==='start'){
+     this.initialFrame=this.engine.position();
+     this.initialCount=this.engine.render(this.initialBlock);
+     if(this.initialCount<=0){this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();return;}
+    }
+    this.play=true;return;
    }
    if(m?.type==='close'){this.close();return;}
-   if(m?.type!=='edit'||!this.engine?.edit(m.revision,0,m.cents,m.wet))
-    this.port.postMessage({type:'reject',revision:m?.revision});
+   if(m?.type!=='edit'||!this.engine?.edit(m.revision,0,m.cents,m.wet)){
+    this.port.postMessage({type:'reject',revision:m?.revision});return;
+   }
+   // A revision arriving before the very first output must not play a stale
+   // primed block. Re-prime at the same position with the accepted controls.
+   if(this.initialCount>0){
+    if(!this.engine.seek(this.initialFrame)||(this.initialCount=this.engine.render(this.initialBlock))<=0){
+     this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();
+    }
+   }
   };
  }
  close(){if(!this.closed){this.closed=true;this.engine?.close();}}
@@ -27,7 +46,10 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   if(this.closed)return false;
   const out=outputs[0]?.[0];
   if(!out||!this.play)return true;
-  const n=this.engine.render(out),p=this.engine.position();
+  let n;
+  if(this.initialCount>0){n=this.initialCount;out.set(this.initialBlock);this.initialCount=0;}
+  else n=this.engine.render(out);
+  const p=this.engine.position();
   if(n<0){this.port.postMessage({type:'fail',samples:p});this.close();return false;}
   // Smooth only intentional transport jumps. Ordinary editing never takes
   // this path or inserts an extra pause in the device's render stream.
