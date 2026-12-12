@@ -678,11 +678,13 @@ try{
  try{
   console.log('MAC_PREPARED_STUDIO_SHUTDOWN_BEGIN',JSON.stringify({trialFailed:!!trialFailure,pid:proc.pid}));
   if(alive()){
-   await withDeadline(app.evaluate(({app,dialog})=>{
+   await withDeadline(app.evaluate(({app,dialog,Menu})=>{
     dialog.showMessageBox=async()=>({response:1});
-    // Start after evaluate returns so immediate native exit cannot race
-    // the acknowledgement from the test connection.
-    setTimeout(()=>app.quit(),100).unref();
+    // Invoke the real application menu handler rather than rely on a
+    // delayed/unref'ed app.quit event. Do not force-close the engine.
+    const quit=Menu.getApplicationMenu().items[0]?.submenu?.items[0];
+    if(!quit||typeof quit.click!=='function')throw Error('Native quit action unavailable');
+    setTimeout(()=>quit.click(),100);
    }),8000,'Could not request the normal Electron quit action');
    const until=Date.now()+30000;
    while(alive()&&Date.now()<until)await wait(100);
@@ -704,6 +706,7 @@ try{
   console.log('MAC_PREPARED_STUDIO_CLEAN_SHUTDOWN_PASS',JSON.stringify({exitCode:proc.exitCode,portCount:2}));
  }catch(error){
   cleanupError=error;
+  if(alive())try{console.error('PREPARED_SHUTDOWN_PHASES',JSON.stringify(await withDeadline(app.evaluate(()=>globalThis.jwooCloseTrace??[]),3000,'Shutdown diagnostics unavailable')));}catch(e){console.error('PREPARED_SHUTDOWN_TRACE_UNAVAILABLE',e.message);}
   console.error('MAC_PREPARED_STUDIO_SHUTDOWN_FAILED',JSON.stringify({message:error.message,exitCode:proc.exitCode,signal:proc.signalCode}));
  }finally{
   // Emergency cleanup only. It cannot make a failing trial pass.

@@ -8,6 +8,9 @@ const {randomBytes}=require('node:crypto');
 const {SITE,isStudioNavigation,requestPolicy,authorizeHeaders}=require('./policy.cjs');
 const win=process.platform==='win32',mac=process.platform==='darwin';
 const preparedDev=!app.isPackaged&&process.env.JWOO_DESKTOP_DEV_PREPARED==='1';
+const hostedTrace=preparedDev&&process.env.CI==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted';
+// Bounded phase labels only, no keys, paths, request bodies or user data.
+const traceClose=phase=>{if(hostedTrace){globalThis.jwooCloseTrace??=[];if(globalThis.jwooCloseTrace.length<32)globalThis.jwooCloseTrace.push(phase);}};
 let child=null,window=null,key='',ready=false,quitting=false,finished=false,deadline=null,buffer='',closingPrompt=false;
 app.setName('J-WOO Studio');
 if(preparedDev){
@@ -32,10 +35,11 @@ async function requestClose(){
  closingPrompt=true;
  try{
   const options={type:'question',buttons:['계속 편집','종료'],defaultId:0,cancelId:0,message:'J-WOO Studio를 종료하시겠습니까?',detail:'저장하지 않은 편집은 잃을 수 있습니다. 종료하기 전에 프로젝트를 저장해 주세요.'};
+  traceClose('PROMPT');
   const answer=await (window&&!window.isDestroyed()?dialog.showMessageBox(window,options):dialog.showMessageBox(options));
-  if(answer.response!==1)return;
-  quitting=true;
-  if(child&&!child.stdin.destroyed)child.stdin.write('STOP\n');else{finished=true;app.quit();}
+  if(answer.response!==1){traceClose('CANCELLED');return;}
+  traceClose('CONFIRMED');quitting=true;
+  if(child&&!child.stdin.destroyed){traceClose('STOP_SENT');child.stdin.write('STOP\n');}else{finished=true;app.quit();}
  }finally{closingPrompt=false;}
 }
 async function openWindow(){
@@ -89,11 +93,13 @@ async function start(){
   while((i=buffer.indexOf('\n'))!==-1){
    const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);
    if(line==='JWOO_DESKTOP_READY'&&!ready){ready=true;clearTimeout(deadline);void openWindow().catch(fail);}
-   else if(line==='JWOO_DESKTOP_BUSY'){quitting=false;if(window)void dialog.showMessageBox(window,{message:'설치 또는 가창 처리 중입니다. 완료 후 종료해 주세요.'});}
+   else if(line==='JWOO_DESKTOP_BUSY'){traceClose('ENGINE_BUSY');quitting=false;if(window)void dialog.showMessageBox(window,{message:'설치 또는 가창 처리 중입니다. 완료 후 종료해 주세요.'});}
+   else if(line==='JWOO_DESKTOP_STOPPED'){traceClose('ENGINE_STOPPED');}
+   else if(line.startsWith('JWOO_CLOSE_PHASE_')&&/^JWOO_CLOSE_PHASE_(BRIDGE|REVIEW|BUSY)$/.test(line)){traceClose(line);}
    else if(line==='JWOO_DESKTOP_ERROR'&&!ready)fail(Error('Engine startup'));
   }
   if(buffer.length>8192)buffer='';
  });
- child.on('close',()=>{clearTimeout(deadline);child=null;key='';finished=true;if(!quitting&&ready)dialog.showErrorBox('J-WOO Studio','로컬 엔진이 종료되었습니다. 앱을 다시 시작해 주세요.');app.quit();});
+ child.on('close',()=>{traceClose('CHILD_CLOSED');clearTimeout(deadline);child=null;key='';finished=true;if(!quitting&&ready)dialog.showErrorBox('J-WOO Studio','로컬 엔진이 종료되었습니다. 앱을 다시 시작해 주세요.');app.quit();});
  deadline=setTimeout(()=>fail(Error('Startup timeout')),180000);
 }

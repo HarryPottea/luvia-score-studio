@@ -71,11 +71,12 @@ try{
   console.log('PASS_STAGE3_INSTALLED_MANAGED_BRIDGE');process.exit(0);
  }
  let quitting=false,orphan=false;
+ const traceClose=phase=>{if(preparedDev&&process.env.CI==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')console.log('JWOO_CLOSE_PHASE_'+phase);};
  async function stop(){
   if(quitting)return;
-  if(bridge.bridgeBusy()){if(!orphan)console.log('JWOO_DESKTOP_BUSY');return;}
+  if(bridge.bridgeBusy()){traceClose('BUSY');if(!orphan)console.log('JWOO_DESKTOP_BUSY');return;}
   quitting=true;
-  try{if(await bridge.stopBridge()){await review?.close();console.log('JWOO_DESKTOP_STOPPED');process.exit(0);}else{quitting=false;console.log('JWOO_DESKTOP_BUSY');}}catch{console.log('JWOO_DESKTOP_ERROR');process.exit(1);}
+  try{traceClose('BRIDGE');if(await bridge.stopBridge()){traceClose('REVIEW');await review?.close();console.log('JWOO_DESKTOP_STOPPED');process.exit(0);}else{quitting=false;console.log('JWOO_DESKTOP_BUSY');}}catch{console.log('JWOO_DESKTOP_ERROR');process.exit(1);}
  }
  const rl=createInterface({input:process.stdin,terminal:false});
  rl.on('line',line=>{if(line==='STOP')void stop();});
