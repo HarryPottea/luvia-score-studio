@@ -5,6 +5,7 @@ import {createPcmPreview} from './vocal-pcm-preview.js';
 import {createThreadedPcmPreview} from './vocal-pcm-threaded-preview.js';
 import {sha256} from './vocal-project.js';
 import {monitorPreviewWindow} from './vocal-monitor-source.js';
+import {suggestVowelWindow} from './vocal-pronunciation-protection.js';
 import {editorClientPoint,editorTransform,forEachVoicedRun} from './vocal-studio-view.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -44,7 +45,15 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  const rangeFrom=rangeEdge('시작','from'),rangeTo=rangeEdge('끝','to');
  const rangeApply=el('button','적용');rangeApply.type='submit';rangeApply.dataset.tuningRangeApply='';
  const rangeReset=el('button','전체 범위');rangeReset.type='button';rangeReset.dataset.tuningRangeReset='';
- dspRangeForm.append(rangeApply,rangeReset);
+ const rangeSuggest=el('button','모음 구간 추천');rangeSuggest.type='button';rangeSuggest.dataset.tuningRangeSuggest='';
+ const rangeEvidence=el('output');rangeEvidence.dataset.tuningRangeEvidence='';rangeEvidence.setAttribute('role','status');
+ rangeSuggest.onclick=()=>{if(!canEdit()||selection.size!==1||active===null)return;try{
+  const r=suggestVowelWindow(analysis,source.plan,active);
+  rangeEvidence.textContent=r.status==='review'?r.lyric+' · '+r.dspRange.join('–')+'% · '+r.reason:r.reason;
+  rangeEvidence.dataset.state=r.status;
+  if(r.status==='review'){rangeFrom.value=String(r.dspRange[0]);rangeTo.value=String(r.dspRange[1]);}
+ }catch(e){rangeEvidence.textContent=e.message;rangeEvidence.dataset.state='unknown';}};
+ dspRangeForm.append(rangeApply,rangeReset,rangeSuggest,rangeEvidence);
  dspRangePanel.append(dspRangeSummary,dspRangeForm,el('p','선택한 음표의 0–100% 기준입니다. 구간 바깥의 피치와 음색은 원본 그대로 유지합니다. 볼륨은 별도이며, 정확한 자음 경계는 직접 확인해 주세요.'));
  dspRangeForm.onsubmit=e=>{e.preventDefault();applyDspRange([rangeFrom.valueAsNumber,rangeTo.valueAsNumber]);};
  rangeReset.onclick=()=>applyDspRange(null);
@@ -116,7 +125,8 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   const edit=canEdit(),has=selection.size>0,values=history?.value||[],e=values.find(v=>v.index===active)?.edit||NEUTRAL;
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
   dspRangePanel.hidden=!liveOptions().makePreview||!has;
-  rangeFrom.disabled=rangeTo.disabled=rangeApply.disabled=rangeReset.disabled=!edit||selection.size!==1;
+  rangeFrom.disabled=rangeTo.disabled=rangeApply.disabled=rangeReset.disabled=rangeSuggest.disabled=!edit||selection.size!==1;
+  rangeEvidence.textContent='';delete rangeEvidence.dataset.state;
   const [from,to]=e.dspRange??[0,100];
   rangeFrom.value=String(from);rangeTo.value=String(to);
   dspRangeSummary.textContent='발음 보호 · '+(e.dspRange?from+'–'+to+'%':'전체 범위');
