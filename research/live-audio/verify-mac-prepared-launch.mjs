@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {resolve,join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {_electron as electron} from 'playwright';
+import {readPcmWav} from '../../src/vocal-workflow.js';
 const root=resolve(process.argv[2]||'.');
 if(process.platform!=='darwin'||process.arch!=='arm64'||process.env.CI!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||root!==join(process.env.RUNNER_TEMP,'jwoo-prepared-mac'))throw Error('Hosted Apple Silicon only');
 const manifest=JSON.parse(await readFile(join(root,'J-WOO-DEV-MANIFEST.json'),'utf8'));
@@ -27,22 +28,43 @@ try{
  // normal output path or infer what a physical device would play.
  await page.addInitScript(()=>{
   window.preparedSmokeTaps=[];
-  const Native=window.AudioWorkletNode;
+  const Context=window.AudioContext,Native=window.AudioWorkletNode;
+  let captureUrl;
+  window.AudioContext=class extends Context{
+   constructor(...args){
+    super(...args);
+    const add=this.audioWorklet.addModule.bind(this.audioWorklet);
+    this.audioWorklet.addModule=async(...args)=>{
+     captureUrl??=URL.createObjectURL(new Blob([`
+      registerProcessor('mac-smoke-capture',class extends AudioWorkletProcessor{
+       constructor(){super();this.pcm=new Float32Array(1024);this.offset=0;}
+       process(inputs){const p=inputs[0]?.[0];if(!p)return true;
+        if(!this.offset)this.start=currentFrame;
+        this.pcm.set(p,this.offset);this.offset+=p.length;
+        if(this.offset===this.pcm.length){this.port.postMessage({start:this.start,pcm:this.pcm});this.offset=0;}
+        return true;
+       }
+      });
+     `],{type:'application/javascript'}));
+     await Promise.all([add(...args),add(captureUrl)]);
+    };
+   }
+  };
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0};
+    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null};
+    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;});
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
      if(m.type==='edit')state.edits.push({at:context.currentTime,peak:Math.max(...m.cents.map(Math.abs))});
      return send(m,transfer);
     };
-    const tap=context.createScriptProcessor(1024,1,1);
-    const mute=context.createGain();
-    mute.gain.value=0;
-    tap.onaudioprocess=e=>{state.frames.push({at:e.playbackTime,pcm:Array.from(e.inputBuffer.getChannelData(0))});};
-    this.connect(tap);tap.connect(mute);mute.connect(context.destination);
+    const tap=new Native(context,'mac-smoke-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    // Capture processor leaves its own output silent.
+    tap.port.onmessage=({data:f})=>state.frames.push({start:f.start,at:f.start/context.sampleRate,pcm:f.pcm});
+    this.connect(tap);tap.connect(context.destination);
     window.preparedSmokeTaps.push(state);
    }
   };
@@ -53,7 +75,9 @@ try{
  await page.locator('.jwoo-vocal-launch').click();
  const dialog=page.locator('.jwoo-vocal-dialog');
  await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('설치 보컬 1종'));
+ const sourceResponse=page.waitForResponse(r=>r.url()==='http://127.0.0.1:19470/render'&&r.request().method()==='POST'&&r.ok());
  await dialog.locator('[data-render]').click();
+ const source=readPcmWav(new Uint8Array(await (await sourceResponse).body()));
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:40000});
  await dialog.locator('[data-tuning-action=smart]').click();
  await dialog.locator('[data-studio-action=play-live]').click();
@@ -79,7 +103,7 @@ try{
    const t=window.preparedSmokeTaps[0];
    const at=(which==='undo'?t.edits.at(-1):t.edits.find(v=>v.peak>=100)).at;
    function hz(a,b){
-    const pcm=t.frames.filter(f=>f.at>=a&&f.at<b).flatMap(f=>f.pcm),cross=[];
+    const pcm=t.frames.filter(f=>f.at>=a&&f.at<b).flatMap(f=>Array.from(f.pcm)),cross=[];
     for(let i=1;i<pcm.length;i++)if(pcm[i-1]<=0&&pcm[i]>0)cross.push(i);
     if(cross.length<3)return null;
     const periods=cross.slice(1).map((v,i)=>v-cross[i]).sort((a,b)=>a-b);
@@ -104,9 +128,22 @@ try{
   return t?.edits.length===count+1&&e.peak===0&&t.frames.at(-1)?.at>e.at+.26;
  },observation.revisions,{timeout:5000});
  const restored=await pitchFor('undo');
- assert.ok(restored.edited&&Math.abs(restored.edited/observation.original-1)<.04,JSON.stringify(restored));
+ const aligned=await page.evaluate(()=>{
+  const t=window.preparedSmokeTaps[0],undo=t.edits.at(-1);
+  return t.frames.filter(f=>f.at>=undo.at+.12&&f.at<undo.at+.23).map(f=>({
+   sample:f.start-t.first.frame+t.first.samples,pcm:Array.from(f.pcm)
+  }));
+ });
+ assert.equal(source.rate,48000);
+ assert.ok(restored.edited&&aligned.length>=4,'Undo must return sustained PCM, not silence');
+ let maxError=0,compared=0;
+ for(const {sample,pcm} of aligned){
+  assert.ok(sample>=0&&sample+pcm.length<=source.frames);
+  for(let i=0;i<pcm.length;i++){maxError=Math.max(maxError,Math.abs(pcm[i]-source.sample(sample+i)));compared++;}
+ }
+ assert.ok(maxError<=2**-22,JSON.stringify({restored:restored.edited,compared,maxError}));
  assert.deepEqual(await page.evaluate(()=>window.preparedSmokeTaps.map(t=>t.prepares)),[1]);
- console.log('MAC_PREPARED_STUDIO_UNDO_PCM_PASS',JSON.stringify({restored:restored.edited,physical:false}));
+ console.log('MAC_PREPARED_STUDIO_UNDO_PCM_PASS',JSON.stringify({restored:restored.edited,compared,maxError,physical:false}));
 }finally{
  // Handle the confirmation even if the test failed before its last action.
  const proc=app.process();
