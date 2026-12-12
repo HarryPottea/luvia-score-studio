@@ -146,7 +146,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
    revision++;offlineRequested=false;output=measured=audition=null;deferred=!!history.value.length;
    delete panel.dataset.tuningSha;if(!live)revoke();
    panel.dataset.tuningState=deferred?'dirty':'original';
-   status.textContent=deferred?'편집값 확정 · WAV는 저장 또는 출력 요청 때 생성됩니다.':'피치 편집 없음 · 원본 WAV 유지';
+   status.textContent=deferred?'편집값 확정 · WAV는 저장 요청 때 생성됩니다.':'피치 편집 없음 · 원본 WAV 유지';
    sync();onOutputState();repaint();return;
   }
   deferred=false;

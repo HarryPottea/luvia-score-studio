@@ -158,12 +158,12 @@ export function mountVocalStudio({state,scoreParts,openScore}){
   };
   q('[data-download]').onclick=()=>{const ticket=outputTicket();if(!ticket){message('최신 편집 결과를 먼저 처리하세요.');buttons();return;}void saveSingle('wav','vocal-guide',async()=>(await ticket.provide()).bytes,ticket.current);};
   q('[data-midi]').onclick=()=>{if(!validResult())return;const captured=result;void saveSingle('midi','tempo-map',()=>tempoMidi(captured.plan),()=>result===captured&&validResult());};
-  q('[data-vocal-preview]').onclick=async()=>{if(analysisPanel?.canPreparedListen()){analysisPanel.previewPrepared({at:0,loop:false});return;}if(analysisPanel?.canPrepareLatest()){message('실제 가창 편집 화면에서 실시간 미리듣기를 시작해 주세요. 저장용 WAV는 생성하지 않았습니다.');return;}const ticket=outputTicket();if(!ticket)return;try{const latest=await ticket.provide();if(ticket.current()){showVocal(latest.bytes);message('최신 보컬 단독 미리 듣기');}}catch(e){message(e.message);}};
+  q('[data-vocal-preview]').onclick=async()=>{if(analysisPanel?.canPreparedListen()){analysisPanel.previewPrepared({at:0,loop:false});return;}if(analysisPanel?.canPrepareLatest()){message('실시간 미리듣기를 시작하거나 시간 편집의 기존 미리듣기 처리 기능을 사용하세요. 저장용 WAV는 자동 생성하지 않았습니다.');return;}const ticket=outputTicket();if(!ticket)return;try{const latest=await ticket.provide();if(ticket.current()){showVocal(latest.bytes);message('최신 보컬 단독 미리 듣기');}}catch(e){message(e.message);}};
   q('[data-mix-preview]').onclick=async()=>{
     if(projectBusy||exporting||!canUseLatest()||!backing||!q('[data-backing-confirm]').checked)return;
     const ticket=outputTicket(),captured=ticket.captured,b=backing,options={backingOffset:Number(q('[data-backing-offset]').value),vocalGain:Number(q('[data-vocal-gain]').value)/100,backingGain:Number(q('[data-backing-gain]').value)/100};
     if(analysisPanel?.canPreparedListen()){if(analysisPanel.previewPrepared({at:0,loop:false,mix:{bytes:b.bytes,...options}}))message('보컬 + 반주 실시간 재생 · 원본 시간축 유지 · 보수적 피크 보호');return;}
-    if(analysisPanel?.canPrepareLatest()){message('실제 가창 편집 화면에서 실시간 반주를 시작해 주세요. 저장용 WAV는 생성하지 않았습니다.');return;}
+    if(analysisPanel?.canPrepareLatest()){message('실시간 반주를 시작하거나 시간 편집의 기존 미리듣기 처리 기능을 사용하세요. 저장용 WAV는 자동 생성하지 않았습니다.');return;}
     exporting=true;buttons();message('반주와 보컬을 같은 시간축으로 합치는 중…');
     try{
       const latest=await ticket.provide(),mix=await workerJob('mix',[latest.bytes,b.bytes,captured.plan,options]);
