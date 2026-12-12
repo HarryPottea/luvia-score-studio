@@ -7,6 +7,6 @@ export function longPreviewWindow(wav,cursor=0,previous=null){
  const first=previous?previous.cut-context:Math.min(Math.floor(Math.max(0,Math.floor(cursor*rate)-context)/hop)*hop,Math.ceil((wav.frames-window)/hop)*hop);
  const last=Math.min(wav.frames,first+window),cut=last===wav.frames?last:first+step;
  if(previous&&(previous.cut>=wav.frames||first<0||cut<=previous.cut))throw Error('Invalid next preview window');
- const start=previous?previous.cut:Math.min(cut-hop,Math.max(first,Math.floor(Math.max(0,cursor)*rate/hop)*hop));
+ const start=previous?previous.cut:Math.min(first+Math.floor((cut-first-1)/hop)*hop,Math.max(first,Math.floor(Math.max(0,cursor)*rate/hop)*hop));
  return {first,last,cut,start,partial:true,offset:Math.round(first*48000/rate),begin:Math.round((start-first)*48000/rate),end:Math.ceil((cut-first)*48000/rate)};
 }
