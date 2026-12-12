@@ -50,7 +50,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  rangeSuggest.onclick=()=>{if(!canEdit()||selection.size!==1||active===null)return;try{
   const r=suggestVowelWindow(analysis,source.plan,active);
   rangeEvidence.textContent=r.status==='review'?r.lyric+' · '+r.dspRange.join('–')+'% · '+r.reason:r.reason;
-  rangeEvidence.dataset.state=r.status;
+  rangeEvidence.dataset.state=r.status;rangeDraft={source,active,revision};
   if(r.status==='review'){rangeFrom.value=String(r.dspRange[0]);rangeTo.value=String(r.dspRange[1]);}
  }catch(e){rangeEvidence.textContent=e.message;rangeEvidence.dataset.state='unknown';}};
  dspRangeForm.append(rangeApply,rangeReset,rangeSuggest,rangeEvidence);
@@ -59,6 +59,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  rangeReset.onclick=()=>applyDspRange(null);
  function applyDspRange(dspRange){
   if(!liveOptions().makePreview||!canEdit()||selection.size!==1||active===null)return;
+  rangeDraft=null;
   try{commit(replaceEdits(history.value,[active],{dspRange},mapping.notes.length));}catch(e){status.textContent=e.message;sync();}
  }
  const status=el('p','실제 가창 음표를 선택하고 상하로 움직이세요.');status.dataset.tuningStatus='';status.setAttribute('role','status');
@@ -72,6 +73,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  });
  const help=el('p','상하 드래그: 원본 피치 대비 이동 · Ctrl/⌘/Shift: 다중 선택 · 피치 펜: 선택 음표에 직접 곡선 그리기. 원본 WAV와 악보는 변경하지 않습니다. 가창 조건 변경 시 튜닝이 초기화됩니다.');
  help.className='vw-analysis-legend';panel.append(tools,selectedLabel,fields,dspRangePanel,status,liveStatus,player,help);host.append(panel);
+ let rangeDraft=null;
  let source=null,analysis=null,mapping=null,history=null,selection=new Set(),active=null,mode='center',pending=false,revision=0,output=null,url=null,gesture=null,measured=null,target=null,expressionPreview=null,audition=null;
  let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false,offlineTask=null,deferred=false,pitchRaf=0;
  function schedulePitchPaint(){if(!pitchRaf)pitchRaf=requestAnimationFrame(()=>{pitchRaf=0;repaint();});}
@@ -126,9 +128,8 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
   dspRangePanel.hidden=!liveOptions().makePreview||!has;
   rangeFrom.disabled=rangeTo.disabled=rangeApply.disabled=rangeReset.disabled=rangeSuggest.disabled=!edit||selection.size!==1;
-  rangeEvidence.textContent='';delete rangeEvidence.dataset.state;
   const [from,to]=e.dspRange??[0,100];
-  rangeFrom.value=String(from);rangeTo.value=String(to);
+  if(!rangeDraft||rangeDraft.source!==source||rangeDraft.active!==active||rangeDraft.revision!==revision||selection.size!==1){rangeDraft=null;rangeEvidence.textContent='';delete rangeEvidence.dataset.state;rangeFrom.value=String(from);rangeTo.value=String(to);}
   dspRangeSummary.textContent='발음 보호 · '+(e.dspRange?from+'–'+to+'%':'전체 범위');
   selectedLabel.textContent=has?selection.size+'개 음표 선택'+(selection.size>1?' · 조절값은 활성 음표 기준':''):'음표를 선택하세요.';
   for(const [tool,button] of toolsByMode){button.disabled=!edit;if(tool==='drift'||tool==='modulation')button.hidden=!professionalDesktop();}

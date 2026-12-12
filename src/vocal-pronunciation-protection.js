@@ -63,6 +63,7 @@ export function suggestedTimingAnchors(analysis,plan,segments,index){
 // can be reviewed by explicitly disabling the guard.
 export function occupiedRestConflicts(analysis,plan,previous,next){
  validateAnalysis(analysis);
+ next=validateTiming(next,plan,analysis.rate,analysis.samples);
  const base=initialSegments(plan,analysis.rate,analysis.samples),hop=analysis.rate/100,conflicts=[];
  const old=new Map(previous.map(s=>[s.start+':'+s.end,s]));
  const rests=[];let edge=0;
@@ -71,8 +72,9 @@ export function occupiedRestConflicts(analysis,plan,previous,next){
  for(const s of next){
   const prev=old.get(s.start+':'+s.end);
   if(s.at===s.start&&s.length===s.end-s.start||prev?.at===s.at&&prev?.length===s.length)continue;
-  for(const [a,b] of rests){
-   if(b<=s.at)continue;if(a>=s.at+s.length)break;
+  let low=0,high=rests.length;while(low<high){const mid=(low+high)>>1;if(rests[mid][1]<=s.at)low=mid+1;else high=mid;}
+  for(let j=low;j<rests.length;j++){const [a,b]=rests[j];
+   if(a>=s.at+s.length)break;
    const lo=Math.max(a,s.at),hi=Math.min(b,s.at+s.length);
    for(let k=Math.floor(lo/hop);k<Math.ceil(hi/hop);k++){
     const f=analysis.frames[k];
@@ -92,7 +94,7 @@ export function splitProtectedVowel(analysis,plan,segments,index){
  if(!s||r.status!=='review')throw Error(r.reason);
  const rate=analysis.rate,edge=Math.round(rate*.03),inside=Math.round(rate*.08);
  const head=s.protectHead??r.protectHead,tail=s.protectTail??r.protectTail;
- const vowelFrom=s.start+head,vowelTo=s.end-tail;
+ const vowelFrom=s.start+Math.max(head,r.protectHead),vowelTo=s.end-Math.max(tail,r.protectTail);
  const cut=Math.round(vowelFrom+(vowelTo-vowelFrom)*.7);
  if(cut-vowelFrom<edge+inside||vowelTo-cut<edge+inside)throw Error('후반 모음 분할에 충분한 보호 구간이 없습니다.');
  const protectedSegment={...s,protectHead:head,protectTail:tail};

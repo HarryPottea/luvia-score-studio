@@ -492,6 +492,60 @@ try{
  assert.ok(chain.timing.header.segments.some(s=>Math.abs(s.length-(originalLength-.2)*source.rate)<=1));
  assert.deepEqual(combined,Uint8Array.from(chain.bytes));assert.equal(readPcmWav(combined).frames,source.frames);
  console.log('MAC_PREPARED_STUDIO_COMBINED_TIMING_WAV_DISK_PASS',JSON.stringify({pitchRequests:chain.pitchCount,timingRequests:chain.timingCount,bytes:combined.length,physical:false}));
+ // Stage 4: existing synthetic signal is explicitly NOT Korean singing.
+ // Test the real controls and exact protected PCM on the packaged app.
+ await editorNav.click();
+ await dialog.locator('[data-desktop-action=pitch]').click();
+ await changeField(gain,0);
+ const rangePanel=dialog.locator('[data-tuning-range]');
+ if(!await rangePanel.evaluate(el=>el.open))await rangePanel.locator('summary').click();
+ await dialog.locator('[data-tuning-range-suggest]').click();
+ assert.equal(await dialog.locator('[data-tuning-range-evidence]').getAttribute('data-state'),'review');
+ const from=Number(await dialog.locator('[data-tuning-range-edge=from]').inputValue()),to=Number(await dialog.locator('[data-tuning-range-edge=to]').inputValue());
+ assert.ok(from>0&&to<100&&to-from>50);
+ await dialog.locator('[data-tuning-range-apply]').click();
+ await dialog.locator('[data-desktop-action=timing]').click();
+ await dialog.locator('[data-timing-action=protect-suggest]').click();
+ assert.equal(await dialog.locator('[data-timing-protect-evidence]').getAttribute('data-state'),'review');
+ const head=Math.round(Number(await dialog.locator('[data-timing-field=protect-head]').inputValue())*48),tailGuard=Math.round(Number(await dialog.locator('[data-timing-field=protect-tail]').inputValue())*48);
+ assert.ok(head>=1440&&tailGuard>=1440);
+ await dialog.locator('[data-timing-action=protect-set]').click();
+ await exportNav.click();
+ const protectedGraph=await newGraph(()=>dialog.locator('[data-vocal-preview]').click());
+ await page.waitForFunction(i=>{const t=window.preparedSmokeTaps[i];return t.timingRevisions.length&&t.frames.at(-1)?.start>t.first.frame+48000*2.5;},protectedGraph,{timeout:12000});
+ const protectedPCM=await page.evaluate(({i,head,tailGuard})=>{
+  const t=window.preparedSmokeTaps[i],p=t.edits.at(-1).patches[0],raw=window.preparedSmokeSource.bytes;
+  // The supplied fixture is canonical mono PCM16; independently locate data.
+  const d=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);let off=12;
+  while(off+8<d.byteLength&&d.getUint32(off,true)!==0x61746164){const size=d.getUint32(off+4,true);off+=8+size+(size&1);}
+  if(d.getUint32(off,true)!==0x61746164)throw Error('PCM data not found');
+  const sample=k=>d.getInt16(off+8+k*2,true)/32768;
+  let h=0,c=0,maxError=0;
+  // Exclude initial transport startup only, not any sample of the protected
+  // intervals after the first audible sample. Compare source independently.
+  for(const f of t.frames)for(const q of f.quanta){
+   const at=q.frame-t.first.frame+t.first.samples;
+   for(let j=0;j<q.length;j++){
+    const k=at+j;let src=-1;
+    if(k>=p.at&&k<p.at+head){src=p.start+k-p.at;h++;}
+    if(k>=p.at+p.length-tailGuard&&k<p.at+p.length){src=p.end-tailGuard+k-(p.at+p.length-tailGuard);c++;}
+    if(src>=0)maxError=Math.max(maxError,Math.abs(f.pcm[q.offset+j]-sample(src)));
+   }
+  }
+  return {head:h,tail:c,maxError,prepares:t.prepares,gaps:t.rendererGaps.length};
+ },{i:protectedGraph,head,tailGuard});
+ assert.equal(protectedPCM.head,head);assert.equal(protectedPCM.tail,tailGuard);assert.equal(protectedPCM.maxError,0);assert.equal(protectedPCM.gaps,0);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),2);assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),1);
+ await editorNav.click();await dialog.locator('[data-studio-action=stop]').click();
+ console.log('MAC_STAGE4_PROTECTED_PCM_PASS',JSON.stringify({...protectedPCM,synthetic:true,humanListening:false}));
+ await dialog.locator('[data-desktop-action=timing]').click();
+ const chooser=dialog.locator('[data-timing-select]'),beforeOptions=await chooser.locator('option').count();
+ await dialog.locator('[data-timing-action=vowel-split]').click();
+ assert.equal(await chooser.locator('option').count(),beforeOptions+1);
+ await undoButton.click();assert.equal(await chooser.locator('option').count(),beforeOptions);
+ await redoButton.click();assert.equal(await chooser.locator('option').count(),beforeOptions+1);
+ assert.equal(await page.evaluate(()=>window.preparedSmokeSource.tunes.length),2);assert.equal(await page.evaluate(()=>window.preparedSmokeSource.timings.length),1);
+ console.log('MAC_STAGE4_PROTECTED_SPLIT_HISTORY_PASS');
 }catch(error){
  trialFailure=error;
  throw error;
