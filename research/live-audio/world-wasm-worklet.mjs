@@ -34,7 +34,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   for(let i=0;i<n&&this.fadeLeft>0;i++,this.fadeLeft--){const mix=1-this.fadeLeft/192;out[i]=this.fadeFrom*(1-mix)+out[i]*mix;}
   if(n>0)this.lastOut=out[n-1];
   if(this.first){this.first=false;this.port.postMessage({type:'first',frame:currentFrame,samples:p-n,tag:this.positionTag});}
-  if(p-this.reported>=512||p===this.engine.samples){this.reported=p;this.port.postMessage({type:'clock',samples:p,tag:this.positionTag});}
+  if(p-this.reported>=512||p===this.engine.samples){this.reported=p;this.port.postMessage({type:'clock',samples:p,tag:this.positionTag,frame:currentFrame,blockSamples:n});}
   if(p===this.engine.samples){this.port.postMessage({type:'done',samples:p,tag:this.positionTag});this.close();return false;}
   return true;
  }

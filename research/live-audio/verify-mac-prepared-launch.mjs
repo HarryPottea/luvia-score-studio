@@ -54,8 +54,8 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null};
-    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;});
+    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[]};
+    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);});
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
@@ -137,7 +137,7 @@ try{
   const select=(a,b)=>t.frames.filter(f=>f.at>=a&&f.at<b).map(f=>({
    start:f.start,quanta:f.quanta,pcm:Array.from(f.pcm)
   }));
-  return {first:t.first,rate:t.rate,drag,undo,before:select(drag.at-.15,drag.at-.05),after:select(undo.at+.12,undo.at+.23)};
+  return {first:t.first,rate:t.rate,drag,undo,clocks:t.clocks.slice(),allQuanta:t.frames.flatMap(f=>f.quanta.map(q=>q.frame)),before:select(drag.at-.15,drag.at-.05),after:select(undo.at+.12,undo.at+.23)};
  });
  assert.equal(source.rate,48000);
  assert.equal(trace.rate,48000);
@@ -166,9 +166,39 @@ try{
   return {maxError,compared,gaps,firstMismatch};
  }
  const before=compare(trace.before),after=compare(trace.after);
+ // Independent renderer-cursor checkpoints, rather than assuming that the
+ // hosted AudioContext's first timestamp remains a continuous sample clock.
+ // Keep the original whole-window alignment assertions below unchanged.
+ const clockByFrame=new Map(trace.clocks.map(c=>[c.frame,c]));
+ function compareClockSamples(frames){
+  let maxError=0,compared=0,checkpoints=0,offsets=new Set();
+  for(const f of frames)for(const q of f.quanta){
+   const c=clockByFrame.get(q.frame);
+   if(!c||c.tag!==trace.first.tag)continue;
+   assert.equal(c.blockSamples,q.length);
+   const sample=c.samples-c.blockSamples;
+   assert.ok(sample>=0&&sample+q.length<=source.frames);
+   offsets.add(sample-(q.frame-trace.first.frame+trace.first.samples));
+   for(let i=0;i<q.length;i++){
+    const err=Math.abs(f.pcm[q.offset+i]-source.sample(sample+i));
+    assert.ok(Number.isFinite(err));maxError=Math.max(maxError,err);compared++;
+   }
+   checkpoints++;
+  }
+  return {maxError,compared,checkpoints,offsets:[...offsets]};
+ }
+ const relevantQuanta=trace.allQuanta.filter(f=>f>=trace.first.frame&&f<=trace.after.at(-1).quanta.at(-1).frame);
+ const captureGaps=[];
+ for(let i=1;i<relevantQuanta.length;i++)if(relevantQuanta[i]!==relevantQuanta[i-1]+128)captureGaps.push({prev:relevantQuanta[i-1],next:relevantQuanta[i]});
+ const cursorBefore=compareClockSamples(trace.before),cursorAfter=compareClockSamples(trace.after);
+ const clockOffsets=trace.clocks.filter(c=>c.tag===trace.first.tag).map(c=>({frame:c.frame,offset:c.samples-c.blockSamples-(c.frame-trace.first.frame+trace.first.samples)}));
+ console.log('MAC_PREPARED_STUDIO_CURSOR_TRACE',JSON.stringify({cursorBefore,cursorAfter,captureGaps,clockOffsets,physical:false}));
  console.log('MAC_PREPARED_STUDIO_UNDO_DIAGNOSTICS',JSON.stringify({first:trace.first,drag:trace.drag,undo:trace.undo,before,after,physical:false}));
  assert.ok(trace.before.length>=4&&before.gaps===0&&before.maxError<=2**-22,'Pre-edit dry alignment failed: '+JSON.stringify(before));
  assert.equal(trace.undo.wetPeak,0,'Undo must clear all wet controls');
+ assert.ok(cursorBefore.checkpoints>=4&&cursorAfter.checkpoints>=4,'Insufficient independent renderer cursor checkpoints');
+ assert.ok(cursorBefore.maxError<=2**-22&&cursorAfter.maxError<=2**-22,'Renderer-cursor-aligned dry PCM mismatch');
+ assert.equal(captureGaps.length,0,'Capture discontinuity across gesture and undo');
  assert.equal(after.gaps,0,'Captured PCM is discontinuous');
  const {maxError,compared}=after;
  assert.ok(maxError<=2**-22,JSON.stringify({restored:restored.edited,compared,maxError}));
