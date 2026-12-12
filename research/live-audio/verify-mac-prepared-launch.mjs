@@ -86,8 +86,8 @@ try{
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
     super(context,name,options);if(name!=='jwoo-world-research')return;
-    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[]};
-    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);});
+    const state={edits:[],frames:[],rate:context.sampleRate,prepares:0,first:null,clocks:[],startup:null,rendererGaps:[]};
+    this.port.addEventListener('message',e=>{if(e.data?.type==='first'&&!state.first)state.first=e.data;if(e.data?.type==='clock')state.clocks.push(e.data);if(e.data?.type==='startup-stable')state.startup=e.data;if(e.data?.type==='render-gap')state.rendererGaps.push(e.data);});
     const send=this.port.postMessage.bind(this.port);
     this.port.postMessage=(m,transfer)=>{
      if(m.type==='prepare')state.prepares++;
@@ -172,7 +172,7 @@ try{
   const select=(a,b)=>t.frames.filter(f=>f.at>=a&&f.at<b).map(f=>({
    start:f.start,quanta:f.quanta,pcm:Array.from(f.pcm)
   }));
-  return {first:t.first,rate:t.rate,drag,undo,clocks:t.clocks.slice(),allQuanta:t.frames.flatMap(f=>f.quanta.map(q=>q.frame)),before:select(drag.at-.15,drag.at-.05),after:select(undo.at+.12,undo.at+.23)};
+  return {first:t.first,rate:t.rate,drag,undo,clocks:t.clocks.slice(),startup:t.startup,rendererGaps:t.rendererGaps.slice(),allQuanta:t.frames.flatMap(f=>f.quanta.map(q=>q.frame)),before:select(drag.at-.15,drag.at-.05),after:select(undo.at+.12,undo.at+.23)};
  });
  assert.equal(source.rate,48000);
  assert.equal(trace.rate,48000);
@@ -227,12 +227,14 @@ try{
  for(let i=1;i<relevantQuanta.length;i++)if(relevantQuanta[i]!==relevantQuanta[i-1]+128)captureGaps.push({prev:relevantQuanta[i-1],next:relevantQuanta[i]});
  const cursorBefore=compareClockSamples(trace.before),cursorAfter=compareClockSamples(trace.after);
  const clockOffsets=trace.clocks.filter(c=>c.tag===trace.first.tag).map(c=>({frame:c.frame,offset:c.samples-c.blockSamples-(c.frame-trace.first.frame+trace.first.samples)}));
- console.log('MAC_PREPARED_STUDIO_CURSOR_TRACE',JSON.stringify({cursorBefore,cursorAfter,captureGaps,clockOffsets,physical:false}));
+ console.log('MAC_PREPARED_STUDIO_CURSOR_TRACE',JSON.stringify({cursorBefore,cursorAfter,captureGaps,clockOffsets,startup:trace.startup,rendererGaps:trace.rendererGaps,physical:false}));
  console.log('MAC_PREPARED_STUDIO_UNDO_DIAGNOSTICS',JSON.stringify({first:trace.first,drag:trace.drag,undo:trace.undo,before,after,physical:false}));
  assert.ok(trace.before.length>=4&&before.gaps===0&&before.maxError<=2**-22,'Pre-edit dry alignment failed: '+JSON.stringify(before));
  assert.equal(trace.undo.wetPeak,0,'Undo must clear all wet controls');
  assert.ok(cursorBefore.checkpoints>=4&&cursorAfter.checkpoints>=4,'Insufficient independent renderer cursor checkpoints');
  assert.ok(cursorBefore.maxError<=2**-22&&cursorAfter.maxError<=2**-22,'Renderer-cursor-aligned dry PCM mismatch');
+ assert.ok(trace.startup&&trace.startup.stableQuanta===8&&trace.startup.frame===trace.first.frame,'Startup must announce the real first sample only after stable callbacks');
+ assert.equal(trace.rendererGaps.length,0,'Renderer reported a clock gap after start');
  assert.equal(captureGaps.length,0,'Capture discontinuity across gesture and undo');
  assert.equal(after.gaps,0,'Captured PCM is discontinuous');
  const {maxError,compared}=after;

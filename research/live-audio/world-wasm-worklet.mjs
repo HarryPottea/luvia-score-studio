@@ -6,10 +6,18 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   this.play=false;this.closed=false;this.reported=0;this.first=true;this.positionTag=0;
   this.lastOut=0;this.fadeFrom=0;this.fadeLeft=0;
   this.initialBlock=new Float32Array(128);this.initialCount=0;this.initialFrame=0;
+  this.startPending=false;this.startStable=0;this.previousFrame=null;this.outputFrame=null;this.startGaps=0;
   this.port.onmessage=({data:m})=>{
    if(this.closed)return;
    if(m?.type==='prepare'&&!this.engine&&m.prepared instanceof ArrayBuffer){
-    try{this.engine=createWorldWasmRenderer(module,m.prepared);this.port.postMessage({type:'ready'});}
+    try{
+     this.engine=createWorldWasmRenderer(module,m.prepared);
+     // Warm the actual synthesis kernel, not just Wasm instantiation. Reset
+     // the source cursor and WORLD history before accepting any user edits.
+     for(let i=0;i<16;i++)if(this.engine.render(this.initialBlock)!==128)throw Error('WORLD warmup failed');
+     if(!this.engine.seek(0))throw Error('WORLD warmup reset failed');
+     this.initialBlock.fill(0);this.port.postMessage({type:'ready'});
+    }
     catch{this.port.postMessage({type:'fail',samples:0});this.close();}
     return;
    }
@@ -21,12 +29,13 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
     // Prime the cold WORLD/Wasm synthesis before announcing playback, not
     // during the first audible quantum. Keep exactly the first source block,
     // so no source samples are skipped and no steady-state queue is added.
-    if(!this.play&&m.type==='start'){
+    if(!this.play){
      this.initialFrame=this.engine.position();
      this.initialCount=this.engine.render(this.initialBlock);
      if(this.initialCount<=0){this.port.postMessage({type:'fail',samples:this.engine.position()});this.close();return;}
     }
-    this.play=true;return;
+    if(!this.play){this.startPending=true;this.startStable=0;this.previousFrame=null;this.startGaps=0;}
+    this.outputFrame=null;return;
    }
    if(m?.type==='close'){this.close();return;}
    if(m?.type!=='edit'||!this.engine?.edit(m.revision,0,m.cents,m.wet)){
@@ -45,7 +54,18 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
  process(_input,outputs){
   if(this.closed)return false;
   const out=outputs[0]?.[0];
-  if(!out||!this.play)return true;
+  if(!out)return true;
+  if(this.startPending){
+   // Hosted audio clocks can jump while the graph is starting. Wait for
+   // eight consecutive, silent transport quanta before emitting sample 0.
+   // Never do this on a pitch edit, Undo, Redo, or during active playback.
+   if(this.previousFrame!==null&&currentFrame!==this.previousFrame+128){this.startStable=0;this.startGaps++;}
+   this.previousFrame=currentFrame;this.startStable++;
+   if(this.startStable<8){out.fill(0);return true;}
+   this.startPending=false;this.play=true;
+   this.port.postMessage({type:'startup-stable',frame:currentFrame,stableQuanta:this.startStable,prestartGaps:this.startGaps,tag:this.positionTag});
+  }
+  if(!this.play)return true;
   let n;
   if(this.initialCount>0){n=this.initialCount;out.set(this.initialBlock);this.initialCount=0;}
   else n=this.engine.render(out);
@@ -54,7 +74,10 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
   // Smooth only intentional transport jumps. Ordinary editing never takes
   // this path or inserts an extra pause in the device's render stream.
   for(let i=0;i<n&&this.fadeLeft>0;i++,this.fadeLeft--){const mix=1-this.fadeLeft/192;out[i]=this.fadeFrom*(1-mix)+out[i]*mix;}
-  if(n>0)this.lastOut=out[n-1];
+  if(n>0){
+   if(this.outputFrame!==null&&currentFrame!==this.outputFrame+128)this.port.postMessage({type:'render-gap',previous:this.outputFrame,frame:currentFrame,samples:p-n,tag:this.positionTag});
+   this.outputFrame=currentFrame;this.lastOut=out[n-1];
+  }
   if(this.first){this.first=false;this.port.postMessage({type:'first',frame:currentFrame,samples:p-n,tag:this.positionTag});}
   if(p-this.reported>=512||p===this.engine.samples){this.reported=p;this.port.postMessage({type:'clock',samples:p,tag:this.positionTag,frame:currentFrame,blockSamples:n});}
   if(p===this.engine.samples){this.port.postMessage({type:'done',samples:p,tag:this.positionTag});this.close();return false;}
