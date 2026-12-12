@@ -45,7 +45,7 @@ class ResearchWorldWorklet extends AudioWorkletProcessor{
     this.outputFrame=null;return;
    }
    if(m?.type==='close'){this.close();return;}
-   if(m?.type!=='edit'||!this.engine?.edit(m.revision,0,m.cents,m.wet)){
+   if(m?.type!=='edit'||!this.engine?.edit(m.revision,0,m.cents,m.wet,m.formants??null,m.gains??null)){
     this.port.postMessage({type:'reject',revision:m?.revision});return;
    }
    // A revision arriving before the very first output must not play a stale

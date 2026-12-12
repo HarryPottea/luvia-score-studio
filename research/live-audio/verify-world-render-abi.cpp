@@ -88,6 +88,35 @@ int main(){
   }
   assert(std::abs(1200*std::log2(measuredPitch(seekWet,2000,11000)/220)-300)<15);
   assert(jwoo_render_seek(s,0)==1&&jwoo_render_position(s)==0);
+  // Gain-only is dry source multiplied by the exact envelope-weighted dB.
+  std::fill_n(jwoo_render_cents(s),controls,0.0f);
+  std::fill_n(jwoo_render_wet(s),controls,0.0f);
+  std::fill_n(jwoo_render_formant(s),controls,0.0f);
+  std::fill_n(jwoo_render_gain(s),controls,-6.0f);
+  assert(jwoo_render_edit(s,5,0,controls)==1);
+  assert(jwoo_render_seek(s,rate)==1&&jwoo_render_next(s)==128);
+  for(unsigned i=0;i<128;i++)assert(std::abs(jwoo_render_output(s)[i]-source[rate+i]*std::pow(10.0,-6.0/20.0))<1e-7);
+  jwoo_render_gain(s)[0]=7;
+  assert(jwoo_render_edit(s,6,0,1)==0);
+  std::fill_n(jwoo_render_gain(s),controls,0.0f);
+  std::fill_n(jwoo_render_wet(s),controls,1.0f);
+  std::fill_n(jwoo_render_formant(s),controls,0.0f);
+  assert(jwoo_render_edit(s,6,0,controls)==1);
+  assert(jwoo_render_seek(s,rate)==1);
+  std::vector<float> unshifted,shifted;
+  while(unshifted.size()<12000){assert(jwoo_render_next(s)==128);const auto* p=jwoo_render_output(s);unshifted.insert(unshifted.end(),p,p+128);}
+  std::fill_n(jwoo_render_formant(s),controls,3.0f);
+  assert(jwoo_render_edit(s,7,0,controls)==1);
+  assert(jwoo_render_seek(s,rate)==1);
+  while(shifted.size()<12000){assert(jwoo_render_next(s)==128);const auto* p=jwoo_render_output(s);shifted.insert(shifted.end(),p,p+128);}
+  double diff=0;for(size_t i=0;i<shifted.size();i++)diff+=std::abs(shifted[i]-unshifted[i]);
+  assert(diff>1.0);
+  assert(std::abs(1200*std::log2(measuredPitch(shifted,2000,11000)/220))<15);
+  std::fill_n(jwoo_render_wet(s),controls,0.0f);
+  std::fill_n(jwoo_render_formant(s),controls,0.0f);
+  assert(jwoo_render_edit(s,8,0,controls)==1&&jwoo_render_seek(s,rate)==1&&jwoo_render_next(s)==128);
+  assert(std::equal(source.begin()+rate,source.begin()+rate+128,jwoo_render_output(s)));
+  std::cout<<"LIVE_FORMANT_GAIN_ABI_PASS\\n";
   std::cout<<"{\"samples\":"<<n<<",\"upCents\":"<<up<<",\"downCents\":"<<down
     <<",\"dryAndUndoByteExact\":true,\"physicalLatencyMeasured\":false}\n";
 }

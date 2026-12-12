@@ -54,3 +54,16 @@ test('source identity and short bounded window are mandatory',()=>{
  for(const [start,count] of [[-1,20],[0,0],[0,MAX_LIVE_PITCH_FRAMES+1],[479,2],[1.5,20]])assert.throws(()=>live.window(start,count));
  assert.equal(live.window(479,1).cents.length,1);
 });
+
+test('prepared formant and gain use the offline envelope; unvoiced gain is retained',()=>{
+ const ctx=fixture(),live=createLivePitchControls(ctx),edits=[{index:0,edit:{formant:2,gain:-6}}];
+ assert.ok(live.update(1,edits));
+ const r=live.window(45,110),offline=buildControls(ctx.analysis,ctx.plan,edits).controls;
+ for(let i=0;i<r.gains.length;i++){
+  const p=(i+45)*5;
+  assert.ok(Math.abs(r.gains[i]-offline[p+2]*offline[p+4])<1e-6);
+  assert.equal(r.formants[i],r.wet[i]>0?offline[p+1]:0);
+ }
+ assert.equal(r.wet[105-45],0);assert.equal(r.formants[105-45],0);assert.ok(r.gains[105-45]<0);
+ assert.ok(live.update(2,[]));assert.ok(live.window(45,110).gains.every(x=>x===0));
+});

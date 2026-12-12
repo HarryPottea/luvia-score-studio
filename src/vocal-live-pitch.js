@@ -22,14 +22,15 @@ export function createLivePitchControls({analysis,plan,sourceSha256}){
   window(start,length){
    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(length)||start<0||length<1||length>MAX_LIVE_PITCH_FRAMES||start+length>count)
     throw Error('실시간 피치 프레임 범위 오류');
-   const cents=new Float32Array(length),wet=new Float32Array(length);
+   const cents=new Float32Array(length),wet=new Float32Array(length),formants=new Float32Array(length),gains=new Float32Array(length);
    for(let i=0;i<length;++i){
     const j=start+i,p=j*5;
     // Unvoiced and rejected F0 never take the vocoded preview path.
     wet[i]=obs.frames[j][0]>0?controls[p+3]:0;
-    if(wet[i]>0)cents[i]=controls[p];
+    if(wet[i]>0){cents[i]=controls[p];formants[i]=controls[p+1];}
+    gains[i]=controls[p+2]*controls[p+4];
    }
-   return {sourceSha256,revision,start,cents,wet};
+   return {sourceSha256,revision,start,cents,wet,formants,gains};
   }
  };
 }

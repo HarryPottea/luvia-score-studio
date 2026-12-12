@@ -20,15 +20,15 @@ struct JwooRender {
   bool sealed=false,failed=false;
   uint32_t fed=0,cursor=0,revision=0;
   std::vector<float> source,spectrum,aperiodic;
-  std::vector<double> f0,target,cents,wet,applied;
+  std::vector<double> f0,target,cents,wet,applied,formant,gain;
   std::array<double,ringSlots*bins> spectralSlots{},aperiodicSlots{};
   std::array<double*,ringSlots> sp{},ap{};
-  std::vector<float> editCents,editWet;
+  std::vector<float> editCents,editWet,editFormant,editGain;
   std::array<float,block> output{};
   explicit JwooRender(uint32_t n,uint32_t f):
     samples(n),frames(f),controls(n/hop+1),
     source(n),spectrum(f*bins),aperiodic(f*bins),f0(f),
-    target(f),cents(f),wet(f),applied(f),editCents(controls),editWet(controls){
+    target(f),cents(f),wet(f),applied(f),formant(f),gain(f),editCents(controls),editWet(controls),editFormant(controls),editGain(controls){
     for(uint32_t i=0;i<ringSlots;++i){sp[i]=spectralSlots.data()+i*bins;ap[i]=aperiodicSlots.data()+i*bins;}
     InitializeSynthesizer(rate,10,fft,block,ringSlots,&synth);
   }
@@ -46,7 +46,16 @@ struct JwooRender {
       // would otherwise reject it as full.
       if(synth.head_pointer-synth.current_pointer2>=static_cast<int>(ringSlots))break;
       const auto slot=static_cast<uint32_t>(synth.head_pointer)%ringSlots;
-      std::copy_n(spectrum.data()+fed*bins,bins,sp[slot]);
+      const auto* row=spectrum.data()+fed*bins;
+      if(applied[fed]>0&&formant[fed]!=0){
+        // Same spectral-envelope coordinate transform as the offline tuner.
+        const double ratio=std::exp2(formant[fed]/12.0);
+        for(uint32_t k=0;k<bins;++k){
+          const double x=std::min(double(bins-1),k/ratio);
+          const auto lo=static_cast<uint32_t>(x),hi=std::min(bins-1,lo+1);
+          sp[slot][k]=row[lo]+(row[hi]-row[lo])*(x-lo);
+        }
+      }else std::copy_n(row,bins,sp[slot]);
       std::copy_n(aperiodic.data()+fed*bins,bins,ap[slot]);
       if(!AddParameters(target.data()+fed,1,sp.data()+slot,ap.data()+slot,&synth))break;
       ++fed;
@@ -63,6 +72,9 @@ struct JwooRender {
         const double mix=(applied[f]+(applied[f+1]-applied[f])*frac)*incoming;
         v=v*(1-mix)+mix*synth.buffer[i];
       }
+      const double fraction=static_cast<double>(p%hop)/hop;
+      const double db=gain[f]+(gain[f+1]-gain[f])*fraction;
+      if(db!=0)v*=std::pow(10.0,db/20.0);
       if(!finiteBound(v,-1,1)){failed=true;output.fill(0);return -1;}
       output[i]=static_cast<float>(v);
     }
@@ -83,6 +95,8 @@ float* jwoo_render_spectrum_f32(JwooRender* r){return r&&!r->sealed?r->spectrum.
 float* jwoo_render_aperiodic_f32(JwooRender* r){return r&&!r->sealed?r->aperiodic.data():nullptr;}
 float* jwoo_render_cents(JwooRender* r){return r?r->editCents.data():nullptr;}
 float* jwoo_render_wet(JwooRender* r){return r?r->editWet.data():nullptr;}
+float* jwoo_render_formant(JwooRender* r){return r?r->editFormant.data():nullptr;}
+float* jwoo_render_gain(JwooRender* r){return r?r->editGain.data():nullptr;}
 int jwoo_render_seal(JwooRender* r){
   if(!r||r->sealed)return 0;
   for(const auto x:r->source)if(!finiteBound(x,-1,1))return 0;
@@ -95,9 +109,11 @@ int jwoo_render_edit(JwooRender* r,uint32_t revision,uint32_t first,uint32_t cou
   if(!r||!r->sealed||r->failed||revision<=r->revision||!count||
      first>=r->controls||count>r->controls-first)return 0;
   for(uint32_t i=0;i<count;++i)
-    if(!finiteBound(r->editCents[i],-600,600)||!finiteBound(r->editWet[i],0,1))return 0;
+    if(!finiteBound(r->editCents[i],-600,600)||!finiteBound(r->editWet[i],0,1)||!finiteBound(r->editFormant[i],-3,3)||!finiteBound(r->editGain[i],-12,6))return 0;
   std::copy_n(r->editCents.begin(),count,r->cents.begin()+first);
   std::copy_n(r->editWet.begin(),count,r->wet.begin()+first);
+  std::copy_n(r->editFormant.begin(),count,r->formant.begin()+first);
+  std::copy_n(r->editGain.begin(),count,r->gain.begin()+first);
   r->revision=revision;return 1;
 }
 int jwoo_render_seek(JwooRender* r,uint32_t sample){

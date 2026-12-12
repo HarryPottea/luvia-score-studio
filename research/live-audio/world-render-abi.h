@@ -16,6 +16,8 @@ float* jwoo_render_aperiodic_f32(JwooRender*);
 int jwoo_render_seal(JwooRender*);
 float* jwoo_render_cents(JwooRender*);     // revision staging slice, floor(samples/480)+1 entries
 float* jwoo_render_wet(JwooRender*);
+float* jwoo_render_formant(JwooRender*); // semitones, [-3,3]
+float* jwoo_render_gain(JwooRender*); // envelope-weighted dB, [-12,6]
 int jwoo_render_edit(JwooRender*, uint32_t revision, uint32_t first, uint32_t count);
 const float* jwoo_render_output(JwooRender*); // 128 entries; tail zero-filled
 int jwoo_render_seek(JwooRender*, uint32_t aligned_sample); // retains committed edit revision

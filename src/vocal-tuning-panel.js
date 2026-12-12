@@ -29,7 +29,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   const l=el('label',label+' '),o=el('output'),i=el('input');i.type='range';i.min=min;i.max=max;i.step=step;i.dataset.tuningField=key;i.setAttribute('aria-label',label);l.append(o,i);fields.append(l);
   inputs.set(key,{i,o,suffix});i.oninput=()=>{
    o.value=i.value+suffix;
-   if(!professionalDesktop()||!canEdit()||!['drift','modulation'].includes(key))return;
+   if(!professionalDesktop()||!canEdit()||!['drift','modulation',...(liveOptions().makePreview?['formant','gain']:[])].includes(key))return;
    compareExpression(()=>replaceEdits(history.value,selection,{[key]:Number(i.value)},mapping.notes.length),key,Number(i.value));schedulePitchPaint();
   };
   i.onchange=()=>{endPitchPaint();const draft=expressionPreview;expressionPreview=null;if(!canEdit()){repaint();return;}try{
@@ -67,7 +67,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false,offlineTask=null,deferred=false,pitchRaf=0;
  function schedulePitchPaint(){if(!pitchRaf)pitchRaf=requestAnimationFrame(()=>{pitchRaf=0;repaint();});}
  function endPitchPaint(){if(pitchRaf){cancelAnimationFrame(pitchRaf);pitchRaf=0;}}
- const liveCompatible=edits=>edits.every(({edit})=>edit.formant===0&&edit.gain===0);
+ const liveCompatible=edits=>!!liveOptions().makePreview||edits.every(({edit})=>edit.formant===0&&edit.gain===0);
  function closeLive(){
   if(!live)return liveClosing;
   const current=live;live=null;delete panel.dataset.livePreview;liveStatus.hidden=true;

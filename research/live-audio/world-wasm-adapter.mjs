@@ -28,8 +28,8 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
   function settle(value){clearTimeout(readyTimer);readyTimer=null;const done=resolveFirst;resolveFirst=null;done?.(value);}
   function send(){
    if(!node||!ready||!pending)return;
-   const {cents,wet}=pending;
-   node.port.postMessage({type:'edit',revision,cents,wet},[cents.buffer,wet.buffer]);pending=null;
+   const {cents,wet,formants,gains}=pending;
+   node.port.postMessage({type:'edit',revision,cents,wet,formants,gains},[cents.buffer,wet.buffer,formants.buffer,gains.buffer]);pending=null;
   }
   async function close(){
    if(closed)return;closed=true;pending=null;settle(false);
@@ -40,12 +40,12 @@ export function makeWorldFixture(module,prepared,workletUrl=null){
    update(edits){
     if(closed||!model.update(revision+1,edits))return false;
     revision++;
-    const cents=new Float32Array(count),wet=new Float32Array(count);
+    const cents=new Float32Array(count),wet=new Float32Array(count),formants=new Float32Array(count),gains=new Float32Array(count);
     for(let i=0;i<count;i+=MAX_LIVE_PITCH_FRAMES){
      const buf=model.window(controlOffset+i,Math.min(MAX_LIVE_PITCH_FRAMES,count-i));
-     cents.set(buf.cents,i);wet.set(buf.wet,i);
+     cents.set(buf.cents,i);wet.set(buf.wet,i);formants.set(buf.formants,i);gains.set(buf.gains,i);
     }
-    pending={cents,wet};send();return true;
+    pending={cents,wet,formants,gains};send();return true;
    },
    seek(t){
     if(closed||!Number.isFinite(t))return false;

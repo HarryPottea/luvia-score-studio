@@ -39,15 +39,19 @@ export function createWorldWasmRenderer(module,buffer){
   view(Float32Array,e.jwoo_render_aperiodic_f32(id),src.aperiodic.length).set(src.aperiodic);
   if(e.jwoo_render_seal(id)!==1)throw Error('WORLD Wasm rejected prepared analysis');
   const cents=view(Float32Array,e.jwoo_render_cents(id),src.controls),wet=view(Float32Array,e.jwoo_render_wet(id),src.controls);
+  const formant=view(Float32Array,e.jwoo_render_formant(id),src.controls),gain=view(Float32Array,e.jwoo_render_gain(id),src.controls);
   const output=view(Float32Array,e.jwoo_render_output(id),quantum);
   let closed=false;
   return {
    samples:src.samples, controls:src.controls,
-   edit(revision,first,targets,mask){
+   edit(revision,first,targets,mask,formants=null,gains=null){
     if(closed||e.memory.buffer!==m||!Number.isInteger(revision)||revision<1||revision>0xffffffff||
        !Number.isInteger(first)||first<0||first>=src.controls||!(targets instanceof Float32Array)||
        !(mask instanceof Float32Array)||mask.length!==targets.length||!mask.length||mask.length>src.controls-first)return false;
+    if((formants!==null&&(!(formants instanceof Float32Array)||formants.length!==targets.length))||(gains!==null&&(!(gains instanceof Float32Array)||gains.length!==targets.length)))return false;
     cents.set(targets);wet.set(mask);
+    if(formants)formant.set(formants);else formant.fill(0,0,targets.length);
+    if(gains)gain.set(gains);else gain.fill(0,0,targets.length);
     return e.jwoo_render_edit(id,revision,first,targets.length)===1;
    },
    seek(frame){return !closed&&Number.isInteger(frame)&&frame>=0&&frame<src.samples&&frame%quantum===0&&e.jwoo_render_seek(id,frame)===1;},
