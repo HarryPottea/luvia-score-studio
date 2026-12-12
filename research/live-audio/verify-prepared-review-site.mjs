@@ -30,6 +30,15 @@ try{
  await page.addInitScript(()=>{
   window.jwooDesktop={active:true};
   window.pcmTaps=[];
+  window.editorPitchStrokes=[];
+  const proto=CanvasRenderingContext2D.prototype,stroke=proto.stroke,clear=proto.fillRect,line=proto.lineTo;
+  proto.fillRect=function(x,y,w,h){if(this.canvas.matches('[data-analysis-canvas]')&&x===0&&y===0)window.editorPitchStrokes=[];return clear.call(this,x,y,w,h);};
+  proto.lineTo=function(x,y){if(this.canvas.matches('[data-analysis-canvas]'))this.fixtureCurvePoint=[x,y];return line.call(this,x,y);};
+  proto.stroke=function(...args){
+   if(this.canvas.matches('[data-analysis-canvas]')&&['#8e3929','#26774c','#b17635','#3153a0'].includes(this.strokeStyle))
+    window.editorPitchStrokes.push({color:this.strokeStyle,last:this.fixtureCurvePoint});
+   return stroke.apply(this,args);
+  };
   const Native=window.AudioWorkletNode;
   window.AudioWorkletNode=class extends Native{
    constructor(context,name,options){
@@ -104,6 +113,33 @@ try{
  await d.locator('[data-render]').click();
  await page.waitForFunction(()=>document.querySelector('[data-analysis-panel]')?.dataset.analysisState==='ready',{},{timeout:20000});
  const canvas=d.locator('[data-analysis-canvas]');
+ if(!sectioned&&!longFixture&&!guarded){
+  const readTrace=()=>page.evaluate(()=>window.editorPitchStrokes.filter(s=>['#8e3929','#26774c','#b17635','#3153a0'].includes(s.color)));
+  const area=await canvas.boundingBox(),bottom=Number(await canvas.getAttribute('data-pitch-bottom'));
+  const x=area.x+area.width*.28,mid=area.y+(22+bottom)/2;
+  for(const mode of ['drift','modulation']){
+   await d.locator('[data-tuning-action='+mode+']').click();
+   assert.equal(await canvas.getAttribute('data-pitch-trace'),'current');
+   const base=(await readTrace()).filter(s=>s.color==='#8e3929');
+   assert.equal(base.length,1);
+   let anchor;
+   for(const offset of [0,10,-10,20,-20,30,-30]){
+    const y=mid+offset;await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+27);
+    await page.evaluate(()=>new Promise(requestAnimationFrame));
+    const size=Number(await d.locator('[data-tuning-panel]').getAttribute('data-expression-preview-cents'));
+    if(size>0.5){anchor=y;break;}
+    await page.mouse.up();
+   }
+   assert.ok(anchor!==undefined,mode+' should update a voiced contour while held');
+   const colors=(await readTrace()).map(s=>s.color);
+   assert.equal(colors.filter(c=>c==='#8e3929').length,1);
+   assert.equal(colors.includes('#26774c')||colors.includes('#b17635'),false);
+   await page.mouse.move(x,anchor);await page.mouse.up();
+   assert.equal(await d.locator('[data-tuning-panel]').getAttribute('data-tuning-edits'),'0');
+  }
+  await d.locator('[data-tuning-action=smart]').click();
+  assert.equal(await canvas.getAttribute('data-pitch-trace'),'layers');
+ }
  if(sectioned){
   const box=d.locator('[data-analysis-panel]'),live=d.locator('[data-studio-action=play-live]'),seek=d.locator('[data-studio-seek]');
   const goto=async t=>seek.evaluate((e,t)=>{e.value=String(t);e.dispatchEvent(new Event('input',{bubbles:true}));},t);

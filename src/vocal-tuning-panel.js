@@ -30,9 +30,13 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   inputs.set(key,{i,o,suffix});i.oninput=()=>{
    o.value=i.value+suffix;
    if(!professionalDesktop()||!canEdit()||!['drift','modulation'].includes(key))return;
-   compareExpression(()=>replaceEdits(history.value,selection,{[key]:Number(i.value)},mapping.notes.length),key,Number(i.value));repaint();
+   compareExpression(()=>replaceEdits(history.value,selection,{[key]:Number(i.value)},mapping.notes.length),key,Number(i.value));schedulePitchPaint();
   };
-  i.onchange=()=>{expressionPreview=null;if(!canEdit()){repaint();return;}try{commit(replaceEdits(history.value,selection,{[key]:Number(i.value)},mapping.notes.length));}catch(e){status.textContent=e.message;sync();}repaint();};
+  i.onchange=()=>{endPitchPaint();const draft=expressionPreview;expressionPreview=null;if(!canEdit()){repaint();return;}try{
+   if(draft?.key===key&&draft.value===Number(i.value))commit(draft.checked.edits,draft.checked.edits,draft.checked);
+   else commit(replaceEdits(history.value,selection,{[key]:Number(i.value)},mapping.notes.length));
+  }catch(e){status.textContent=e.message;sync();}repaint();};
+  i.addEventListener('pointercancel',()=>{if(expressionPreview?.key===key){endPitchPaint();expressionPreview=null;if(live)sendLive(history.value);sync();repaint();}});
  }
  const dspRangePanel=el('details');dspRangePanel.dataset.tuningRange='';dspRangePanel.hidden=true;
  const dspRangeSummary=el('summary','발음 보호 · 보정 구간'),dspRangeForm=el('form');
@@ -55,7 +59,9 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  const help=el('p','상하 드래그: 원본 피치 대비 이동 · Ctrl/⌘/Shift: 다중 선택 · 피치 펜: 선택 음표에 직접 곡선 그리기. 원본 WAV와 악보는 변경하지 않습니다. 가창 조건 변경 시 튜닝이 초기화됩니다.');
  help.className='vw-analysis-legend';panel.append(tools,selectedLabel,fields,dspRangePanel,status,liveStatus,player,help);host.append(panel);
  let source=null,analysis=null,mapping=null,history=null,selection=new Set(),active=null,mode='center',pending=false,revision=0,output=null,url=null,gesture=null,measured=null,target=null,expressionPreview=null,audition=null;
- let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false;
+ let live=null,liveClosing=null,offlineBusy=false,offlineRequested=false,pitchRaf=0;
+ function schedulePitchPaint(){if(!pitchRaf)pitchRaf=requestAnimationFrame(()=>{pitchRaf=0;repaint();});}
+ function endPitchPaint(){if(pitchRaf){cancelAnimationFrame(pitchRaf);pitchRaf=0;}}
  const liveCompatible=edits=>edits.every(({edit})=>edit.formant===0&&edit.gain===0);
  function closeLive(){
   if(!live)return liveClosing;
@@ -98,9 +104,9 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  const canEdit=()=>!!source&&!!history&&available()&&!locked()&&!pending;
  const validOutput=()=>!!output&&output.revision===revision&&!!source;
  function revoke(){player.pause();player.removeAttribute('src');player.load();player.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
- function clear(){closeLive();liveStatus.hidden=true;delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;offlineRequested=false;revision++;delete panel.dataset.tuningSha;delete panel.dataset.expressionPreviewCents;source=analysis=mapping=history=output=measured=target=expressionPreview=audition=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
+ function clear(){endPitchPaint();closeLive();liveStatus.hidden=true;delete panel.dataset.livePreviewFailure;delete panel.dataset.livePreviewFailureFrame;offlineRequested=false;revision++;delete panel.dataset.tuningSha;delete panel.dataset.expressionPreviewCents;source=analysis=mapping=history=output=measured=target=expressionPreview=audition=null;selection.clear();active=null;gesture=null;revoke();panel.hidden=true;panel.dataset.tuningState='empty';sync();}
  function bind(s,obs,map){clear();source=s;analysis=obs;mapping=map;history=createTuningHistory(map.notes.length);if(map.notes.length){selection.add(0);active=0;}panel.hidden=!available();panel.dataset.tuningState='original';status.textContent='실제 WAV 튜닝 · 원본 유지';setMode('center');sync();}
- function setMode(m){if(!toolsByMode.has(m)||gesture||(!professionalDesktop()&&(m==='drift'||m==='modulation')))return;mode=m;for(const [key,b] of toolsByMode)b.setAttribute('aria-pressed',String(m===key));panel.dataset.tuningMode=m;}
+ function setMode(m){if(!toolsByMode.has(m)||gesture||(!professionalDesktop()&&(m==='drift'||m==='modulation')))return;mode=m;for(const [key,b] of toolsByMode)b.setAttribute('aria-pressed',String(m===key));panel.dataset.tuningMode=m;repaint();}
  function sync(){
   const edit=canEdit(),has=selection.size>0,values=history?.value||[],e=values.find(v=>v.index===active)?.edit||NEUTRAL;
   for(const [k,{i,o,suffix}] of inputs){i.disabled=!edit||!has;i.value=String(e[k]);o.value=i.value+suffix;}
@@ -117,9 +123,14 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   a.disabled=!source||(pending&&!audition);b.disabled=!validOutput()&&!audition;download.disabled=!validOutput()||pending||locked();
   panel.dataset.tuningEdits=String(values.length);
  }
+ const expressionMode=()=>professionalDesktop()&&(['drift','modulation'].includes(mode)||!!expressionPreview);
  function compareExpression(make,key,value){
-  try{const controls=buildControls(analysis,source.plan,make()).controls;let maximum=0;for(let i=0;i<controls.length;i+=5)maximum=Math.max(maximum,Math.abs(controls[i]-(target?.[i]??0)));expressionPreview={controls,key,value,maximum};}
-  catch{expressionPreview=null;}
+  try{
+   const checked=buildControls(analysis,source.plan,make());
+   let maximum=0;for(const index of selection){const {scoreStart:start,scoreEnd:end}=mapping.notes[index];const lo=Math.max(0,Math.ceil(start*100-1e-8)),hi=Math.min(analysis.frames.length,Math.ceil(end*100-1e-8));for(let i=lo;i<hi;i++)maximum=Math.max(maximum,Math.abs(checked.controls[i*5]-(target?.[i*5]??0)));}
+   expressionPreview={checked,key,value,maximum};if(live)sendLive(checked.edits);
+   return checked;
+  }catch(e){expressionPreview=null;if(live)sendLive(history.value);status.textContent=e.message;return null;}
  }
  function select(index,multi=false,notify=true){if(!mapping?.notes[index])return;if(multi){if(selection.has(index))selection.delete(index);else selection.add(index);}else selection=new Set([index]);expressionPreview=null;active=selection.has(index)?index:selection.values().next().value??null;if(active!==null&&notify)onSelect?.(active);sync();repaint();}
  function selectMany(indices,primary,notify=true){expressionPreview=null;selection=new Set(indices.filter(i=>mapping?.notes[i]));active=selection.has(primary)?primary:selection.values().next().value??null;if(active!==null&&notify)onSelect?.(active);sync();repaint();}
@@ -129,7 +140,7 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
   if(live||offlineBusy){queueOffline();return;}
   void process();
  }
- function commit(next,previewed=null){if(!canEdit())return;try{const checked=buildControls(analysis,source.plan,next);if(!history.commit(checked.edits)){if(live&&previewed!==null)sendLive(history.value);return;}onCommit();finishEdit(checked,previewed);}catch(e){if(live)sendLive(history.value);status.textContent=e.message;sync();}}
+ function commit(next,previewed=null,prepared=null){if(!canEdit())return;try{const checked=prepared||buildControls(analysis,source.plan,next);if(!history.commit(checked.edits)){if(live&&previewed!==null)sendLive(history.value);return;}onCommit();finishEdit(checked,previewed);}catch(e){if(live)sendLive(history.value);status.textContent=e.message;sync();}}
  function shifted(delta){return delta?pitchDragEdits(history.value,selection,'center',delta,mapping.notes.length):history.value;}
  function canStep(dir){return canEdit()&&(dir==='undo'?history.canUndo:dir==='redo'&&history.canRedo);}
  function step(dir){if(!canStep(dir)||!history[dir]())return false;finishEdit(buildControls(analysis,source.plan,history.value));return true;}
@@ -213,22 +224,24 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  });
  canvas.addEventListener('pointermove',e=>{if(!gesture||gesture.id!==e.pointerId)return;const p=coords(e,gesture);if(!p)return;if(gesture.mode==='pen')point(gesture,p);else{const d=pitchDragDelta(gesture.mode,p.m-gesture.m,e.altKey);
    if(d!==gesture.delta&&['drift','modulation'].includes(gesture.mode)){
+    gesture.checked=null;gesture.previewed=null;
     if(d){const {mode:g,indices,index}=gesture;const old=history.value.find(v=>v.index===index)?.edit?.[g]??NEUTRAL[g];
-     compareExpression(()=>pitchDragEdits(history.value,indices,g,d,mapping.notes.length),g,clamp(old+d,0,200));}
-    else expressionPreview=null;
-   }if(d!==gesture.delta&&live){
+     gesture.checked=compareExpression(()=>pitchDragEdits(history.value,indices,g,d,mapping.notes.length),g,clamp(old+d,0,200));
+     gesture.previewed=gesture.checked?.edits||null;
+    }else{expressionPreview=null;if(live)sendLive(history.value);}
+   }else if(d!==gesture.delta&&live){
      try{gesture.previewed=d?pitchDragEdits(history.value,gesture.indices,gesture.mode,d,mapping.notes.length):history.value;sendLive(gesture.previewed);}
      catch(e){gesture.previewed=null;sendLive(history.value);status.textContent=e.message;}
-   }gesture.delta=d;}repaint();});
+   }gesture.delta=d;}if(expressionMode())schedulePitchPaint();else repaint();});
  canvas.addEventListener('pointerup',e=>{
-  const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;expressionPreview=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
+  const g=gesture;if(!g||g.id!==e.pointerId)return;endPitchPaint();gesture=null;expressionPreview=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
   if(!canEdit()||!geometry()||source!==g.source||displayTimeline()!==g.timeline||professionalDesktop()!==g.preserveExpression){if(live&&history)sendLive(history.value);repaint();return;}
   try{
-   if(g.mode!=='pen'&&g.delta)commit(g.previewed||pitchDragEdits(history.value,g.indices,g.mode,g.delta,mapping.notes.length),g.previewed);
+   if(g.mode!=='pen'&&g.delta)commit(g.previewed||pitchDragEdits(history.value,g.indices,g.mode,g.delta,mapping.notes.length),g.previewed,g.checked);
    else if(g.mode==='pen'&&g.points.size>=2){let points=[...g.points].sort((a,b)=>a[0]-b[0]);if(points.length>64)points=Array.from({length:64},(_,i)=>points[Math.round(i*(points.length-1)/63)]);commit(replaceEdits(history.value,[g.index],pitchPenPatch(points,g.preserveExpression),mapping.notes.length));}
   }catch(e){status.textContent=e.message;}repaint();
  });
- for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{if(gesture){gesture=null;expressionPreview=null;if(live&&history)sendLive(history.value);repaint();}});
+ for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{if(gesture){endPitchPaint();gesture=null;expressionPreview=null;if(live&&history)sendLive(history.value);repaint();}});
  function draw(c,g){
   if(!source||!analysis||!mapping)return;
   const axes=editorTransform(g);if(!axes)return;
@@ -255,14 +268,16 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
    });c.stroke();
   }
   if(expressionPreview)panel.dataset.expressionPreviewCents=expressionPreview.maximum.toFixed(2);else delete panel.dataset.expressionPreviewCents;
-  if(expressionPreview)line(analysis.frames,'#b17635',i=>expressionPreview.controls[i*5]/100);
-  else if(layers().target&&target&&history.value.length)line(analysis.frames,'#b17635',i=>target[i*5]/100);
+  if(expressionMode()){
+   const controls=expressionPreview?.checked.controls||target;
+   line(analysis.frames,'#8e3929',i=>(controls?.[i*5]??0)/100);
+  }else if(layers().target&&target&&history.value.length)line(analysis.frames,'#b17635',i=>target[i*5]/100);
   if(expressionPreview){
    const {key,value,maximum}=expressionPreview,label=key==='drift'?'드리프트':'모듈레이션';
    const effect=maximum<.5?'변화량 0.5 ct 미만':'최대 변화 '+maximum.toFixed(1)+' ct';
    c.fillStyle='#713f1a';c.font='600 12px system-ui';c.fillText(label+' '+value+'% · '+effect+' · 목표 곡선',g.left+9,g.top+17);
   }
-  if(layers().measured&&measured)line(measured.frames,'#3153a0',()=>0);
+  if(!expressionMode()&&layers().measured&&measured)line(measured.frames,'#3153a0',()=>0);
   if(gesture?.mode==='pen'){
    const n=mapping.notes[gesture.index],points=[...gesture.points].sort((a,b)=>a[0]-b[0]);c.strokeStyle='#b17635';c.beginPath();
    for(const a of slices(n.scoreStart,n.scoreEnd)){let previous=null;
@@ -278,5 +293,5 @@ export function mountTuningControls({host,canvas,geometry,request,available,lock
  }
  for(const event of ['timeupdate','seeking','play'])player.addEventListener(event,()=>{if(!player.paused||event==='seeking')onClock(player.currentTime);});
  player.addEventListener('pause',()=>onClock(null));player.addEventListener('ended',()=>onClock(null));
- sync();return {bind,clear,startLive,seekLive:time=>live?.preview.seek?.(time)===true,stopLive:closeLive,livePlaying:()=>!!live,sync,draw,select,selectMany,selectedIndices:()=>[...selection],snapshot:()=>history?{history:history.snapshot(),output:validOutput()?{bytes:output.bytes,observed:measured}:null}:null,restore(x){if(!history)throw Error('피치 분석 필요');history.restore(x.history);target=buildControls(analysis,source.plan,history.value).controls;if(x.output){output={revision:++revision,bytes:x.output.bytes,sha:x.output.observed.sourceSha256};measured=x.output.observed;panel.dataset.tuningSha=output.sha;panel.dataset.tuningState='ready';status.textContent='저장된 피치 편집 복원';listen(true);}sync();repaint();},mode:()=>mode,setMode,canEdit,canStep,canStartLive,previewShift:(delta)=>{if(!live||!canEdit())return null;const edits=shifted(delta);return sendLive(edits)?edits:null;},cancelShift:()=>{if(live&&history)sendLive(history.value);},shift:(delta,previewed=null)=>{if(canEdit())commit(previewed||shifted(delta),previewed);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,centers:()=>new Map((history?.value||[]).map(v=>[v.index,v.edit.center])),viewRevision:()=>revision,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{closeLive();player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;expressionPreview=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending||offlineBusy,base:()=>!source||pending||offlineBusy?null:history?.value.length?(validOutput()?output:null):source};
+ sync();return {bind,clear,startLive,seekLive:time=>live?.preview.seek?.(time)===true,stopLive:closeLive,livePlaying:()=>!!live,sync,draw,select,selectMany,selectedIndices:()=>[...selection],snapshot:()=>history?{history:history.snapshot(),output:validOutput()?{bytes:output.bytes,observed:measured}:null}:null,restore(x){if(!history)throw Error('피치 분석 필요');history.restore(x.history);target=buildControls(analysis,source.plan,history.value).controls;if(x.output){output={revision:++revision,bytes:x.output.bytes,sha:x.output.observed.sourceSha256};measured=x.output.observed;panel.dataset.tuningSha=output.sha;panel.dataset.tuningState='ready';status.textContent='저장된 피치 편집 복원';listen(true);}sync();repaint();},mode:()=>mode,expressionMode,setMode,canEdit,canStep,canStartLive,previewShift:(delta)=>{if(!live||!canEdit())return null;const edits=shifted(delta);return sendLive(edits)?edits:null;},cancelShift:()=>{if(live&&history)sendLive(history.value);},shift:(delta,previewed=null)=>{if(canEdit())commit(previewed||shifted(delta),previewed);},center:index=>history?.value.find(v=>v.index===index)?.edit.center||0,centers:()=>new Map((history?.value||[]).map(v=>[v.index,v.edit.center])),viewRevision:()=>revision,undo:()=>step('undo'),redo:()=>step('redo'),pause:()=>{closeLive();player.pause();if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;expressionPreview=null;},hasEdits:()=>!!history?.value.length,pending:()=>pending||offlineBusy,base:()=>!source||pending||offlineBusy?null:history?.value.length?(validOutput()?output:null):source};
 }
