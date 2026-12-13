@@ -112,6 +112,19 @@ export function forEachVoicedRun(frames,from,to,visit){
  }
 }
 
+// Filled note geometry follows only contiguous measured F0 frames. The
+// caller draws the full editable score/timing bounds separately.
+export function voicedNoteSpans(frames,start,end){
+ if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+ const spans=[];let first=-1,last=-1;
+ const append=()=>{if(first>=0){const from=Math.max(start,first/100),to=Math.min(end,(last+1)/100);if(to>from)spans.push({from,to});}};
+ forEachVoicedRun(frames,Math.floor(start*100+1e-8)/100,end,(i,_hz,newRun)=>{
+  if(newRun){append();first=i;}
+  last=i;
+ });
+ append();return spans;
+}
+
 // Source-ordered non-overlapping plan notes and validated timing segments
 // intersect in one sweep. The output order stays in source-note order.
 export function mapEditorRegions(notes,segments,rate,center){

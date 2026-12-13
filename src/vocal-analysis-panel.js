@@ -5,7 +5,7 @@ import {validateAnalysis,mapAnalysisToScore,midiFromHz,scoreTimeMap} from './voc
 import {sha256} from './vocal-project.js';
 import {mountTuningControls} from './vocal-tuning-panel.js';
 import {mountTimingPanel} from './vocal-timing-panel.js';
-import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,minimumEditorTimeSpan,minimumEditorPitchSpan,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun,mapEditorRegions} from './vocal-studio-view.js';
+import {gestureKind,visibleTime,sourceToDestination,desktopPitchWindow,desktopDragThreshold,fitNoteWindow,minimumEditorTimeSpan,minimumEditorPitchSpan,marqueeIndices,editorTransform,editorClientPoint,editorDestinationTimeline,forEachVoicedRun,voicedNoteSpans,mapEditorRegions} from './vocal-studio-view.js';
 import {noteAuditionWindow,studioNoteHit,studioPlaybackWindow} from './vocal-desktop-transport.js';
 const make=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
 const noteName=m=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1);
@@ -256,6 +256,12 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   if(!waveCollapsed)c.fillText(mapping&&analysis?'입력 음표 · 녹색 곡선은 원본 실제 분석':'입력 음표 · 실제 음원 분석 전',left,(bottom+h)/2);
   exposeGeometry();canvas.dataset.viewSpan=String(span);canvas.dataset.viewStart=String(start);canvas.dataset.pitchMin=String(minMidi);canvas.dataset.pitchMax=String(maxMidi);canvas.dataset.blockHeight=String(bh);canvas.dataset.planPreview=String(!!planGesture?.delta||!!planGesture?.draft);paintMarquee(c);drawHeads();
  }
+ function drawDetectedSpans(c,frames,start,end,x,cy,height,outline=false){
+  for(const {from,to} of voicedNoteSpans(frames,start,end)){
+   drawObservedBlob(c,frames,from,to,x(from),x(to),cy,height);
+   if(outline)c.stroke();
+  }
+ }
  function drawObservedBlob(c,frames,start,end,a,b,cy,height){
   const width=Math.max(1,b-a),env=width>=8?noteEnvelope(frames,start,end,Math.min(32,Math.ceil(width/6))):[];
   c.beginPath();
@@ -283,10 +289,10 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
   c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();
   for(const n of mapping.notes){if(n.scoreEnd<=start||n.scoreStart>=end)continue;
    const xx=x(n.scoreStart),ww=Math.max(1,x(n.scoreEnd)-xx),yy=y(n.tone);
-   if(layers.score){c.setLineDash([3,3]);c.strokeStyle='#7a927e';c.strokeRect(xx,yy-(desktopMode()?blockHeight:12)/2,ww,desktopMode()?blockHeight:12);c.setLineDash([]);}
+   if(layers.score){if(desktopMode()){c.fillStyle='#baae952c';c.fillRect(xx,yy-blockHeight/2,ww,blockHeight);}c.setLineDash([3,3]);c.strokeStyle='#7a927e';c.strokeRect(xx,yy-(desktopMode()?blockHeight:12)/2,ww,desktopMode()?blockHeight:12);c.setLineDash([]);}
    if(n.voicedStart!==null&&n.centerCents!==null){const a=x(n.voicedStart),b=x(n.voicedEnd),cy=y(n.centerCents/100),height=desktopMode()?blockHeight:clamp(7+n.peak*23,8,30);
     c.fillStyle=destinationEditing()?'#e2e5dc':(desktopMode()?tuning?.selectedIndices().includes(n.index):n.index===selected)?(desktopMode()?'#ba9460':'#b4d499'):n.quality==='observed'?(desktopMode()?'#9a9181':'#c9dbc2'):'#ded6ba';
-    if(desktopMode())drawObservedBlob(c,analysis.frames,n.voicedStart,n.voicedEnd,a,b,cy,height);else{c.beginPath();c.roundRect(a,cy-height/2,Math.max(1,b-a),height,Math.min(5,Math.max(0,(b-a)/2)));c.fill();}
+    if(desktopMode())drawDetectedSpans(c,analysis.frames,n.voicedStart,n.voicedEnd,x,cy,height);else{c.beginPath();c.roundRect(a,cy-height/2,Math.max(1,b-a),height,Math.min(5,Math.max(0,(b-a)/2)));c.fill();}
     c.fillStyle='#365841';if(b-a>14)c.fillText(n.lyric,a+3,cy+3);}
   }
   const lo=Math.max(0,Math.floor(start*100)),hi=Math.min(analysis.frames.length,Math.ceil(end*100)+1);
@@ -316,8 +322,9 @@ export function mountAudioAnalysis({host,getResult,request,locked,available,sele
    for(const n of displayedNotes()){
     if(n.end<=start||n.start>=end)continue;
     const xx=x(n.start),w=Math.max(1,x(n.end)-xx),yy=y(n.midi),active=selectedSet.has(n.index);
-    c.fillStyle=active?'#ffc578':'#e6a35b';c.strokeStyle=active?'#743f18':'#a36631';
-    drawObservedBlob(c,finalAnalysis.frames,n.start,n.end,xx,xx+w,yy,blockHeight);c.stroke();
+    if(layers.score){c.fillStyle='#baae952c';c.fillRect(xx,yy-blockHeight/2,w,blockHeight);c.strokeStyle='#7a927e';c.setLineDash([3,3]);c.strokeRect(xx,yy-blockHeight/2,w,blockHeight);c.setLineDash([]);}
+    c.fillStyle=active?'#ba9460':'#9a9181';c.strokeStyle=active?'#743f18':'#655e52';
+    drawDetectedSpans(c,finalAnalysis.frames,n.start,n.end,x,yy,blockHeight,true);
     if(w>14){c.fillStyle='#365841';c.fillText(mapping.notes[n.index].lyric,xx+3,yy+3);}
    }
    c.restore();
